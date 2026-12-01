@@ -1,0 +1,157 @@
+import { BLACK, WHITE, type Color } from "./shogi";
+import type { Difficulty } from "./game";
+
+const contentVersion = 1;
+export type TrainingRoute = "tsume" | "endgame" | "rules" | "lessons";
+export const trainingTitles: Record<TrainingRoute, string> = {
+  tsume: "诘将棋", endgame: "残局练习", rules: "新手规则", lessons: "将棋教程",
+};
+
+export function isTrainingRoute(route: string): route is TrainingRoute {
+  return Object.hasOwn(trainingTitles, route);
+}
+
+export interface Content {
+  id: string;
+  version: number;
+  title: string;
+}
+
+export interface Tsume extends Content {
+  initial: string;
+  plies: 1 | 3 | 5;
+  theme: string;
+}
+
+export interface Endgame extends Content {
+  initial: string;
+  human: Color;
+  level: Difficulty;
+  objective: string;
+}
+
+export interface LessonStep {
+  initial: string;
+  goal: string;
+  accepted: readonly string[];
+  explanation: string;
+  reply?: string;
+}
+
+export interface Lesson extends Content {
+  intro: string;
+  steps: readonly LessonStep[];
+}
+
+const puzzle = (id: string, plies: Tsume["plies"], title: string, theme: string, initial: string): Tsume =>
+  ({ id: "tsume-" + id, version: contentVersion, title, theme, plies, initial });
+
+// Original compositions. The trailing hand in each SFEN gives the defender all unused pieces.
+export const puzzles: readonly Tsume[] = [
+  puzzle("1-01", 1, "角落里的金", "先看敌玉正前方有没有能落下金将的格子。",
+    "6pk1/5G3/8G/9/9/9/9/9/9 b G2r2bg4s4n4l17p 1"),
+  puzzle("1-02", 1, "桂马的跳跃", "桂马可以越过棋子，从敌玉不易触及的地方王手。",
+    "9/7p1/4+Bnk2/5N2+R/9/9/9/9/9 b Nrb4g4sn4l17p 1"),
+  puzzle("1-03", 1, "银的斜线", "银能照顾斜线，留意敌玉旁边哪一格被马保护。",
+    "3Glk1+P1/9/5+B3/9/9/9/9/9/9 b S2rb3g3s4n3l17p 1"),
+  puzzle("1-04", 1, "双飞封路", "盘上的飞车负责封锁下一段，持驹里的飞车负责最后一击。",
+    "2k6/1R7/N3L4/9/9/9/9/9/9 b R2b4g4s3n3l18p 1"),
+  puzzle("1-05", 1, "马护金打", "看看哪一处王手点有棋子保护，敌玉无法吃掉落下的金。",
+    "2kS5/1n7/9/1+B+B6/9/9/9/9/9 b G2r3g3s3n4l18p 1"),
+  puzzle("3-01", 3, "把玉逼到边上", "第一枚金决定逃跑方向，第二枚金等在终点。",
+    "5G3/7k1/9/8G/9/9/9/9/9 b 2G2r2b4s4n4l18p 1"),
+  puzzle("3-02", 3, "角的升变", "角升变后多出的直线一步，会封住敌玉的逃路。",
+    "9/1Bk6/1gB6/+P8/1N7/9/9/9/9 b G2r2g4s3n4l17p 1"),
+  puzzle("3-03", 3, "银先马后", "先用持驹限制王的去处，再让马接上。",
+    "6pk1/5+P2R/9/7+B1/9/9/9/9/9 b Srb4g3s4n4l16p 1"),
+  puzzle("3-04", 3, "金银接力", "金将把敌玉赶离原位，再找银将能够保护的斜线。",
+    "5kp2/9/9/6+BL1/9/9/9/9/9 b GS2rb3g3s4n3l17p 1"),
+  puzzle("5-01", 5, "两翼封合", "先用金限制敌玉，再让成步追一步。把银留到最后。",
+    "7+P1/5gk2/4G1p2/9/5G3/9/9/9/9 b GS2r2b3s4n4l16p 1"),
+  puzzle("5-02", 5, "银将追玉", "让盘上的银跟着玉走，把金留给最后一手。",
+    "5S1k1/5S3/9/6S2/9/9/9/9/9 b G2r2b3gs4n4l18p 1"),
+  puzzle("5-03", 5, "双角收网", "第一步先升变，另一枚角留作封住敌玉新的退路。",
+    "2RsS1B2/3sk4/6B2/9/9/9/9/9/9 b Sr4g4n4l18p 1"),
+];
+
+const scenario = (id: string, title: string, human: Color, level: Difficulty, initial: string, objective: string): Endgame =>
+  ({ id: "endgame-" + id, version: contentVersion, title, human, level, initial, objective });
+
+// Positions from local, engine-driven practice games generated during P1 and P2.
+export const endgames: readonly Endgame[] = [
+  scenario("edge", "封住八筋", BLACK, "easy",
+    "lns1+P3+N/7+R1/pkppp3p/2l2pp2/1P1L5/9/P1NPPPP1P/1+bS1K2S1/2sGG2NL b R2Pb2gp 1",
+    "敌玉被挤在棋盘边上。利用手中的飞车封住退路，完成将死。"),
+  scenario("rook-bishop", "飞角夹击", BLACK, "normal",
+    "ln1G2s1l/2k3g2/p1pp1pn1p/1p2p4/4+R1p2/1PP6/P1KsP+bP1P/1S7/LN1G2GNL b RBS2P2p 1",
+    "用持驹里的飞车和角交替封锁逃路，并留意九筋的边角。"),
+  scenario("counter", "解王手再反击", WHITE, "normal",
+    "l1B5l/3lS4/p2p4p/3s1sS2/2gP1N1k1/P1nr5/1P2p3P/1GK3G+r1/L5P2 w 4Pbg2n5p 1",
+    "你执后手，开局正被王手。先让己玉脱险，再利用角和飞车攻击对方的玉。"),
+  scenario("promoted-rook", "升变突破", BLACK, "normal",
+    "lnsg4+N/3k1+P1pR/p1ppp3p/2l2pp2/3L5/1P+b6/P1NPPPP1P/1+bS1K2S1/2sGG2NL b RGPp 1",
+    "利用飞车升变给对方施压，把中央的玉逐步赶向棋盘边缘。"),
+  scenario("entering-kings", "相入玉攻防", WHITE, "hard",
+    "l2K4+N/1g1P+N2B1/1ss+R+N4/p1l2pp2/4ps3/2P4P1/P1G1P4/5+sk+p1/1G1+p5 w BN3Prg2l4p 1",
+    "双方的玉都进入了对方阵地。防住对手的反击，同时用持驹压缩敌玉的空间。"),
+];
+
+function diagram(pieces: Record<string, string>, hand = "-"): string {
+  const rows = [..."abcdefghi"].map(rank => Array.from({ length: 9 }, (_, index) =>
+    pieces[(9 - index) + rank] ?? ".").join("").replace(/\.+/g, empty => String(empty.length)));
+  return rows.join("/") + " b " + hand + " 1";
+}
+
+const setup = (pieces: Record<string, string>, hand?: string) => diagram({ "9i": "K", "1a": "k", ...pieces }, hand);
+const step = (initial: string, goal: string, accepted: string | readonly string[], explanation: string, reply?: string): LessonStep =>
+  ({ initial, goal, accepted: typeof accepted === "string" ? [accepted] : accepted, explanation, reply });
+const lesson = (id: string, title: string, intro: string, steps: LessonStep[]): Lesson =>
+  ({ id, version: contentVersion, title, intro, steps });
+
+export const rules: readonly Lesson[] = [
+  lesson("rule-move", "八种棋子的走法", "棋子的尖端指向前方。轮到你时，点选一枚棋子即可查看可走的格子。", [
+    step(setup({ "5e": "P" }), "把 5五的步向正前方走一格，到 5四。", "5e5d", "步只能直向前一格，也用同样的方式吃子。"),
+    step(setup({ "5f": "L" }), "把 5六的香向前走两格，到 5四。", "5f5d", "香可以直向前滑行，中间有棋子就不能越过。"),
+    step(setup({ "5f": "N" }), "把 5六的桂跳到 4四。", "5f4d", "桂跳向前两段再横移一筋，可以越过中间的棋子。"),
+    step(setup({ "5e": "S" }), "把 5五的银斜向后走，到 4六。", "5e4f", "银能走正前以及四个斜向相邻格。"),
+    step(setup({ "5e": "G" }), "把 5五的金横向走一格，到 4五。", "5e4e", "金走正前、两斜前、左右或正后各一格。"),
+    step(setup({ "5e": "B" }), "把 5五的角沿斜线滑到 3七。", "5e3g", "角沿四条斜线移动，中途不能越过棋子。"),
+    step(setup({ "5e": "R" }), "把 5五的飞直向下移到 5八。", "5e5h", "飞沿横线和竖线移动，中途不能越过棋子。"),
+    step(diagram({ "5e": "K", "1a": "k" }), "把 5五的玉向右下方走到 4六。", "5e4f", "玉可向八个方向走一格，落点必须安全。"),
+  ]),
+  lesson("rule-promote", "升变与强制升变", "敌阵是对面的三段。可升变的棋子进入、离开或在敌阵内移动时，通常可以选升变。", [
+    step(setup({ "5d": "P" }), "把 5四的步推进到 5三，并选择升变。", "5d5c+", "步升成「と」后按金将走法移动。飞升为龙，角升为马。"),
+    step(setup({ "5d": "N" }), "让 5四的桂跳到 4二。", "5d4b+", "未升变的桂到了最后两段便无处可走，因此这一步自动升变。步和香到最后一段也必须升变。"),
+  ]),
+  lesson("rule-drop", "吃子与打入", "吃下来的棋子会成为你的持驹，已经升变的棋子恢复原来的形态。", [
+    step(setup({ "5e": "P", "5d": "s" }), "用 5五的步吃掉 5四的银。", "5e5d", "银现在归你，可以在以后的回合打回棋盘。"),
+    step(setup({ "5e": "P" }, "P"), "点选下方持驹里的步，把它打在 4四。", "P*4d",
+      "同一筋上已有己方未升变的步时，不能再在这一筋打步。直接打步使对方立即将死，也属于禁手。"),
+  ]),
+  lesson("rule-check", "王手与将死", "玉受到攻击叫王手，必须立即解围。玉被王手且没有合法应手，就判将死。", [
+    step(diagram({ "5i": "K", "5a": "r", "1a": "k" }), "对方的飞车沿五筋王手。把玉移出五筋。", ["5i4i", "5i6i", "5i4h", "5i6h"],
+      "玉离开飞车的攻击线便解除了王手。实战有时还可以吃掉攻击棋子，或在直线攻击中间挡一枚棋子。"),
+    step(diagram({ "5i": "K", "5a": "k", "4c": "G", "6c": "G" }, "R"), "把飞车打在敌玉的正前方 5二。", "R*5b",
+      "两枚金保护飞车并封住退路。对方玉受王手且没有合法应手，这盘棋结束。"),
+  ]),
+];
+
+export const lessons: readonly Lesson[] = [
+  lesson("tactic-fork", "両取り · 双攻", "同一手棋同时攻击两枚棋子。先找两条攻击线的交点。", [
+    step(setup({ "2d": "r", "6d": "s" }, "B"),
+      "在两枚敌驹下方打角，让角同时瞄着 2四的飞和 6四的银。", "B*4f",
+      "四筋上的角沿两条对角线瞄准了飞与银。如果对方只移走其中一枚，另一枚就可能被吃。"),
+  ]),
+  lesson("tactic-skewer", "田楽刺し · 串刺", "当敌玉和一枚大棋子排在同一筋上，可以用香从正面将军。", [
+    step(diagram({ "9i": "K", "5b": "k", "5a": "r" }, "L"),
+      "把香打在五筋上，并与敌玉至少隔一格。", ["L*5d", "L*5e", "L*5f", "L*5g", "L*5h", "L*5i"],
+      "敌玉离开五筋后，后面的飞车会暴露在香的攻击线上。"),
+  ]),
+  lesson("tactic-pawn", "垂れ歩 · 垂步", "在敌阵前打步，使它下一手推进、升变，并从近距离攻击守备。", [
+    step(setup({ "4b": "g" }, "P"), "在四筋打步，让它下一手可以进入敌阵。", "P*4d",
+      "4四的步先埋下威胁。例图里，对方这手移开了玉。", "1a2a"),
+    step(diagram({ "9i": "K", "2a": "k", "4b": "g", "4d": "P" }),
+      "把刚打入的步推进到 4三并升变。", "4d4c+",
+      "「と」按金将走法行动，向前威胁 4二的金。实际对局中也要先确认对方能否提前吃掉步。"),
+  ]),
+];

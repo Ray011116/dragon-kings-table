@@ -2,13 +2,28 @@ import { type Color, type Move, type Position, legalMoves } from "./shogi";
 
 interface MateLine { line: string[] }
 const NO_MATE = null;
+const searchLimit = Symbol("mate search limit");
+export type MateAnswer = { status: "mate"; line: string[] } | { status: "no-mate" | "limit" };
 
 export function solveMate(position: Position, attacker: Color, plies: number): string[] | null {
+  const answer = analyzeMate(position, attacker, plies);
+  return answer.status === "mate" ? answer.line : null;
+}
+
+export function analyzeMate(
+  position: Position,
+  attacker: Color,
+  plies: number,
+  options: { nodeLimit?: number; omitDefenderDrops?: boolean } = {},
+): MateAnswer {
   const cache = new Map<string, MateLine | null>();
+  let nodes = 0;
+  const limit = options.nodeLimit ?? 120_000;
 
   function search(remaining: number): MateLine | null {
     const key = remaining + "/" + position.sfen;
     if (cache.has(key)) return cache.get(key) ?? NO_MATE;
+    if (++nodes > limit) throw searchLimit;
     const answer = position.color === attacker ? attack(remaining) : defend(remaining);
     cache.set(key, answer);
     return answer;
@@ -39,6 +54,7 @@ export function solveMate(position: Position, attacker: Color, plies: number): s
     if (!position.checked) return NO_MATE;
     let longest: MateLine = { line: [] };
     for (const move of legalMoves(position)) {
+      if (options.omitDefenderDrops && typeof move.from === "string") continue;
       if (remaining <= 0) return NO_MATE;
       const line = tryMove(move, remaining, false);
       if (!line) return NO_MATE;
@@ -47,5 +63,11 @@ export function solveMate(position: Position, attacker: Color, plies: number): s
     return longest;
   }
 
-  return search(plies)?.line ?? null;
+  try {
+    const answer = search(plies);
+    return answer ? { status: "mate", line: answer.line } : { status: "no-mate" };
+  } catch (error) {
+    if (error === searchLimit) return { status: "limit" };
+    throw error;
+  }
 }

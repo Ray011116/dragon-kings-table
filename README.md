@@ -2,11 +2,13 @@
 
 An offline board game app, starting with Japanese shogi. Windows is the first target.
 
-## Current milestone · P2
+## Current milestone · P3
 
 The Windows app supports same-screen standard shogi and offline play against YaneuraOu. Choose either side, one of three CPU presets, and untimed play or 10 minutes per side followed by 30-second byoyomi. Each mode has a separate SQLite resume slot. Closing or switching away pauses the current game, and ongoing games need an explicit resume.
 
 Completed games appear in local history and can be opened from the result screen. The replay board supports stepping, jumping to a move, and exploring multiple variations. Variations last for the current replay session and the original record stays intact. Databases created by 0.2.0 are readable in place.
+
+Practice includes 12 original tsume puzzles, five CPU endgame positions, four interactive rules lessons, and three tactics lessons. Tsume practice verifies forced mates, offers hints and a move-by-move answer, and accepts valid alternative solutions. The app saves completion locally and upgrades existing match archives in place.
 
 The first-time offline installation check on a clean Windows image is pending.
 
@@ -27,6 +29,7 @@ The Windows packaging script requires a locally available YaneuraOu V9.00Git 64-
 ./scripts/package-windows.ps1 -Engine $enginePath -Weights $weightsPath
 pnpm exec tsx scripts/p1-windows-smoke.ts
 pnpm exec tsx scripts/p2-windows-smoke.ts $exePath $p1DatabasePath
+pnpm exec tsx scripts/p3-windows-smoke.ts $exePath $p2DatabasePath
 ```
 
-The P1 smoke script uses a temporary match database and verifies close and resume, complete local and CPU games, and CPU cancellation. It reports the directory of its database. The P2 smoke script copies such a database from a closed 0.2.0 app and verifies history, replay, and variation isolation. The engine executable, evaluation weights, and generated installer are local build inputs and outputs. Review their distribution terms before publishing a packaged build.
+The smoke scripts use temporary databases and report their directory. P1 verifies local and CPU play and resuming. P2 verifies history and replay using a database from a closed 0.2.0 app. P3 copies a database from a closed 0.3.0 app to verify practice, progress, and the migration. The engine executable, evaluation weights, and generated installer are local build inputs and outputs. Review their distribution terms before publishing a packaged build.

@@ -36,8 +36,21 @@ fn open(path: &Path) -> Result<Connection, String> {
             PRAGMA user_version = 1;
             COMMIT;
         ").map_err(db_error)?,
-        1 => {},
+        1 | 2 => {},
         _ => return Err("存档需要更新版本的应用".into()),
+    }
+    if version < 2 {
+        conn.execute_batch("
+            BEGIN IMMEDIATE;
+            CREATE TABLE IF NOT EXISTS practice_completion (
+                content_id TEXT NOT NULL,
+                content_version INTEGER NOT NULL,
+                completed_at INTEGER NOT NULL,
+                PRIMARY KEY (content_id, content_version)
+            );
+            PRAGMA user_version = 2;
+            COMMIT;
+        ").map_err(db_error)?;
     }
     conn.execute_batch("PRAGMA synchronous = FULL;").map_err(db_error)?;
     Ok(conn)
@@ -112,10 +125,43 @@ fn finished_game(path: &Path, id: &str) -> Result<String, String> {
         .ok_or_else(|| "找不到已结束的对局".into())
 }
 
+fn practice_keys(path: &Path) -> Result<Vec<String>, String> {
+    let conn = open(path)?;
+    let mut query = conn.prepare("SELECT content_id || '@' || content_version FROM practice_completion").map_err(db_error)?;
+    let rows = query.query_map([], |row| row.get(0)).map_err(db_error)?;
+    rows.collect::<rusqlite::Result<_>>().map_err(db_error)
+}
+
+fn complete_practice(path: &Path, id: &str, version: u32) -> Result<(), String> {
+    if id.is_empty() || id.len() > 80 || version == 0 ||
+        !id.bytes().all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
+    {
+        return Err("练习编号无效".into());
+    }
+    open(path)?.execute("
+        INSERT INTO practice_completion VALUES (?1, ?2, unixepoch())
+        ON CONFLICT(content_id, content_version) DO NOTHING
+    ", params![id, version]).map_err(db_error)?;
+    Ok(())
+}
+
 #[tauri::command]
 pub async fn active_games(app: AppHandle) -> Result<Vec<String>, String> {
     let path = path(&app)?;
     tauri::async_runtime::spawn_blocking(move || active(&path)).await.map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+pub async fn practice_progress(app: AppHandle) -> Result<Vec<String>, String> {
+    let path = path(&app)?;
+    tauri::async_runtime::spawn_blocking(move || practice_keys(&path)).await.map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+pub async fn save_practice_completion(app: AppHandle, id: String, version: u32) -> Result<(), String> {
+    let path = path(&app)?;
+    tauri::async_runtime::spawn_blocking(move || complete_practice(&path, &id, version))
+        .await.map_err(|error| error.to_string())?
 }
 
 #[tauri::command]
@@ -140,7 +186,7 @@ pub async fn save_game(app: AppHandle, snapshot: String, expected_revision: i64)
 
 #[cfg(test)]
 mod tests {
-    use super::{active, finished, finished_game, save};
+    use super::{active, complete_practice, finished, finished_game, practice_keys, save};
     use serde_json::{json, Value};
 
     #[test]
@@ -174,6 +220,21 @@ mod tests {
         assert_eq!(row["moveCount"], 0);
         assert!(finished(&path, Some("local"), 0).unwrap().is_empty());
         assert!(finished(&path, None, 1).unwrap().is_empty());
+        std::fs::remove_file(path).unwrap();
+        std::fs::remove_dir(directory).unwrap();
+    }
+
+    #[test]
+    fn practice_completions_are_idempotent_and_versioned() {
+        let directory = std::env::temp_dir().join(format!("dkt-practice-test-{}", std::process::id()));
+        std::fs::create_dir_all(&directory).unwrap();
+        let path = directory.join("games.sqlite");
+        assert!(practice_keys(&path).unwrap().is_empty());
+        complete_practice(&path, "tsume-1-01", 1).unwrap();
+        complete_practice(&path, "tsume-1-01", 1).unwrap();
+        complete_practice(&path, "tsume-1-01", 2).unwrap();
+        assert!(complete_practice(&path, "invalid@key", 1).is_err());
+        assert_eq!(practice_keys(&path).unwrap(), vec!["tsume-1-01@1", "tsume-1-01@2"]);
         std::fs::remove_file(path).unwrap();
         std::fs::remove_dir(directory).unwrap();
     }

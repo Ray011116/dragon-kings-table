@@ -31,7 +31,7 @@ export interface Game extends GameOptions {
   result?: Result;
 }
 
-export function createGame(options: GameOptions, initial = InitialPositionSFEN.STANDARD): Game {
+export function createGame(options: GameOptions, initial: string = InitialPositionSFEN.STANDARD): Game {
   return {
     ...options, initial, id: crypto.randomUUID(), revision: 0, rulesVersion: 1,
     moves: [], bottom: options.mode === "cpu" ? options.human : BLACK,

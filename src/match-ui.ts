@@ -1,17 +1,17 @@
 import { boardHTML, escapeHTML, ranks, type Source } from "./board-ui";
 import { levels, modeNames, timeLeft, type Game, type Mode } from "./game";
+import { trainingTitles, type TrainingRoute } from "./training-content";
 import {
   BLACK, WHITE, canAgreeImpasse, readPosition, resultLabel, sideName,
   type Move, type Position,
 } from "./shogi";
 
 const planned = {
-  tsume: "诘将棋", daily: "每日一题", endgame: "残局练习",
-  rules: "新手规则", lessons: "将棋教程",
+  daily: "每日一题",
 };
 const otherGames = { chess: "国际象棋", go: "围棋", xiangqi: "中国象棋", mahjong: "日本麻将" };
-export type Route = "home" | "history" | Mode | keyof typeof planned | keyof typeof otherGames;
-const titles: Record<Route, string> = { home: "棋桌", history: "棋谱复盘", ...modeNames, ...planned, ...otherGames };
+export type Route = "home" | "history" | Mode | TrainingRoute | keyof typeof planned | keyof typeof otherGames;
+const titles: Record<Route, string> = { home: "棋桌", history: "棋谱复盘", ...modeNames, ...trainingTitles, ...planned, ...otherGames };
 export const button = (action: string, label: string, options: { primary?: boolean; disabled?: boolean } = {}) =>
   '<button class="button' + (options.primary ? ' primary' : '') + '" type="button" data-action="' +
   action + '"' + (options.disabled ? ' disabled' : '') + '>' + label + '</button>';

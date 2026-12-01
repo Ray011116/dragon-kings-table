@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { Game } from "./game";
 import type { Position } from "./shogi";
+import { engineWorker } from "./worker-client";
 
 export interface CpuReply {
   usi: string;
@@ -52,25 +53,9 @@ export async function searchCpu(
     signal.removeEventListener("abort", cancel);
   }
 
-  const usi = await new Promise<string>((resolve, reject) => {
-    signal.throwIfAborted();
-    const worker = new Worker(new URL("./engine.worker.ts", import.meta.url), { type: "module" });
-    const stop = () => finish(() => reject(signal.reason));
-    const timeout = window.setTimeout(() => finish(() => reject(new Error("备用引擎未及时响应"))), 5000);
-    function finish(complete: () => void) {
-      window.clearTimeout(timeout);
-      signal.removeEventListener("abort", stop);
-      worker.terminate();
-      complete();
-    }
-    signal.addEventListener("abort", stop, { once: true });
-    worker.addEventListener("message", (event: MessageEvent<{ value?: string; error?: string }>) => {
-      const { value, error } = event.data;
-      finish(() => value ? resolve(value) : reject(new Error(error || "备用引擎未返回着法")));
-    }, { once: true });
-    worker.addEventListener("error", event => finish(() => reject(new Error(event.message))), { once: true });
-    worker.postMessage({ kind: "cpu", sfen: position.sfen, level: game.level, budget: budgetMs });
-  });
-  if (!isLegal(usi)) throw new Error("备用引擎返回了非法着法");
+  const usi = await engineWorker<string | null>(
+    { kind: "cpu", sfen: position.sfen, level: game.level, budget: budgetMs }, signal, "备用引擎未及时响应",
+  );
+  if (!usi || !isLegal(usi)) throw new Error("备用引擎未返回可走的着法");
   return { usi, fallback: true };
 }

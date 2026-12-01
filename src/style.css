@@ -146,6 +146,12 @@ dialog p { line-height: 1.5; color: var(--muted); }
 .review-moves button { width: 100%; text-align: left; padding: 5px; min-height: 30px; color: var(--text); background: #312a22; border: 1px solid transparent; border-radius: 4px; font-size: 12px; }
 .review-moves button span { display: inline-block; min-width: 25px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .review-moves button[aria-current="step"], .review-moves button:hover { color: var(--gold); background: #422e1e; border-color: #785733; }
+.training-intro { color: var(--muted); line-height: 1.65; }
+.training-card { min-height: 78px; }
+.section-title span { margin-left: 6px; color: var(--muted); font-size: 12px; font-weight: 400; }
+.training-detail .training-complete { color: #b8ca94; }
+.square.hint { box-shadow: inset 0 0 0 3px #f7f4ad; }
+.hand-piece.hint { border-color: #f7f4ad; }
 .notice .button { margin-left: 8px; }
 @media (min-width: 1000px) and (min-height: 850px) { .sidebar { position: sticky; top: 0; height: 100dvh; overflow: auto; } }
 @media (max-width: 970px) {

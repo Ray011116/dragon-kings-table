@@ -9,6 +9,9 @@ import {
 import { confirmHTML, landingHTML, matchHTML, promotionHTML, setupHTML, shellHTML, type Route } from "./match-ui";
 import { Replay } from "./replay";
 import { historyHTML, historyPageSize, reviewHTML, type HistoryEntry, type HistoryView } from "./replay-ui";
+import { Training } from "./training";
+import { isTrainingRoute } from "./training-content";
+import { trainingHTML } from "./training-ui";
 import {
   BLACK, WHITE, Square, canAgreeImpasse, declare, enteringKing, handTypes, movesFrom, readPosition, reverseColor,
   settleImpasse, sideName, type Move, type Position,
@@ -36,13 +39,16 @@ let pending: { next: Game; expectedRevision: number; resume: boolean } | undefin
 let replay: Replay | undefined;
 let historyRequest = 0;
 let history: HistoryView = { entries: [], offset: 0, more: false, busy: false, error: "" };
+const training = new Training(draw, () => ++request);
 
 const isMode = (value: Route): value is Mode => value === "local" || value === "cpu";
 const humanTurn = () => game && position && (game.mode === "local" || game.human === position.color);
 const canPlay = () => Boolean(running && humanTurn() && !writing && !pending);
-const playablePosition = () => replay
-  ? replay.variationId !== undefined ? replay.current.position : undefined
-  : canPlay() ? position : undefined;
+function playablePosition() {
+  if (replay) return replay.variationId !== undefined ? replay.current.position : undefined;
+  if (training.session) return training.playable ? training.frame?.position : undefined;
+  return canPlay() ? position : undefined;
+}
 
 function draw() {
   const focus = document.activeElement instanceof HTMLButtonElement ? document.activeElement.dataset : undefined;
@@ -50,11 +56,15 @@ function draw() {
   const notice = loading ? '<p class="notice" role="status">正在读取本地存档…</p>'
     : loadError || saveError ? `<div class="notice" role="alert">${escapeHTML(loadError || saveError)}
       <button class="button" type="button" data-action="${loadError ? "retry-load" : "retry"}">重试</button></div>` : "";
+  const progressNotice = training.saveError ? `<div class="notice" role="alert">${escapeHTML(training.saveError)}
+    <button class="button" type="button" data-action="training-save">重试</button></div>` : "";
   let content: string;
   if (replay) {
     content = reviewHTML(replay, selection, targets);
   } else if (route === "history") {
     content = historyHTML(history);
+  } else if (isTrainingRoute(route)) {
+    content = trainingHTML(training, route, selection, targets);
   } else if (game && position) {
     const ply = game.moves.at(-1);
     const before = game.moves.at(-2)?.position ?? game.initial;
@@ -65,7 +75,7 @@ function draw() {
     content = isMode(route) ? setupHTML(route, active[route], Boolean(loading || loadError || pending))
       : landingHTML(route, active);
   }
-  root.innerHTML = shellHTML(route, content, notice);
+  root.innerHTML = shellHTML(route, content, notice + progressNotice);
   const moves = root.querySelector(".match-moves");
   if (moves) moves.scrollTop = moves.scrollHeight;
   if (boardIndex) root.querySelector<HTMLButtonElement>(`[data-action="square"][data-index="${boardIndex}"]`)?.focus({ preventScroll: true });
@@ -251,6 +261,7 @@ async function loadActive() {
 
 async function navigate(target: Route) {
   if (!(await pause()) || pending) return;
+  training.leave();
   historyRequest++;
   replay = undefined;
   game = undefined;
@@ -325,12 +336,14 @@ function select(board: Position, source: Source) {
 }
 
 function playBoardMove(move: Move) {
-  if (!replay) {
-    play(move);
-  } else if (replay.play(move.usi)) {
+  if (training.session) {
+    clearSelection();
+    training.play(move);
+  } else if (replay) {
+    if (!replay.play(move.usi)) return;
     clearSelection();
     draw();
-  }
+  } else play(move);
 }
 
 function clickSquare(index: number) {
@@ -490,6 +503,35 @@ root.addEventListener("click", event => {
       replay?.flip();
       draw();
       break;
+    case "training-open":
+    case "training-retry": {
+      const id = action === "training-open" ? button.dataset.id : training.session?.content.id;
+      if (id && isTrainingRoute(route)) {
+        clearSelection();
+        training.open(route, id);
+      }
+      break;
+    }
+    case "training-back": void navigate(route); break;
+    case "training-hint": clearSelection(); training.hint(); break;
+    case "training-answer": clearSelection(); training.showAnswer(); break;
+    case "training-answer-close": training.closeAnswer(); break;
+    case "training-seek": training.seekAnswer(Number(button.dataset.ply)); break;
+    case "training-guide": training.toggleGuide(); break;
+    case "training-flip": training.flip(); break;
+    case "training-step": clearSelection(); training.nextLesson(); break;
+    case "training-continue": void training.playCpu(); break;
+    case "training-load": void training.loadProgress(); break;
+    case "training-save": void training.saveProgress(); break;
+    case "training-declare":
+      showChoice(confirmHTML("确认入玉宣言",
+        "己方玉须进入敌阵且未被王手，敌阵内另有至少十枚己方棋子。敌阵棋子与持驹合计达到 31 点判胜，24–30 点重下。条件不足判负。",
+        "training-confirm-declare"));
+      break;
+    case "training-confirm-declare":
+      dismissChoice();
+      training.declareEndgame();
+      break;
     case "rematch":
       if (game?.result && !game.result.winner) {
         begin({ mode: game.mode, human: reverseColor(game.human), level: game.level, timed: game.timed }, game);
@@ -525,18 +567,25 @@ function refreshClock() {
 }
 
 window.setInterval(refreshClock, 100);
-window.addEventListener("blur", () => { void pause(); });
+function suspend() {
+  training.suspend();
+  void pause();
+}
+window.addEventListener("blur", suspend);
 document.addEventListener("visibilitychange", () => {
-  if (document.hidden) void pause();
+  if (document.hidden) suspend();
 });
 void getCurrentWindow().onCloseRequested(async event => {
-  if (!(await pause())) event.preventDefault();
+  training.suspend();
+  const gameSaved = await pause();
+  const progressSaved = await training.saveProgress();
+  if (!gameSaved || !progressSaved) event.preventDefault();
 }).catch(error => {
   gameNotice = "关闭前请手动暂停对局。 " + String(error);
   draw();
 });
 
-void loadActive();
+void loadActive().then(() => training.loadProgress());
 void invoke<boolean>("p0_is_ui_check").then(async active => {
   if (active) await (await import("./p0-check")).runP0Check();
 }).catch(() => {});

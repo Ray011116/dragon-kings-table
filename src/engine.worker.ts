@@ -1,6 +1,6 @@
 import { chooseMove } from "./engine";
 import { readPosition, type Color } from "./shogi";
-import { solveMate } from "./tsume";
+import { analyzeMate } from "./tsume";
 import type { Difficulty } from "./game";
 
 export type EngineRequest =
@@ -14,7 +14,7 @@ self.addEventListener("message", (event: MessageEvent<EngineRequest>) => {
     self.postMessage({
       value: request.kind === "cpu"
         ? chooseMove(position, request.level, request.budget)
-        : solveMate(position, request.attacker, request.plies),
+        : analyzeMate(position, request.attacker, request.plies),
     });
   } catch (error) {
     self.postMessage({ error: error instanceof Error ? error.message : "计算失败" });

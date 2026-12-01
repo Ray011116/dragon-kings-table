@@ -19,6 +19,7 @@ interface BoardOptions {
   selected?: Source;
   moves?: Move[];
   last?: Move;
+  hint?: Move;
   locked?: boolean;
   clock?: (side: Color) => number;
   showTargets?: boolean;
@@ -32,7 +33,7 @@ export function clockText(ms: number): string {
 }
 
 export function boardHTML(options: BoardOptions): string {
-  const { position, bottom, selected, moves = [], last, locked, clock, showTargets = true } = options;
+  const { position, bottom, selected, moves = [], last, hint, locked, clock, showTargets = true } = options;
   const sides = bottom === BLACK ? [WHITE, BLACK] : [BLACK, WHITE];
   const squares = bottom === BLACK ? Square.all : [...Square.all].reverse();
   const king = position.checked ? position.board.findKing(position.color) : undefined;
@@ -43,6 +44,7 @@ export function boardHTML(options: BoardOptions): string {
       const count = position.hand(side).count(type);
       if (!count) return [];
       return '<button type="button" class="hand-piece' + (side === position.color && type === selected ? ' selected' : '') +
+        (side === position.color && hint?.from === type ? ' hint' : '') +
         '" data-action="hand" data-side="' + side + '" data-type="' + type + '" aria-label="' +
         sideName(side) + '持驹 ' + pieceGlyph(type, side) + ' ' + count + '枚"' +
         (locked || side !== position.color ? ' disabled' : '') + '>' +
@@ -59,7 +61,8 @@ export function boardHTML(options: BoardOptions): string {
     const piece = position.board.at(square);
     const selectedSquare = selected instanceof Square && square.equals(selected);
     const highlight = last && (square.equals(last.to) || (last.from instanceof Square && square.equals(last.from)));
-    const classes = ["square", selectedSquare && "selected", highlight && "last", square.equals(king) && "check",
+    const hinted = hint && (square.equals(hint.to) || (hint.from instanceof Square && square.equals(hint.from)));
+    const classes = ["square", selectedSquare && "selected", highlight && "last", hinted && "hint", square.equals(king) && "check",
       showTargets && targets.has(square.index) && (piece ? "target capture" : "target")].filter(Boolean).join(" ");
     const description = square.file + ranks[square.rank - 1]! + (piece ? " " + sideName(piece.color) + pieceGlyph(piece.type, piece.color) : "");
     return '<button class="' + classes + '" type="button" data-action="square" data-index="' + square.index +

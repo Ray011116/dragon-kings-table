@@ -1,0 +1,114 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { countNotExistingPieces } from "tsshogi";
+import { commitMove, createGame, findLegalMove, positionOf } from "../src/game";
+import { BLACK, WHITE, afterMove, handTypes, legalMoves, readPosition, type Position } from "../src/shogi";
+import { endgames, lessons, puzzles, rules } from "../src/training-content";
+import { analyzeMate } from "../src/tsume";
+
+// Comparing the extremes bounds every interpretation between all legal blocks
+// and no blocks from hand. Sound solution trees in this bank need no pruning.
+function auditMate(position: Position, remaining: number): number {
+  const full = analyzeMate(position, BLACK, remaining);
+  const withoutBlocks = analyzeMate(position, BLACK, remaining, { omitDefenderDrops: true });
+  assert.notEqual(full.status, "limit");
+  assert.equal(full.status, withoutBlocks.status, position.sfen);
+  if (full.status !== "mate" || withoutBlocks.status !== "mate") return 0;
+  assert.equal(full.line.length, withoutBlocks.line.length);
+  const moves = [...legalMoves(position)];
+  if (position.color === WHITE) assert(moves.every(move => typeof move.from !== "string"), position.sfen);
+  if (full.line.length === 0) return 1;
+  return moves.reduce((valid, move) => {
+    const next = afterMove(position, move);
+    return valid + (position.color === BLACK && !next.checked ? 0 : auditMate(next, remaining - 1));
+  }, 0);
+}
+
+test("the twelve puzzles have the exact advertised mate lengths under every legal defense", () => {
+  assert.deepEqual([1, 3, 5].map(n => puzzles.filter(puzzle => puzzle.plies === n).length), [5, 4, 3]);
+  let alternative = false;
+  for (const puzzle of puzzles) {
+    const root = readPosition(puzzle.initial);
+    assert.equal(root.color, BLACK);
+    assert(!root.board.isChecked(WHITE));
+    const missing = countNotExistingPieces(root);
+    assert(handTypes.every(type => missing[type] === 0), puzzle.id);
+    const result = analyzeMate(root, BLACK, puzzle.plies);
+    assert(result.status === "mate", puzzle.id);
+    assert.equal(result.line.length, puzzle.plies, puzzle.id);
+    assert.equal(analyzeMate(root, BLACK, puzzle.plies - 1).status, "no-mate");
+    assert(auditMate(root, puzzle.plies) > 0, puzzle.id);
+    let wins = 0;
+    for (const move of legalMoves(root)) {
+      const next = afterMove(root, move);
+      if (next.checked && analyzeMate(next, BLACK, puzzle.plies - 1).status === "mate") wins++;
+    }
+    alternative ||= wins > 1;
+    let position = root.clone();
+    for (const notation of result.line) {
+      const move = findLegalMove(position, notation);
+      assert(move);
+      position = afterMove(position, move);
+      if (move.color === BLACK) assert(position.checked);
+    }
+    assert(![...legalMoves(position)].length);
+    assert(handTypes.every(type => !position.blackHand.count(type)));
+    assert.equal(root.sfen, puzzle.initial);
+  }
+  assert(alternative, "the bank must also accept more than one legal solution where available");
+});
+
+test("mate search limit is distinguishable from a wrong move", () => {
+  const position = readPosition(puzzles[0]!.initial);
+  assert.deepEqual(analyzeMate(position, BLACK, 1, { nodeLimit: 0 }), { status: "limit" });
+  assert.deepEqual(analyzeMate(position, BLACK, 0), { status: "no-mate" });
+});
+
+test("every lesson action and scripted reply is legal in its own position", () => {
+  const ids = [...puzzles, ...endgames, ...rules, ...lessons].map(content => content.id);
+  assert.equal(new Set(ids).size, ids.length);
+  assert.equal(lessons.length, 3);
+  assert.equal(rules[0]!.steps.length, 8);
+  for (const lesson of [...rules, ...lessons]) {
+    lesson.steps.forEach((step, index) => {
+      const position = readPosition(step.initial);
+      for (const notation of step.accepted) {
+        const move = findLegalMove(position, notation);
+        assert(move, lesson.id + " " + notation);
+        let next = afterMove(position, move);
+        if (step.reply) {
+          const reply = findLegalMove(next, step.reply);
+          assert(reply, lesson.id + " " + step.reply);
+          next = afterMove(next, reply);
+          assert.equal(next.sfen, lesson.steps[index + 1]?.initial);
+        }
+      }
+    });
+  }
+});
+
+test("all five endgame positions have a complete legal continuation to a player win", () => {
+  const lines = [
+    ["R*8d"],
+    ["R*6b", "7b8c", "B*7b", "8c9b", "7b9d+"],
+    ["2e3e", "7h8i", "B*7g", "8h9h", "P*8h", "8i7h", "6f6h+"],
+    ["1b2b+", "6b7b", "4b5b", "6a5a", "5b5a", "7b8c", "G*8d", "8c8d", "G*8e", "7f8e", "8f8e", "8d9d", "B*8c", "9d8c", "R*8d"],
+    ["R*8a", "B*7a", "8a7a", "6a7a", "B*7b", "R*3g", "3h3g", "P*3h", "2h3h", "N*2i", "3g2h", "6c7b", "8b7b", "7a6a", "R*7a"],
+  ];
+  assert.equal(endgames.length, 5);
+  endgames.forEach((scenario, index) => {
+    let game = createGame({ mode: "cpu", human: scenario.human, timed: false, level: scenario.level }, scenario.initial);
+    const initial = positionOf(game);
+    assert.equal(initial.color, scenario.human);
+    assert(initial.board.findKing(BLACK) && initial.board.findKing(WHITE));
+    for (const notation of lines[index]!) {
+      const position = positionOf(game);
+      const move = findLegalMove(position, notation);
+      assert(move, scenario.id + " " + notation);
+      const next = commitMove(game, position, move, 0);
+      assert(next);
+      game = next;
+    }
+    assert.deepEqual(game.result, { reason: "mate", winner: scenario.human }, scenario.id);
+  });
+});
