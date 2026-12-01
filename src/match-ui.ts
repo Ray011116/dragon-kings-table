@@ -38,13 +38,21 @@ export const heading = (title: string) => `<header class="page-heading"><h1>${ti
 
 export function landingHTML(route: Route, active: Partial<Record<Mode, Game>>): string {
   if (route !== "home") return heading(titles[route]) + '<p class="notice">计划中</p>';
-  const card = (mode: Mode) => `<button type="button" class="card" data-action="navigate" data-route="${mode}">
-    <strong>${modeNames[mode]}</strong><span>${active[mode] ? "有一局可继续" :
-      mode === "local" ? "两人在同一块棋盘上对弈" : "选择先后手与电脑难度"}</span></button>`;
-  return heading("棋桌") + '<h2 class="section-title">将棋</h2><div class="cards">' +
-    card("local") + card("cpu") + '</div><h2 class="section-title">其他棋桌</h2><div class="cards">' +
-    Object.entries(otherGames).map(([route, title]) => `<button class="card planned-game" type="button"
-      data-action="navigate" data-route="${route}"><strong>${title}</strong><span>计划中</span></button>`).join("") + '</div>';
+  const card = (page: Route, detail: string) => `<button type="button" class="card" data-action="navigate" data-route="${page}">
+    <strong>${titles[page]}</strong><span>${detail}</span></button>`;
+  return heading("棋桌") + `<h2 class="section-title">将棋对弈</h2><div class="cards">
+    ${card("local", active.local ? "有一局可继续" : "两人在同一块棋盘上对弈")}
+    ${card("cpu", active.cpu ? "有一局可继续" : "选择先后手与电脑难度")}
+    ${card("history", "回看已结束的对局，试走变化")}
+    </div><h2 class="section-title">练习与教程</h2><div class="cards">
+    ${card("tsume", "挑战一手、三手和五手将死")}
+    ${card("endgame", "从指定局面与电脑续下")}
+    ${card("rules", "练习走子、升变、打入和将死")}
+    ${card("lessons", "学习双攻、串刺和垂步")}
+    ${card("daily", "计划中")}
+    </div><h2 class="section-title">其他棋桌</h2><div class="cards">
+    ${Object.keys(otherGames).map(page => card(page as keyof typeof otherGames, "计划中")).join("")}
+    </div>`;
 }
 
 export function setupHTML(mode: Mode, active: Game | undefined, disabled: boolean): string {

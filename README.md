@@ -2,15 +2,15 @@
 
 An offline board game app, starting with Japanese shogi. Windows is the first target.
 
-## Current milestone · P3
+## Current milestone · P4 Windows release candidate
 
 The Windows app supports same-screen standard shogi and offline play against YaneuraOu. Choose either side, one of three CPU presets, and untimed play or 10 minutes per side followed by 30-second byoyomi. Each mode has a separate SQLite resume slot. Closing or switching away pauses the current game, and ongoing games need an explicit resume.
 
 Completed games appear in local history and can be opened from the result screen. The replay board supports stepping, jumping to a move, and exploring multiple variations. Variations last for the current replay session and the original record stays intact. Databases created by 0.2.0 are readable in place.
 
-Practice includes 12 original tsume puzzles, five CPU endgame positions, four interactive rules lessons, and three tactics lessons. Tsume practice verifies forced mates, offers hints and a move-by-move answer, and accepts valid alternative solutions. The app saves completion locally and upgrades existing match archives in place.
+Practice includes 12 original tsume puzzles, five CPU endgame positions, four interactive rules lessons, and three tactics lessons. Tsume practice verifies forced mates, offers hints and a move-by-move answer, and accepts valid alternative solutions. The app saves completion locally and upgrades existing match archives in place. The table screen links to every playable mode and marks upcoming games and the daily puzzle as planned.
 
-The first-time offline installation check on a clean Windows image is pending.
+Version 0.5.0 was tested on Windows 11 x64 with WebView2 installed. Checks covered fresh app installation, upgrade from 0.4.0, and offline play on the installed build. First-time offline installation on a clean Windows image without WebView2 is pending.
 
 ## Development
 
@@ -27,9 +27,15 @@ The Windows packaging script requires a locally available YaneuraOu V9.00Git 64-
 
 ```powershell
 ./scripts/package-windows.ps1 -Engine $enginePath -Weights $weightsPath
+./scripts/package-windows.ps1 -Engine $enginePath -Weights $weightsPath -Compact
 pnpm exec tsx scripts/p1-windows-smoke.ts
 pnpm exec tsx scripts/p2-windows-smoke.ts $exePath $p1DatabasePath
 pnpm exec tsx scripts/p3-windows-smoke.ts $exePath $p2DatabasePath
+pnpm exec tsx scripts/p4-windows-smoke.ts $exePath $isolatedTestDataDirectory
 ```
 
-The smoke scripts use temporary databases and report their directory. P1 verifies local and CPU play and resuming. P2 verifies history and replay using a database from a closed 0.2.0 app. P3 copies a database from a closed 0.3.0 app to verify practice, progress, and the migration. The engine executable, evaluation weights, and generated installer are local build inputs and outputs. Review their distribution terms before publishing a packaged build.
+The x64 NSIS installers are saved under `src-tauri/target/release/bundle/nsis/offline` and `src-tauri/target/release/bundle/nsis/compact`. Both variants include the same engine and evaluation weights. The full installer contains Microsoft's WebView2 runtime installer. The compact installer downloads the runtime if Windows needs it. Both variants run locally after setup. [Tauri WebView2 installation modes](https://v2.tauri.app/distribute/windows-installer/#webview2-installation-options)
+
+The smoke scripts use isolated databases and report where their results are stored. P1 verifies local and CPU play and resuming. P2 verifies history and replay using a database from a closed 0.2.0 app. P3 copies a database from a closed 0.3.0 app to verify practice, progress, and the migration. P4 checks the table screen and its routes with a fresh test directory or a copy of an existing 0.4.0 database. Use an isolated directory for P4 as well.
+
+The engine executable, evaluation weights, and generated installers are local build inputs and outputs. A public package requires the corresponding source and notices for the GPL-3.0 engine, plus confirmed redistribution terms for the exact Suisho5 weight file. [YaneuraOu license](https://github.com/yaneurao/YaneuraOu/blob/V9.00/Copying.txt) · [Suisho5 weight release](https://github.com/yaneurao/YaneuraOu/releases/tag/suisho5)
