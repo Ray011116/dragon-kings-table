@@ -47,7 +47,7 @@ button:disabled { cursor: default; }
 .page-heading p { margin: 11px 0 0; color: var(--muted); font-size: 13px; line-height: 1.5; }
 .layout { display: grid; grid-template-columns: minmax(330px, 1fr) minmax(252px, 302px); gap: clamp(20px, 3vw, 37px); align-items: start; }
 .board-zone { min-width: 0; }
-.table-board { max-width: 636px; margin-inline: auto; --coord: 18px; }
+.table-board { max-width: min(636px, max(310px, calc(100dvh - 292px))); margin-inline: auto; --coord: 18px; }
 .player { min-height: 43px; display: flex; align-items: center; flex-wrap: wrap; gap: 8px 13px; padding: 3px 8px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
 .player.on-turn { border-color: #6f5436; }
 .player-name { display: flex; align-items: center; gap: 7px; white-space: nowrap; font-size: 12px; }
@@ -121,6 +121,14 @@ dialog h2 { font-size: 17px; margin: 0 0 14px; }
 dialog p { line-height: 1.5; color: var(--muted); }
 .save-error { margin: 0 0 12px; }
 .training-detail { margin-bottom: 15px; }
+.setup { max-width: 410px; }
+.setup .primary { margin-top: 5px; }
+.planned-game { min-height: 72px; }
+.match-moves { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-content: start; gap: 3px; list-style: none; margin: 0; padding: 0; max-height: 265px; overflow: auto; }
+.match-moves li { padding: 6px; font-size: 12px; white-space: nowrap; border-radius: 4px; background: #312a22; }
+.match-moves li.latest { background: #422e1e; color: var(--gold); }
+.match-moves li span { display: inline-block; min-width: 24px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.notice .button { margin-left: 8px; }
 @media (min-width: 1000px) and (min-height: 850px) { .sidebar { position: sticky; top: 0; height: 100dvh; overflow: auto; } }
 @media (max-width: 970px) {
   .shell { grid-template-columns: 172px minmax(0, 1fr); }
@@ -143,7 +151,7 @@ dialog p { line-height: 1.5; color: var(--muted); }
 }
 @media (max-width: 590px) {
   .layout { grid-template-columns: minmax(0, 1fr); }
-  .table-board { --coord: 14px; }
+  .table-board { max-width: 636px; --coord: 14px; }
   .board-frame { padding: 5px 5px 8px; }
   .page-heading { align-items: start; margin-bottom: 16px; }
   .main { padding-inline: 12px; }

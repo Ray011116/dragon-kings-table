@@ -1,0 +1,121 @@
+import { boardHTML, escapeHTML, ranks, type Source } from "./board-ui";
+import { levels, modeNames, timeLeft, type Game, type Mode } from "./game";
+import {
+  BLACK, WHITE, canAgreeImpasse, readPosition, resultNames, sideName,
+  type Move, type Position,
+} from "./shogi";
+
+const planned = {
+  history: "棋谱复盘", tsume: "诘将棋", daily: "每日一题", endgame: "残局练习",
+  rules: "新手规则", lessons: "将棋教程",
+};
+const otherGames = { chess: "国际象棋", go: "围棋", xiangqi: "中国象棋", mahjong: "日本麻将" };
+export type Route = "home" | Mode | keyof typeof planned | keyof typeof otherGames;
+const titles: Record<Route, string> = { home: "棋桌", ...modeNames, ...planned, ...otherGames };
+const button = (action: string, label: string, options: { primary?: boolean; disabled?: boolean } = {}) =>
+  '<button class="button' + (options.primary ? ' primary' : '') + '" type="button" data-action="' +
+  action + '"' + (options.disabled ? ' disabled' : '') + '>' + label + '</button>';
+
+export function shellHTML(route: Route, content: string, notice: string): string {
+  const nav = (page: Route, glyph: string) => '<button type="button" class="nav-item' +
+    (route === page ? ' current' : '') + '" data-action="navigate" data-route="' + page + '"' +
+    (route === page ? ' aria-current="page"' : '') + '><span class="nav-icon" aria-hidden="true">' +
+    glyph + '</span>' + titles[page] + (page in planned ? ' <span class="tag">计划中</span>' : '') + '</button>';
+  return `<div class="shell"><aside class="sidebar"><div class="brand">
+    <div class="brand-mark" aria-hidden="true">竜</div>
+    <div><div class="brand-name">竜王の卓</div><div class="brand-en">Dragon King’s Table</div></div>
+    </div><nav class="nav" aria-label="主导航">
+    <div class="nav-section">${nav("home", "⌂")}${nav("local", "☗")}${nav("cpu", "☖")}</div>
+    <div class="nav-section"><p class="nav-label">练习</p>
+    ${nav("tsume", "詰")}${nav("daily", "日")}${nav("endgame", "終")}${nav("rules", "初")}${nav("lessons", "習")}</div>
+    <div class="nav-section">${nav("history", "譜")}</div>
+    </nav></aside><div class="workspace"><header class="topbar"><span>竜王の卓</span><span class="slash">/</span>
+    <strong>${titles[route]}</strong><span class="offline"><span class="dot"></span>离线</span></header>
+    <main class="main">${notice}${content}</main></div></div>`;
+}
+
+const heading = (title: string) => `<header class="page-heading"><h1>${title}</h1></header>`;
+
+export function landingHTML(route: Route, active: Partial<Record<Mode, Game>>): string {
+  if (route !== "home") return heading(titles[route]) + '<p class="notice">计划中</p>';
+  const card = (mode: Mode) => `<button type="button" class="card" data-action="navigate" data-route="${mode}">
+    <strong>${modeNames[mode]}</strong><span>${active[mode] ? "有一局可继续" :
+      mode === "local" ? "两人在同一块棋盘上对弈" : "选择先后手与电脑难度"}</span></button>`;
+  return heading("棋桌") + '<h2 class="section-title">将棋</h2><div class="cards">' +
+    card("local") + card("cpu") + '</div><h2 class="section-title">其他棋桌</h2><div class="cards">' +
+    Object.entries(otherGames).map(([route, title]) => `<button class="card planned-game" type="button"
+      data-action="navigate" data-route="${route}"><strong>${title}</strong><span>计划中</span></button>`).join("") + '</div>';
+}
+
+export function setupHTML(mode: Mode, active: Game | undefined, disabled: boolean): string {
+  if (active) return heading(modeNames[mode]) + `<section class="panel setup">
+    <h2>未完对局</h2><p>已走 ${active.moves.length} 手 · ${sideName(readPosition(active.moves.at(-1)?.position ?? active.initial).color)}待落子</p>
+    ${mode === "cpu" ? `<p>你执${sideName(active.human)} · ${levels[active.level]}</p>` : ""}
+    ${button("open-save", "查看并继续", { primary: true, disabled })}</section>`;
+
+  return heading(modeNames[mode]) + `<form class="panel setup" id="new-game">
+    <h2>新对局</h2>
+    ${mode === "cpu" ? `<label class="field">执棋<select name="human">
+      <option value="${BLACK}">先手</option><option value="${WHITE}">后手</option></select></label>
+      <label class="field">CPU 难度<select name="level">
+      <option value="easy">${levels.easy}</option><option value="normal" selected>${levels.normal}</option>
+      <option value="hard">${levels.hard}</option></select></label>` : ""}
+    <label class="field">计时<select name="timed">
+    <option value="no">不限时</option><option value="yes">每方 10 分钟＋30 秒读秒</option></select></label>
+    <button class="button primary" type="submit"${disabled ? " disabled" : ""}>开始对局</button>
+    </form>`;
+}
+
+interface MatchView {
+  game: Game;
+  position: Position;
+  selected?: Source;
+  moves: Move[];
+  last?: Move;
+  running: boolean;
+  canPlay: boolean;
+  busy: boolean;
+  thinking: boolean;
+  started: number | null;
+  notice: string;
+}
+
+export function matchHTML(view: MatchView): string {
+  const { game, position, last, selected, moves, running, canPlay, started, busy, thinking, notice } = view;
+  const cpuTurn = game.mode === "cpu" && position.color !== game.human;
+  const status = game.result
+    ? (game.result.winner ? sideName(game.result.winner) + "胜" : "无胜负") + " · " + resultNames[game.result.reason]
+    : !running ? "已暂停" : cpuTurn ? (thinking ? "CPU 思考中" : "CPU 待落子")
+      : sideName(position.color) + "落子" + (position.checked ? " · 王手" : "");
+  const score = `<p class="score" role="status"><strong>${status}</strong><span>${game.moves.length} 手</span></p>`;
+  const controls = game.result ? button("new-setup", "新开一局", { primary: true, disabled: busy }) +
+    (!game.result.winner ? button("rematch", "交换先后手重开", { disabled: busy }) : "")
+    : (running ? button("pause", "暂停") : button("resume", "继续对局", { primary: true, disabled: busy })) +
+      button("resign", "认输", { disabled: !canPlay }) +
+      button("declare", "入玉宣言", { disabled: !canPlay || game.moves.length >= 500 }) +
+      (canAgreeImpasse(position) ? button("impasse", "合意持将棋", { disabled: !canPlay }) : "");
+  const history = game.moves.length
+    ? `<ol class="match-moves" aria-label="本局着法">${game.moves.map((ply, index) =>
+      `<li${index === game.moves.length - 1 ? ' class="latest"' : ""}><span>${index + 1}</span>
+      ${ply.side === BLACK ? "☗" : "☖"} ${escapeHTML(ply.label)}</li>`).join("")}</ol>`
+    : '<p>棋局尚未落子。</p>';
+  return heading(modeNames[game.mode]) + `<div class="layout"><section class="board-zone" aria-label="当前局面">
+    ${boardHTML({ position, bottom: game.bottom, selected, moves, last, locked: !canPlay,
+      clock: game.timed ? (side => timeLeft(game, side, position.color, started, performance.now())) : undefined })}
+    </section><aside><section class="panel">
+    ${score}${game.mode === "cpu" ? `<p>你执${sideName(game.human)} · ${levels[game.level]}</p>` : ""}
+    ${notice ? `<p role="status">${escapeHTML(notice)}</p>` : ""}
+    <div class="actions">${controls}${button("flip", "翻转棋盘", { disabled: busy })}</div>
+    </section><section class="panel"><h2>本局着法</h2>${history}</section>
+    </aside></div><dialog id="choice" aria-labelledby="choice-title"></dialog>`;
+}
+
+export function promotionHTML(file: number, rank: number): string {
+  return `<h2 id="choice-title">${file}${ranks[rank - 1]} · 选择升变</h2><div class="actions">
+    ${button("promote", "升变", { primary: true })}${button("keep", "不升变")}${button("cancel-choice", "取消")}</div>`;
+}
+
+export function confirmHTML(title: string, explanation: string, action: string): string {
+  return `<h2 id="choice-title">${escapeHTML(title)}</h2><p>${escapeHTML(explanation)}</p><div class="actions">
+    ${button(action, "确认", { primary: true })}${button("cancel-choice", "取消")}</div>`;
+}

@@ -7,7 +7,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $enginePath = (Resolve-Path -LiteralPath $Engine).Path
 $weightsPath = (Resolve-Path -LiteralPath $Weights).Path
-$config = Join-Path ([System.IO.Path]::GetTempPath()) ('dkt-p0-bundle-' + [guid]::NewGuid() + '.json')
+$config = Join-Path ([System.IO.Path]::GetTempPath()) ('dkt-windows-bundle-' + [guid]::NewGuid() + '.json')
 $resources = [ordered]@{}
 $resources[$enginePath] = 'engine/shogi-engine.exe'
 $resources[$weightsPath] = 'engine/eval/nn.bin'
@@ -15,7 +15,6 @@ $resources[$weightsPath] = 'engine/eval/nn.bin'
 Push-Location (Join-Path $PSScriptRoot '..')
 try {
     @{
-        identifier = 'com.ray011116.dragon-kings-table.p0'
         bundle = @{ resources = $resources; windows = @{ nsis = @{ compression = 'zlib' } } }
     } | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $config -Encoding utf8
     $cargoBin = Join-Path ([Environment]::GetFolderPath('UserProfile')) '.cargo/bin'

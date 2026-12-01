@@ -1,102 +1,398 @@
 import { invoke } from "@tauri-apps/api/core";
-import { boardHTML } from "./board-ui";
-import { BLACK, WHITE, type Color, InitialPositionSFEN, legalMoves, readPosition } from "./shogi";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import { clockText, escapeHTML, type Source } from "./board-ui";
+import { searchCpu } from "./cpu";
+import {
+  commitMove, createGame, endGame, findLegalMove, positionOf, timeLeft, timedOut, turnTime,
+  type Difficulty, type Game, type GameOptions, type Mode,
+} from "./game";
+import { confirmHTML, landingHTML, matchHTML, promotionHTML, setupHTML, shellHTML, type Route } from "./match-ui";
+import {
+  BLACK, WHITE, Square, canAgreeImpasse, declare, enteringKing, handTypes, movesFrom, readPosition, reverseColor,
+  settleImpasse, sideName, type Move, type Position,
+} from "./shogi";
 import "./style.css";
 
 const root = document.querySelector<HTMLDivElement>("#app")!;
-root.innerHTML = '<main class="main"><header class="page-heading"><div>' +
-  '<h1>竜王の卓</h1><p>Dragon King’s Table · Windows 技术验证</p></div></header>' +
-  '<div class="layout"><section id="board"></section><section class="panel">' +
-  '<h2>验证项目</h2><button class="button primary" id="engine">运行本地引擎</button> ' +
-  '<button class="button" id="flip">翻转棋盘</button><div class="actions">' +
-  '<button class="button" id="save">写入存档</button>' +
-  '<button class="button" id="read">读取存档</button></div><pre id="result" aria-live="polite"></pre></section></div></main>';
+const active: Partial<Record<Mode, Game>> = {};
+let route: Route = "home";
+let game: Game | undefined;
+let position: Position | undefined;
+let selection: Source | undefined;
+let targets: Move[] = [];
+let promotion: Move[] = [];
+let running = false;
+let started: number | null = null;
+let cpu: AbortController | undefined;
+let request = 0;
+let loading = true;
+let loadError = "";
+let gameNotice = "";
+let saveError = "";
+let writing: Promise<boolean> | undefined;
+let pending: { next: Game; expectedRevision: number; resume: boolean } | undefined;
 
-const board = root.querySelector<HTMLElement>("#board")!;
-const result = root.querySelector<HTMLElement>("#result")!;
-const engine = root.querySelector<HTMLButtonElement>("#engine")!;
-const opening = readPosition(InitialPositionSFEN.STANDARD);
-let bottom: Color = BLACK;
-let revision = 0;
+const isMode = (value: Route): value is Mode => value === "local" || value === "cpu";
+const humanTurn = () => game && position && (game.mode === "local" || game.human === position.color);
+const canPlay = () => Boolean(running && humanTurn() && !writing && !pending);
 
 function draw() {
-  board.innerHTML = boardHTML({ position: opening, bottom, locked: true });
+  const focus = document.activeElement instanceof HTMLButtonElement ? document.activeElement.dataset : undefined;
+  const boardIndex = focus?.action === "square" ? focus.index : undefined;
+  const notice = loading ? '<p class="notice" role="status">正在读取本地存档…</p>'
+    : loadError || saveError ? `<div class="notice" role="alert">${escapeHTML(loadError || saveError)}
+      <button class="button" type="button" data-action="${loadError ? "retry-load" : "retry"}">重试</button></div>` : "";
+  let content: string;
+  if (game && position) {
+    const ply = game.moves.at(-1);
+    const before = game.moves.at(-2)?.position ?? game.initial;
+    const last = ply ? readPosition(before).createMoveByUSI(ply.usi) ?? undefined : undefined;
+    content = matchHTML({ game, position, selected: selection, moves: targets, last, running,
+      canPlay: canPlay(), busy: Boolean(pending || writing), thinking: Boolean(cpu), started, notice: gameNotice });
+  } else {
+    content = isMode(route) ? setupHTML(route, active[route], Boolean(loading || loadError || pending))
+      : landingHTML(route, active);
+  }
+  root.innerHTML = shellHTML(route, content, notice);
+  const moves = root.querySelector(".match-moves");
+  if (moves) moves.scrollTop = moves.scrollHeight;
+  if (boardIndex) root.querySelector<HTMLButtonElement>(`[data-index="${boardIndex}"]`)?.focus({ preventScroll: true });
 }
-draw();
 
-root.querySelector("#flip")!.addEventListener("click", () => {
-  bottom = bottom === BLACK ? WHITE : BLACK;
+function clearSelection() {
+  selection = undefined;
+  targets = [];
+  dismissChoice();
+}
+
+function dismissChoice() {
+  promotion = [];
+  root.querySelector<HTMLDialogElement>("#choice")?.close();
+}
+
+function showChoice(html: string) {
+  const dialog = root.querySelector<HTMLDialogElement>("#choice");
+  if (!dialog) return;
+  dialog.innerHTML = html;
+  dialog.addEventListener("cancel", () => { promotion = []; }, { once: true });
+  dialog.showModal();
+}
+
+function showGame(value: Game, play: boolean) {
+  game = value;
+  position = positionOf(value);
+  route = value.mode;
+  clearSelection();
+  running = play && !value.result;
+  started = running && value.timed ? performance.now() : null;
+}
+
+function cancelCpu() {
+  cpu?.abort();
+  cpu = undefined;
+}
+
+function savePending(): Promise<boolean> {
+  if (writing) return writing;
+  const item = pending;
+  if (!item) return Promise.resolve(true);
+  saveError = "";
+  writing = invoke("save_game", { snapshot: JSON.stringify(item.next), expectedRevision: item.expectedRevision })
+    .then(() => {
+      pending = undefined;
+      if (item.next.result) delete active[item.next.mode];
+      else active[item.next.mode] = item.next;
+      showGame(item.next, item.resume);
+      return true;
+    })
+    .catch(error => {
+      item.resume = false;
+      saveError = "存档失败。已暂停对局，请重试。 " + String(error);
+      return false;
+    })
+    .finally(() => {
+      writing = undefined;
+      draw();
+      if (running) void startCpu();
+    });
+  draw();
+  return writing;
+}
+
+function persist(next: Game, resume: boolean, expectedRevision = next.revision): Promise<boolean> {
+  running = false;
+  started = null;
+  clearSelection();
+  pending = { next: { ...next, revision: expectedRevision + 1 }, expectedRevision, resume };
+  return savePending();
+}
+
+function leftNow(): number {
+  return game && game.timed ? turnTime(game, started, performance.now()) : 0;
+}
+
+function pause(): Promise<boolean> {
+  cancelCpu();
+  dismissChoice();
+  if (pending) {
+    pending.resume = false;
+    return writing ?? Promise.resolve(false);
+  }
+  if (!running || !game || !position) return Promise.resolve(true);
+  const left = leftNow();
+  const timeout = timedOut(game, position, left);
+  return persist(timeout ?? { ...game, turnLeft: game.timed ? left : game.turnLeft }, false);
+}
+
+function resume() {
+  if (pending || !game || game.result || running || document.hidden) return;
+  running = true;
+  started = game.timed ? performance.now() : null;
+  gameNotice = "";
+  draw();
+  void startCpu();
+}
+
+function play(move: Move) {
+  if (!game || !position || !running || pending) return;
+  const next = commitMove(game, position, move, leftNow());
+  if (next) void persist(next, !next.result);
+}
+
+function finish(result: ReturnType<typeof declare>) {
+  if (!game || !position || !running || pending) return;
+  const left = leftNow();
+  const next = timedOut(game, position, left) ?? endGame(game, result, game.timed ? left : game.turnLeft);
+  void persist(next, false);
+}
+
+async function startCpu() {
+  if (!game || !position || !running || pending || humanTurn() || cpu) return;
+  const current = game;
+  const turn = position;
+  if (current.moves.length < 500 && enteringKing(turn, turn.color)) {
+    const declaration = declare(turn);
+    if (declaration.reason === "declaration") {
+      finish(declaration);
+      return;
+    }
+  }
+  const controller = new AbortController();
+  cpu = controller;
+  const requestId = ++request;
+  const budget = current.level === "hard" ? 1500 : current.level === "normal" ? 350 : 110;
+  const allowed = current.timed ? Math.max(1, Math.min(budget, leftNow() - 50)) : budget;
+  gameNotice = "";
+  draw();
+  const stillCurrent = () => cpu === controller && game === current && running && !pending;
+  try {
+    const reply = await searchCpu(current, turn, allowed, requestId, controller.signal,
+      notation => Boolean(findLegalMove(turn, notation)));
+    if (!stillCurrent()) return;
+    cpu = undefined;
+    if (reply.fallback) gameNotice = "本手由内置备用引擎完成。";
+    if (reply.usi === "resign") {
+      finish({ reason: "resign", winner: current.human });
+      return;
+    }
+    const move = findLegalMove(turn, reply.usi);
+    if (!move) throw new Error("CPU 未返回可走着法");
+    play(move);
+  } catch (error) {
+    if (!stillCurrent()) return;
+    gameNotice = "CPU 未能落子。继续对局可重试。 " + String(error);
+    await pause();
+  }
+}
+
+async function loadActive() {
+  loading = true;
+  loadError = "";
+  draw();
+  try {
+    const stored = await invoke<string[]>("active_games");
+    for (const json of stored) {
+      const saved = JSON.parse(json) as Game;
+      if (!isMode(saved.mode) || saved.rulesVersion !== 1 || saved.result) throw new Error("对局格式无效");
+      positionOf(saved);
+      active[saved.mode] = saved;
+    }
+  } catch (error) {
+    loadError = "无法读取本地存档。 " + String(error);
+  } finally {
+    loading = false;
+    draw();
+  }
+}
+
+async function navigate(target: Route) {
+  if (!(await pause()) || pending) return;
+  game = undefined;
+  position = undefined;
+  gameNotice = "";
+  route = target;
+  draw();
+}
+
+function select(source: Source) {
+  if (!position) return;
+  selection = source;
+  targets = movesFrom(position, source);
+  draw();
+}
+
+function clickSquare(index: number) {
+  const square = Square.all[index];
+  if (!canPlay() || !position || !square) return;
+  const matching = targets.filter(move => move.to.equals(square));
+  if (matching.length === 1) {
+    play(matching[0]!);
+  } else if (matching.length > 1) {
+    promotion = matching;
+    showChoice(promotionHTML(square.file, square.rank));
+  } else if (position.board.at(square)?.color === position.color &&
+    !(selection instanceof Square && selection.equals(square))) {
+    select(square);
+  } else {
+    clearSelection();
+    draw();
+  }
+}
+
+function confirmFinish(action: string) {
+  if (!canPlay() || !game || !position) return;
+  if (action === "resign") {
+    showChoice(confirmHTML("确认认输", "本局将判" + sideName(reverseColor(position.color)) + "胜。", "finish-resign"));
+  } else if (action === "declare" && game.moves.length < 500) {
+    showChoice(confirmHTML("确认入玉宣言",
+      "己方玉须进入敌阵且未被王手，敌阵内另有至少十枚己方棋子。敌阵棋子与持驹合计达到 31 点判胜，24–30 点重下。条件不足判负。", "finish-declare"));
+  } else if (action === "impasse" && canAgreeImpasse(position)) {
+    const result = settleImpasse(position);
+    if (game.mode === "cpu" && result.winner === game.human) {
+      gameNotice = "CPU 拒绝合意持将棋。";
+      draw();
+      return;
+    }
+    const outcome = result.winner ? sideName(result.winner) + "获胜" : "无胜负";
+    showChoice(confirmHTML("确认合意持将棋", "按 24 点法结算，结果为" + outcome + "。请双方同意后确认。", "finish-impasse"));
+  }
+}
+
+function begin(options: GameOptions, swapFrom?: Game) {
+  if (loading || loadError || pending || active[options.mode]) return;
+  gameNotice = "";
+  const next = createGame(options);
+  if (swapFrom?.mode === "local") next.bottom = reverseColor(swapFrom.bottom);
+  void persist(next, !document.hidden, -1);
+}
+
+root.addEventListener("submit", event => {
+  event.preventDefault();
+  if (!(event.target instanceof HTMLFormElement) || !isMode(route)) return;
+  const data = new FormData(event.target);
+  const level = data.get("level") as Difficulty | null;
+  begin({ mode: route, human: data.get("human") === WHITE ? WHITE : BLACK,
+    level: level ?? "normal", timed: data.get("timed") === "yes" });
+});
+
+root.addEventListener("click", event => {
+  const button = (event.target as HTMLElement).closest<HTMLButtonElement>("button[data-action]");
+  if (!button || button.disabled) return;
+  const { action, index, route: target } = button.dataset;
+  switch (action) {
+    case "navigate": if (target) void navigate(target as Route); break;
+    case "open-save": {
+      const saved = isMode(route) ? active[route] : undefined;
+      if (saved && !pending) {
+        showGame(saved, false);
+        draw();
+      }
+      break;
+    }
+    case "square": clickSquare(Number(index)); break;
+    case "hand": {
+      const type = handTypes.find(type => type === button.dataset.type);
+      if (canPlay() && type && button.dataset.side === position?.color) {
+        if (type === selection) { clearSelection(); draw(); }
+        else select(type);
+      }
+      break;
+    }
+    case "promote":
+    case "keep": {
+      const move = promotion.find(move => move.promote === (action === "promote"));
+      if (move && canPlay()) play(move);
+      break;
+    }
+    case "cancel-choice": dismissChoice(); break;
+    case "flip":
+      if (game && !pending) {
+        const playAfter = running;
+        const left = leftNow();
+        const timeout = position ? timedOut(game, position, left) : undefined;
+        cancelCpu();
+        if (game.result) {
+          game = { ...game, bottom: reverseColor(game.bottom) };
+          draw();
+        } else {
+          void persist(timeout ?? { ...game, bottom: reverseColor(game.bottom),
+            turnLeft: game.timed ? left : game.turnLeft }, playAfter && !timeout);
+        }
+      }
+      break;
+    case "pause": void pause(); break;
+    case "resume": resume(); break;
+    case "retry": void savePending(); break;
+    case "retry-load": void loadActive(); break;
+    case "resign":
+    case "declare":
+    case "impasse": confirmFinish(action); break;
+    case "finish-resign":
+      if (canPlay() && position) finish({ reason: "resign", winner: reverseColor(position.color) });
+      break;
+    case "finish-declare":
+      if (canPlay() && position && game && game.moves.length < 500) finish(declare(position));
+      break;
+    case "finish-impasse":
+      if (canPlay() && position && canAgreeImpasse(position)) finish(settleImpasse(position));
+      break;
+    case "new-setup": if (game?.result) void navigate(game.mode); break;
+    case "rematch":
+      if (game?.result && !game.result.winner) {
+        begin({ mode: game.mode, human: reverseColor(game.human), level: game.level, timed: game.timed }, game);
+      }
+      break;
+  }
+});
+
+function refreshClock() {
+  if (!running || !game?.timed || !position) return;
+  const now = performance.now();
+  for (const display of root.querySelectorAll<HTMLElement>("[data-clock]")) {
+    const side = display.dataset.clock === BLACK ? BLACK : WHITE;
+    const label = clockText(timeLeft(game, side, position.color, started, now));
+    if (display.textContent !== label) display.textContent = label;
+  }
+  const timeout = timedOut(game, position, turnTime(game, started, now));
+  if (timeout) {
+    cancelCpu();
+    void persist(timeout, false);
+  }
+}
+
+window.setInterval(refreshClock, 100);
+window.addEventListener("blur", () => { void pause(); });
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) void pause();
+});
+void getCurrentWindow().onCloseRequested(async event => {
+  if (!(await pause())) event.preventDefault();
+}).catch(error => {
+  gameNotice = "关闭前请手动暂停对局。 " + String(error);
   draw();
 });
 
-document.addEventListener("visibilitychange", () => {
-  if (document.hidden) {
-    revision++;
-    if (engine.disabled) result.textContent = "窗口进入后台，已忽略本次请求的结果。";
-  }
-});
-
-engine.addEventListener("click", async () => {
-  const request = ++revision;
-  engine.disabled = true;
-  result.textContent = "引擎计算中，仍可翻转棋盘。";
-  try {
-    const answer = await invoke<string>("p0_search");
-    if (request === revision) result.textContent = answer;
-  } catch (error) {
-    if (request === revision) result.textContent = String(error);
-  } finally {
-    engine.disabled = false;
-  }
-});
-
-for (const [button, command] of [["save", "p0_save"], ["read", "p0_read"]]) {
-  root.querySelector("#" + button)!.addEventListener("click", async () => {
-    try {
-      const output = await invoke<string | null>(command!);
-      result.textContent = output || "存档已保存。";
-    } catch (error) {
-      result.textContent = String(error);
-    }
-  });
-}
-
-
+void loadActive();
 void invoke<boolean>("p0_is_ui_check").then(async active => {
-  if (!active) return;
-  try {
-    const background = new Worker(new URL("./engine.worker.ts", import.meta.url), { type: "module" });
-    const workerMove = await new Promise<string>((resolve, reject) => {
-      const timer = window.setTimeout(() => reject(new Error("Worker timed out")), 5000);
-      background.addEventListener("message", (event: MessageEvent<{ value?: string; error?: string }>) => {
-        clearTimeout(timer);
-        if (event.data.value) resolve(event.data.value);
-        else reject(new Error(event.data.error || "Worker returned no move"));
-      }, { once: true });
-      background.addEventListener("error", event => {
-        clearTimeout(timer);
-        reject(new Error(event.message));
-      }, { once: true });
-      background.postMessage({ kind: "cpu", sfen: opening.sfen, level: "easy" });
-    }).finally(() => background.terminate());
-    const valid = new Set([...legalMoves(opening)].map(move => move.usi));
-    if (!valid.has(workerMove)) throw new Error("Invalid Worker reply");
-    let searchSettled = false;
-    const moveRequest = invoke<string>("p0_search").finally(() => { searchSettled = true; });
-    const frontendTimerFired = await new Promise<boolean>(resolve =>
-      setTimeout(() => resolve(!searchSettled), 30));
-    const engineReport = await moveRequest;
-    const bestMove = /(?:^|\n)bestmove (\S+)/.exec(engineReport)?.[1];
-    if (!bestMove || !valid.has(bestMove) || !engineReport.includes(" score ")) {
-      throw new Error("Missing legal native USI result");
-    }
-    await invoke("p0_save");
-    const saved = await invoke<string>("p0_read");
-    if (saved !== "7g7f / 596833 ms") throw new Error("Unexpected save: " + saved);
-    await invoke("p0_finish_ui_check", { report: JSON.stringify({
-      engineReport, workerMove, frontendTimerFired, saved,
-    }) });
-  } catch (error) {
-    await invoke("p0_finish_ui_check", { report: JSON.stringify({ error: String(error) }) });
-  }
+  if (active) await (await import("./p0-check")).runP0Check();
 }).catch(() => {});

@@ -4,7 +4,7 @@ import { solveMate } from "./tsume";
 import type { Difficulty } from "./game";
 
 export type EngineRequest =
-  | { kind: "cpu"; sfen: string; level: Difficulty }
+  | { kind: "cpu"; sfen: string; level: Difficulty; budget?: number }
   | { kind: "mate"; sfen: string; attacker: Color; plies: number };
 
 self.addEventListener("message", (event: MessageEvent<EngineRequest>) => {
@@ -13,7 +13,7 @@ self.addEventListener("message", (event: MessageEvent<EngineRequest>) => {
     const position = readPosition(request.sfen);
     self.postMessage({
       value: request.kind === "cpu"
-        ? chooseMove(position, request.level)
+        ? chooseMove(position, request.level, request.budget)
         : solveMate(position, request.attacker, request.plies),
     });
   } catch (error) {

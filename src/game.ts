@@ -1,88 +1,84 @@
-import { BLACK, Color, InitialPositionSFEN, type Ply, type Result } from "./shogi";
+import {
+  BLACK, Color, InitialPositionSFEN, afterMove, legalMoves, makePly, matchResult,
+  readPosition, reverseColor, type Move, type Ply, type Position, type Result,
+} from "./shogi";
 
-export type Mode = "local" | "cpu" | "endgame";
+export type Mode = "local" | "cpu";
 export type Difficulty = "easy" | "normal" | "hard";
-export interface Game {
-  id: string;
+export const BYOYOMI = 30_000;
+export const MAIN_TIME = 600_000;
+export const levels: Record<Difficulty, string> = { easy: "入门", normal: "普通", hard: "挑战" };
+export const modeNames: Record<Mode, string> = { local: "同屏对弈", cpu: "人机对弈" };
+
+export interface GameOptions {
   mode: Mode;
-  initial: string;
-  moves: Ply[];
   human: Color;
-  bottom: Color;
   level: Difficulty;
   timed: boolean;
+}
+
+export interface Game extends GameOptions {
+  id: string;
+  revision: number;
+  rulesVersion: 1;
+  initial: string;
+  moves: Ply[];
+  bottom: Color;
   time: Record<Color, number>;
+  turnLeft: number;
   startedAt: number;
   finishedAt?: number;
   result?: Result;
-  scenario?: string;
 }
 
-const KEY = "dragon-kings-table/v1";
-export const BYOYOMI = 30_000;
-export const MAIN_TIME = 600_000;
-
-export interface SaveData {
-  active: Partial<Record<Mode, Game>>;
-  history: Game[];
-  solved: string[];
-  learned: string[];
-}
-
-export function readSave(): SaveData {
-  try {
-    const data = JSON.parse(localStorage.getItem(KEY) ?? "{}") as Partial<SaveData>;
-    return {
-      active: data.active ?? {}, history: data.history ?? [],
-      solved: data.solved ?? [], learned: data.learned ?? [],
-    };
-  } catch {
-    return { active: {}, history: [], solved: [], learned: [] };
-  }
-}
-
-export function writeSave(data: SaveData): boolean {
-  try {
-    localStorage.setItem(KEY, JSON.stringify(data));
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-export function createGame(options: {
-  mode: Mode;
-  human?: Color;
-  bottom?: Color;
-  level?: Difficulty;
-  timed?: boolean;
-  initial?: string;
-  scenario?: string;
-}): Game {
-  const human = options.human ?? BLACK;
+export function createGame(options: GameOptions, initial = InitialPositionSFEN.STANDARD): Game {
   return {
-    ...options, id: crypto.randomUUID(), initial: options.initial ?? InitialPositionSFEN.STANDARD,
-    moves: [], human, bottom: options.bottom ?? human, level: options.level ?? "normal",
-    timed: options.timed ?? false, startedAt: Date.now(),
-    time: { [Color.BLACK]: MAIN_TIME, [Color.WHITE]: MAIN_TIME },
+    ...options, initial, id: crypto.randomUUID(), revision: 0, rulesVersion: 1,
+    moves: [], bottom: options.mode === "cpu" ? options.human : BLACK,
+    startedAt: Date.now(), time: { [Color.BLACK]: MAIN_TIME, [Color.WHITE]: MAIN_TIME },
+    turnLeft: MAIN_TIME + BYOYOMI,
   };
 }
 
-export interface TurnClock { side: Color; remaining: number; started: number | null }
-
-export function remaining(clock: TurnClock, now: number): number {
-  return Math.max(0, clock.remaining - (clock.started === null ? 0 : Math.max(0, now - clock.started)));
+export function positionOf(game: Game): Position {
+  return readPosition(game.moves.at(-1)?.position ?? game.initial);
 }
 
-export function resumeClock(turn: TurnClock, now: number) {
-  turn.started ??= now;
+export function timeLeft(game: Game, side: Color, turn: Color, started: number | null, now: number): number {
+  if (side !== turn) return game.time[side] + BYOYOMI;
+  return turnTime(game, started, now);
 }
 
-export function pauseClock(turn: TurnClock, now: number) {
-  turn.remaining = remaining(turn, now);
-  turn.started = null;
+export function turnTime(game: Game, started: number | null, now: number): number {
+  return Math.max(0, game.turnLeft - (started === null ? 0 : Math.max(0, Math.floor(now - started))));
 }
 
-export function commitClock(game: Game, turn: TurnClock, now: number) {
-  game.time[turn.side] = Math.max(0, remaining(turn, now) - BYOYOMI);
+export function endGame(game: Game, result: Result, turnLeft: number): Game {
+  return { ...game, turnLeft, result, finishedAt: Date.now() };
+}
+
+export function timedOut(game: Game, position: Position, turnLeft: number): Game | undefined {
+  if (!game.result && game.timed && turnLeft === 0) {
+    return endGame(game, { reason: "timeout", winner: reverseColor(position.color) }, turnLeft);
+  }
+}
+
+export function commitMove(game: Game, position: Position, move: Move, turnLeft: number): Game | undefined {
+  const timeout = timedOut(game, position, turnLeft);
+  if (timeout) return timeout;
+  if (game.result || position.board.at(move.to)?.type === "king" || !position.isValidMove(move)) return;
+  const next = afterMove(position, move);
+  const ply = makePly(move, next);
+  if (game.timed) ply.elapsedMs = game.time[position.color] + BYOYOMI - turnLeft;
+  const moves = [...game.moves, ply];
+  const time = game.timed
+    ? { ...game.time, [position.color]: Math.max(0, turnLeft - BYOYOMI) }
+    : game.time;
+  const updated = { ...game, moves, time, turnLeft: time[next.color] + BYOYOMI };
+  const result = matchResult(game.initial, moves, next);
+  return result ? endGame(updated, result, updated.turnLeft) : updated;
+}
+
+export function findLegalMove(position: Position, usi: string): Move | undefined {
+  for (const move of legalMoves(position)) if (move.usi === usi) return move;
 }

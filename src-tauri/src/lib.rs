@@ -1,9 +1,18 @@
+mod games;
 pub mod p0;
+mod usi;
 
 pub fn run(ui_check: Option<std::path::PathBuf>) {
+    run_with_data(ui_check, None);
+}
+
+pub fn run_with_data(ui_check: Option<std::path::PathBuf>, test_data: Option<std::path::PathBuf>) {
     let hidden = ui_check.is_some();
+    let cpu = usi::Cpu::default();
     tauri::Builder::default()
         .manage(p0::UiCheck(ui_check))
+        .manage(games::TestData(test_data))
+        .manage(cpu.clone())
         .setup(move |app| {
             if hidden {
                 use tauri::Manager;
@@ -18,10 +27,19 @@ pub fn run(ui_check: Option<std::path::PathBuf>) {
             p0::p0_save,
             p0::p0_read,
             p0::p0_is_ui_check,
-            p0::p0_finish_ui_check
+            p0::p0_finish_ui_check,
+            games::active_games,
+            games::save_game,
+            usi::cpu_search,
+            usi::cpu_cancel
         ])
-        .run(tauri::generate_context!())
-        .expect("failed to start Dragon King's Table");
+        .build(tauri::generate_context!())
+        .expect("failed to start Dragon King's Table")
+        .run(move |_, event| {
+            if matches!(event, tauri::RunEvent::Exit) {
+                cpu.shutdown();
+            }
+        });
 }
 
 #[cfg(mobile)]

@@ -1,6 +1,6 @@
 [package]
 name = "dragon-kings-table"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 
 [lib]
@@ -13,3 +13,4 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 tauri = { version = "2", features = [] }
 rusqlite = { version = "0.43", features = ["bundled"] }
+serde_json = "1"

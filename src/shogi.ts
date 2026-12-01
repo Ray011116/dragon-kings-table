@@ -116,6 +116,7 @@ export interface Ply {
   position: string;
   check: boolean;
   side: Color;
+  elapsedMs?: number;
 }
 
 export function makePly(move: Move, next: Position): Ply {
@@ -157,6 +158,10 @@ export function matchResult(initial: string, line: Ply[], position: Position): R
 export function enteringKing(position: Position, side: Color): boolean {
   const king = position.board.findKing(side);
   return Boolean(king && isPromotableRank(side, king.rank));
+}
+
+export function canAgreeImpasse(position: Position): boolean {
+  return enteringKing(position, BLACK) || enteringKing(position, WHITE);
 }
 
 export function declare(position: Position): Result {

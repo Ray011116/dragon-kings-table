@@ -1,0 +1,237 @@
+use std::io::{BufRead, BufReader, Write};
+use std::path::Path;
+use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+use tauri::{path::BaseDirectory, AppHandle, Manager, State};
+
+#[derive(Clone, Default)]
+pub struct Cpu(Arc<CpuState>);
+
+#[derive(Default)]
+struct CpuState {
+    engine: Mutex<Option<Engine>>,
+    cancelled_through: AtomicU64,
+}
+
+impl Cpu {
+    pub fn shutdown(&self) {
+        self.0.cancelled_through.store(u64::MAX, Ordering::Relaxed);
+        if let Ok(mut engine) = self.0.engine.lock() {
+            engine.take();
+        }
+    }
+}
+
+struct Engine {
+    child: Child,
+    input: Option<ChildStdin>,
+    output: Receiver<String>,
+    hello: Vec<String>,
+    game: String,
+}
+
+impl Drop for Engine {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+fn read_until(
+    output: &Receiver<String>,
+    deadline: Instant,
+    cancelled: &impl Fn() -> bool,
+    done: impl Fn(&str) -> bool,
+) -> Result<Vec<String>, String> {
+    let mut lines = Vec::new();
+    while let Some(left) = deadline.checked_duration_since(Instant::now()) {
+        if cancelled() {
+            return Err("引擎计算已取消".into());
+        }
+        match output.recv_timeout(left.min(Duration::from_millis(25))) {
+            Ok(line) => {
+                let complete = done(&line);
+                lines.push(line);
+                if complete {
+                    return Ok(lines);
+                }
+            }
+            Err(RecvTimeoutError::Timeout) => {},
+            Err(RecvTimeoutError::Disconnected) => return Err("引擎已停止响应".into()),
+        }
+    }
+    Err("引擎响应超时".into())
+}
+
+fn read_engine_line(reader: &mut impl BufRead, buffer: &mut Vec<u8>) -> std::io::Result<Option<String>> {
+    buffer.clear();
+    if reader.read_until(b'\n', buffer)? == 0 {
+        return Ok(None);
+    }
+    // A localized Windows diagnostic can use a different encoding from USI.
+    let line = String::from_utf8_lossy(buffer);
+    Ok(Some(line.trim_end_matches(['\r', '\n']).to_owned()))
+}
+
+impl Engine {
+    fn open(path: &Path, cancelled: &impl Fn() -> bool) -> Result<Self, String> {
+        let directory = path.parent().ok_or("找不到引擎资源目录")?;
+        let mut command = Command::new(path);
+        command.current_dir(directory).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            command.creation_flags(0x08000000);
+        }
+        let child = command.spawn().map_err(|err| format!("无法启动离线引擎: {err}"))?;
+        let (send, output) = mpsc::channel();
+        let mut engine = Self { child, input: None, output, hello: Vec::new(), game: String::new() };
+        engine.input = engine.child.stdin.take();
+        let stdout = engine.child.stdout.take().ok_or("无法读取引擎")?;
+        std::thread::spawn(move || {
+            let mut reader = BufReader::new(stdout);
+            let mut buffer = Vec::new();
+            while let Ok(Some(line)) = read_engine_line(&mut reader, &mut buffer) {
+                if send.send(line).is_err() {
+                    break;
+                }
+            }
+        });
+        let deadline = Instant::now() + Duration::from_secs(10);
+        engine.write("usi")?;
+        engine.hello = read_until(&engine.output, deadline, cancelled, |line| line == "usiok")?;
+        for (key, value) in [
+            ("Threads", "1"), ("USI_Hash", "32"), ("Hash", "32"),
+            ("BookFile", "no_book"), ("FV_SCALE", "24"), ("EnteringKingRule", "NoEnteringKing"),
+        ] {
+            engine.option(key, value)?;
+        }
+        engine.write("isready")?;
+        let ready = read_until(&engine.output, deadline, cancelled, |line| line == "readyok")?;
+        if let Some(error) = ready.iter().find(|line| line.contains("Error!") || line.contains("failed to load")) {
+            return Err(error.clone());
+        }
+        Ok(engine)
+    }
+
+    fn write(&mut self, command: &str) -> Result<(), String> {
+        let input = self.input.as_mut().ok_or("无法写入引擎")?;
+        writeln!(input, "{command}").map_err(|err| err.to_string())
+    }
+
+    fn option(&mut self, key: &str, value: &str) -> Result<(), String> {
+        if self.hello.iter().any(|line| line.starts_with(&format!("option name {key} type "))) {
+            self.write(&format!("setoption name {key} value {value}"))?;
+        }
+        Ok(())
+    }
+
+    fn search(
+        &mut self,
+        game: &str,
+        position: &str,
+        time_ms: u64,
+        depth: u8,
+        candidates: u8,
+        cancelled: &impl Fn() -> bool,
+    ) -> Result<Vec<String>, String> {
+        if self.game != game {
+            self.write("usinewgame")?;
+            self.game = game.to_owned();
+        }
+        self.option("MultiPV", &candidates.to_string())?;
+        self.option("DepthLimit", &depth.to_string())?;
+        self.write(position)?;
+        self.write(&format!("go movetime {time_ms}"))?;
+        let deadline = Instant::now() + Duration::from_millis(time_ms + 3000);
+        read_until(&self.output, deadline, cancelled, |line| line.starts_with("bestmove "))
+    }
+}
+
+pub fn bundled_search(path: &Path) -> Result<String, String> {
+    let mut engine = Engine::open(path, &|| false)?;
+    let lines = engine.search("p0", "position startpos", 350, 0, 3, &|| false)?;
+    let name = engine.hello.iter().find_map(|line| line.strip_prefix("id name ")).unwrap_or("USI");
+    let last = lines.last().ok_or("无候选着法")?;
+    let best = last.split_whitespace().nth(1).ok_or("无候选着法")?;
+    let info = lines.iter().rev().find(|line| {
+        line.contains(" score ")
+            && !line.contains("upperbound")
+            && !line.contains("lowerbound")
+            && line.split_once(" pv ").and_then(|(_, pv)| pv.split_whitespace().next()) == Some(best)
+    });
+    Ok(format!("{name}\n{last}\n{}", info.map(String::as_str).unwrap_or("无评分")))
+}
+
+#[tauri::command]
+pub async fn cpu_search(
+    app: AppHandle,
+    cpu: State<'_, Cpu>,
+    request: u64,
+    game: String,
+    initial: String,
+    moves: Vec<String>,
+    level: String,
+    budget_ms: u64,
+) -> Result<Vec<String>, String> {
+    let path = app.path().resolve("engine/shogi-engine.exe", BaseDirectory::Resource)
+        .map_err(|error| error.to_string())?;
+    let (time_ms, depth, candidates) = match level.as_str() {
+        "easy" => (110, 3, 6),
+        "normal" => (350, 7, 1),
+        "hard" => (1500, 0, 1),
+        _ => return Err("引擎难度无效".into()),
+    };
+    if initial.len() > 256 || !initial.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"/+- ".contains(&byte))
+        || moves.iter().any(|mv| !(4..=5).contains(&mv.len())
+            || !mv.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"*+".contains(&byte)))
+    {
+        return Err("引擎局面无效".into());
+    }
+    let mut position = format!("position sfen {initial}");
+    if !moves.is_empty() {
+        position.push_str(" moves ");
+        position.push_str(&moves.join(" "));
+    }
+    let state = Arc::clone(&cpu.0);
+    tauri::async_runtime::spawn_blocking(move || {
+        let cancelled = || state.cancelled_through.load(Ordering::Relaxed) >= request;
+        let mut engine = state.engine.lock().map_err(|err| err.to_string())?;
+        if cancelled() {
+            return Err("引擎计算已取消".into());
+        }
+        if engine.is_none() {
+            *engine = Some(Engine::open(&path, &cancelled)?);
+        }
+        let time_ms = time_ms.min(budget_ms.max(1));
+        let result = engine.as_mut().ok_or("无法启动离线引擎")?
+            .search(&game, &position, time_ms, depth, candidates, &cancelled);
+        if result.is_err() || cancelled() {
+            engine.take();
+        }
+        result
+    }).await.map_err(|err| err.to_string())?
+}
+
+#[tauri::command]
+pub fn cpu_cancel(cpu: State<Cpu>, request: u64) {
+    cpu.0.cancelled_through.fetch_max(request, Ordering::Relaxed);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::read_engine_line;
+
+    #[test]
+    fn usi_replies_after_localized_diagnostics_are_preserved() {
+        let mut reader = &b"info string path King\xa1\xafs Table\r\nreadyok\r\n"[..];
+        let mut buffer = Vec::new();
+        let first = read_engine_line(&mut reader, &mut buffer).unwrap().unwrap();
+        assert!(first.starts_with("info string path"));
+        assert_eq!(read_engine_line(&mut reader, &mut buffer).unwrap().as_deref(), Some("readyok"));
+        assert_eq!(read_engine_line(&mut reader, &mut buffer).unwrap(), None);
+    }
+}
