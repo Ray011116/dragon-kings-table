@@ -87,10 +87,48 @@ fn active(path: &Path) -> Result<Vec<String>, String> {
     rows.collect::<rusqlite::Result<_>>().map_err(db_error)
 }
 
+fn finished(path: &Path, mode: Option<&str>, offset: u32) -> Result<Vec<String>, String> {
+    if !matches!(mode, None | Some("local" | "cpu")) {
+        return Err("对弈模式无效".into());
+    }
+    let conn = open(path)?;
+    let mut query = conn.prepare("
+        SELECT json_set(
+            json_remove(snapshot, '$.initial', '$.moves', '$.time', '$.turnLeft', '$.revision', '$.bottom'),
+            '$.moveCount', json_array_length(snapshot, '$.moves')
+        )
+        FROM shogi_game
+        WHERE finished = 1 AND (?1 IS NULL OR mode = ?1)
+        ORDER BY coalesce(json_extract(snapshot, '$.finishedAt'), json_extract(snapshot, '$.startedAt')) DESC, id DESC
+        LIMIT 31 OFFSET ?2
+    ").map_err(db_error)?;
+    let rows = query.query_map(params![mode, offset], |row| row.get(0)).map_err(db_error)?;
+    rows.collect::<rusqlite::Result<_>>().map_err(db_error)
+}
+
+fn finished_game(path: &Path, id: &str) -> Result<String, String> {
+    open(path)?.query_row("SELECT snapshot FROM shogi_game WHERE id = ?1 AND finished = 1",
+        [id], |row| row.get(0)).optional().map_err(db_error)?
+        .ok_or_else(|| "找不到已结束的对局".into())
+}
+
 #[tauri::command]
 pub async fn active_games(app: AppHandle) -> Result<Vec<String>, String> {
     let path = path(&app)?;
     tauri::async_runtime::spawn_blocking(move || active(&path)).await.map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+pub async fn finished_games(app: AppHandle, mode: Option<String>, offset: u32) -> Result<Vec<String>, String> {
+    let path = path(&app)?;
+    tauri::async_runtime::spawn_blocking(move || finished(&path, mode.as_deref(), offset))
+        .await.map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+pub async fn read_finished_game(app: AppHandle, id: String) -> Result<String, String> {
+    let path = path(&app)?;
+    tauri::async_runtime::spawn_blocking(move || finished_game(&path, &id)).await.map_err(|error| error.to_string())?
 }
 
 #[tauri::command]
@@ -102,8 +140,8 @@ pub async fn save_game(app: AppHandle, snapshot: String, expected_revision: i64)
 
 #[cfg(test)]
 mod tests {
-    use super::{active, save};
-    use serde_json::json;
+    use super::{active, finished, finished_game, save};
+    use serde_json::{json, Value};
 
     #[test]
     fn slot_and_revision_are_atomic_and_exact_retry_is_idempotent() {
@@ -113,7 +151,7 @@ mod tests {
         let id = "b8363fd2-6352-4e09-b25a-837f80c60361";
         let other = "1085ef7f-1fe7-44e8-b0c7-b4bd0454a6ff";
         let game = |id: &str, revision, result| json!({
-            "id": id, "mode": "cpu", "rulesVersion": 1, "revision": revision, "result": result,
+            "id": id, "mode": "cpu", "rulesVersion": 1, "revision": revision, "result": result, "moves": [],
         }).to_string();
         let initial = game(id, 0, None);
         save(&path, &initial, -1).unwrap();
@@ -121,11 +159,21 @@ mod tests {
         assert!(save(&path, &game(other, 0, None), -1).is_err());
         assert!(save(&path, &game(id, 2, None), 1).is_err());
         assert_eq!(active(&path).unwrap(), vec![initial]);
-        let finished = game(id, 1, Some(json!({"reason": "resign"})));
-        save(&path, &finished, 0).unwrap();
+        let completed = game(id, 1, Some(json!({"reason": "resign"})));
+        save(&path, &completed, 0).unwrap();
         assert!(save(&path, &game(id, 2, None), 1).is_err());
         assert!(active(&path).unwrap().is_empty());
         save(&path, &game(other, 0, None), -1).unwrap();
+        assert!(finished_game(&path, other).is_err());
+        assert_eq!(finished_game(&path, id).unwrap(), completed);
+        let rows = finished(&path, Some("cpu"), 0).unwrap();
+        assert_eq!(rows.len(), 1);
+        let row: Value = serde_json::from_str(&rows[0]).unwrap();
+        assert_eq!(row["id"], id);
+        assert_eq!(row["result"]["reason"], "resign");
+        assert_eq!(row["moveCount"], 0);
+        assert!(finished(&path, Some("local"), 0).unwrap().is_empty());
+        assert!(finished(&path, None, 1).unwrap().is_empty());
         std::fs::remove_file(path).unwrap();
         std::fs::remove_dir(directory).unwrap();
     }

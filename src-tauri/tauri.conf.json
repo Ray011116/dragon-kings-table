@@ -1,6 +1,6 @@
 {
   "productName": "Dragon King’s Table",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "identifier": "com.ray011116.dragon-kings-table",
   "build": {
     "beforeDevCommand": "pnpm dev --port 1420 --strictPort",

@@ -1,18 +1,18 @@
 import { boardHTML, escapeHTML, ranks, type Source } from "./board-ui";
 import { levels, modeNames, timeLeft, type Game, type Mode } from "./game";
 import {
-  BLACK, WHITE, canAgreeImpasse, readPosition, resultNames, sideName,
+  BLACK, WHITE, canAgreeImpasse, readPosition, resultLabel, sideName,
   type Move, type Position,
 } from "./shogi";
 
 const planned = {
-  history: "棋谱复盘", tsume: "诘将棋", daily: "每日一题", endgame: "残局练习",
+  tsume: "诘将棋", daily: "每日一题", endgame: "残局练习",
   rules: "新手规则", lessons: "将棋教程",
 };
 const otherGames = { chess: "国际象棋", go: "围棋", xiangqi: "中国象棋", mahjong: "日本麻将" };
-export type Route = "home" | Mode | keyof typeof planned | keyof typeof otherGames;
-const titles: Record<Route, string> = { home: "棋桌", ...modeNames, ...planned, ...otherGames };
-const button = (action: string, label: string, options: { primary?: boolean; disabled?: boolean } = {}) =>
+export type Route = "home" | "history" | Mode | keyof typeof planned | keyof typeof otherGames;
+const titles: Record<Route, string> = { home: "棋桌", history: "棋谱复盘", ...modeNames, ...planned, ...otherGames };
+export const button = (action: string, label: string, options: { primary?: boolean; disabled?: boolean } = {}) =>
   '<button class="button' + (options.primary ? ' primary' : '') + '" type="button" data-action="' +
   action + '"' + (options.disabled ? ' disabled' : '') + '>' + label + '</button>';
 
@@ -34,7 +34,7 @@ export function shellHTML(route: Route, content: string, notice: string): string
     <main class="main">${notice}${content}</main></div></div>`;
 }
 
-const heading = (title: string) => `<header class="page-heading"><h1>${title}</h1></header>`;
+export const heading = (title: string) => `<header class="page-heading"><h1>${title}</h1></header>`;
 
 export function landingHTML(route: Route, active: Partial<Record<Mode, Game>>): string {
   if (route !== "home") return heading(titles[route]) + '<p class="notice">计划中</p>';
@@ -84,11 +84,12 @@ export function matchHTML(view: MatchView): string {
   const { game, position, last, selected, moves, running, canPlay, started, busy, thinking, notice } = view;
   const cpuTurn = game.mode === "cpu" && position.color !== game.human;
   const status = game.result
-    ? (game.result.winner ? sideName(game.result.winner) + "胜" : "无胜负") + " · " + resultNames[game.result.reason]
+    ? resultLabel(game.result)
     : !running ? "已暂停" : cpuTurn ? (thinking ? "CPU 思考中" : "CPU 待落子")
       : sideName(position.color) + "落子" + (position.checked ? " · 王手" : "");
   const score = `<p class="score" role="status"><strong>${status}</strong><span>${game.moves.length} 手</span></p>`;
-  const controls = game.result ? button("new-setup", "新开一局", { primary: true, disabled: busy }) +
+  const controls = game.result ? button("review-finished", "复盘本局", { primary: true, disabled: busy }) +
+    button("new-setup", "新开一局", { disabled: busy }) +
     (!game.result.winner ? button("rematch", "交换先后手重开", { disabled: busy }) : "")
     : (running ? button("pause", "暂停") : button("resume", "继续对局", { primary: true, disabled: busy })) +
       button("resign", "认输", { disabled: !canPlay }) +

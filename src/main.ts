@@ -7,6 +7,8 @@ import {
   type Difficulty, type Game, type GameOptions, type Mode,
 } from "./game";
 import { confirmHTML, landingHTML, matchHTML, promotionHTML, setupHTML, shellHTML, type Route } from "./match-ui";
+import { Replay } from "./replay";
+import { historyHTML, historyPageSize, reviewHTML, type HistoryEntry, type HistoryView } from "./replay-ui";
 import {
   BLACK, WHITE, Square, canAgreeImpasse, declare, enteringKing, handTypes, movesFrom, readPosition, reverseColor,
   settleImpasse, sideName, type Move, type Position,
@@ -31,10 +33,16 @@ let gameNotice = "";
 let saveError = "";
 let writing: Promise<boolean> | undefined;
 let pending: { next: Game; expectedRevision: number; resume: boolean } | undefined;
+let replay: Replay | undefined;
+let historyRequest = 0;
+let history: HistoryView = { entries: [], offset: 0, more: false, busy: false, error: "" };
 
 const isMode = (value: Route): value is Mode => value === "local" || value === "cpu";
 const humanTurn = () => game && position && (game.mode === "local" || game.human === position.color);
 const canPlay = () => Boolean(running && humanTurn() && !writing && !pending);
+const playablePosition = () => replay
+  ? replay.variationId !== undefined ? replay.current.position : undefined
+  : canPlay() ? position : undefined;
 
 function draw() {
   const focus = document.activeElement instanceof HTMLButtonElement ? document.activeElement.dataset : undefined;
@@ -43,7 +51,11 @@ function draw() {
     : loadError || saveError ? `<div class="notice" role="alert">${escapeHTML(loadError || saveError)}
       <button class="button" type="button" data-action="${loadError ? "retry-load" : "retry"}">重试</button></div>` : "";
   let content: string;
-  if (game && position) {
+  if (replay) {
+    content = reviewHTML(replay, selection, targets);
+  } else if (route === "history") {
+    content = historyHTML(history);
+  } else if (game && position) {
     const ply = game.moves.at(-1);
     const before = game.moves.at(-2)?.position ?? game.initial;
     const last = ply ? readPosition(before).createMoveByUSI(ply.usi) ?? undefined : undefined;
@@ -56,7 +68,19 @@ function draw() {
   root.innerHTML = shellHTML(route, content, notice);
   const moves = root.querySelector(".match-moves");
   if (moves) moves.scrollTop = moves.scrollHeight;
-  if (boardIndex) root.querySelector<HTMLButtonElement>(`[data-index="${boardIndex}"]`)?.focus({ preventScroll: true });
+  if (boardIndex) root.querySelector<HTMLButtonElement>(`[data-action="square"][data-index="${boardIndex}"]`)?.focus({ preventScroll: true });
+  if (replay) {
+    const list = root.querySelector<HTMLOListElement>(".review-moves");
+    const current = list?.querySelector<HTMLButtonElement>('[aria-current="step"]');
+    if (list && current) list.scrollTop = current.offsetTop - list.clientHeight / 2;
+    if (focus?.action?.startsWith("review-")) {
+      Array.from(root.querySelectorAll<HTMLButtonElement>("button[data-action]")).find(button =>
+        !button.disabled && button.dataset.action === focus.action &&
+        (focus.action !== "review-seek" || button.dataset.ply === focus.ply) &&
+        (focus.action !== "review-line" || button.dataset.variation === focus.variation),
+      )?.focus({ preventScroll: true });
+    }
+  }
 }
 
 function clearSelection() {
@@ -227,32 +251,101 @@ async function loadActive() {
 
 async function navigate(target: Route) {
   if (!(await pause()) || pending) return;
+  historyRequest++;
+  replay = undefined;
+  game = undefined;
+  position = undefined;
+  clearSelection();
+  gameNotice = "";
+  route = target;
+  if (route === "history") void loadHistory(history.mode, history.offset);
+  else draw();
+}
+
+async function loadHistory(mode: Mode | undefined, offset: number) {
+  const request = ++historyRequest;
+  history = { entries: [], mode, offset, more: false, busy: true, error: "" };
+  draw();
+  const stillCurrent = () => request === historyRequest && route === "history" && !replay;
+  try {
+    const rows = await invoke<string[]>("finished_games", { mode: mode ?? null, offset });
+    if (stillCurrent()) {
+      history.entries = rows.slice(0, historyPageSize).map(json => JSON.parse(json) as HistoryEntry);
+      history.more = rows.length > historyPageSize;
+    }
+  } catch (error) {
+    if (stillCurrent()) history.error = "无法读取棋谱列表。 " + String(error);
+  } finally {
+    if (stillCurrent()) {
+      history.busy = false;
+      draw();
+    }
+  }
+}
+
+function showReplay(record: Game, atEnd: boolean) {
+  replay = new Replay(record, atEnd);
+  clearSelection();
   game = undefined;
   position = undefined;
   gameNotice = "";
-  route = target;
+  route = "history";
+}
+
+async function openRecord(id: string) {
+  const request = ++historyRequest;
+  history.busy = true;
+  history.error = "";
+  draw();
+  const stillCurrent = () => request === historyRequest && route === "history";
+  try {
+    const row = await invoke<string>("read_finished_game", { id });
+    if (stillCurrent()) showReplay(JSON.parse(row) as Game, false);
+  } catch (error) {
+    if (stillCurrent()) history.error = "无法打开这份棋谱。 " + String(error);
+  } finally {
+    if (stillCurrent()) {
+      history.busy = false;
+      draw();
+    }
+  }
+}
+
+function seekReplay(index: number) {
+  if (!replay) return;
+  replay.seek(index);
+  clearSelection();
   draw();
 }
 
-function select(source: Source) {
-  if (!position) return;
+function select(board: Position, source: Source) {
   selection = source;
-  targets = movesFrom(position, source);
+  targets = movesFrom(board, source);
   draw();
+}
+
+function playBoardMove(move: Move) {
+  if (!replay) {
+    play(move);
+  } else if (replay.play(move.usi)) {
+    clearSelection();
+    draw();
+  }
 }
 
 function clickSquare(index: number) {
   const square = Square.all[index];
-  if (!canPlay() || !position || !square) return;
+  const board = playablePosition();
+  if (!board || !square) return;
   const matching = targets.filter(move => move.to.equals(square));
   if (matching.length === 1) {
-    play(matching[0]!);
+    playBoardMove(matching[0]!);
   } else if (matching.length > 1) {
     promotion = matching;
     showChoice(promotionHTML(square.file, square.rank));
-  } else if (position.board.at(square)?.color === position.color &&
+  } else if (board.board.at(square)?.color === board.color &&
     !(selection instanceof Square && selection.equals(square))) {
-    select(square);
+    select(board, square);
   } else {
     clearSelection();
     draw();
@@ -312,16 +405,17 @@ root.addEventListener("click", event => {
     case "square": clickSquare(Number(index)); break;
     case "hand": {
       const type = handTypes.find(type => type === button.dataset.type);
-      if (canPlay() && type && button.dataset.side === position?.color) {
+      const board = playablePosition();
+      if (board && type && button.dataset.side === board.color) {
         if (type === selection) { clearSelection(); draw(); }
-        else select(type);
+        else select(board, type);
       }
       break;
     }
     case "promote":
     case "keep": {
       const move = promotion.find(move => move.promote === (action === "promote"));
-      if (move && canPlay()) play(move);
+      if (move && playablePosition()) playBoardMove(move);
       break;
     }
     case "cancel-choice": dismissChoice(); break;
@@ -357,12 +451,62 @@ root.addEventListener("click", event => {
       if (canPlay() && position && canAgreeImpasse(position)) finish(settleImpasse(position));
       break;
     case "new-setup": if (game?.result) void navigate(game.mode); break;
+    case "review-finished":
+      if (game?.result && !pending) {
+        try {
+          showReplay(game, true);
+        } catch (error) {
+          gameNotice = "无法打开这份棋谱。 " + String(error);
+        }
+        draw();
+      }
+      break;
+    case "open-record":
+      if (route === "history" && button.dataset.id) void openRecord(button.dataset.id);
+      break;
+    case "history-filter":
+      void loadHistory(button.dataset.mode === "local" || button.dataset.mode === "cpu" ? button.dataset.mode : undefined, 0);
+      break;
+    case "history-refresh": void loadHistory(history.mode, history.offset); break;
+    case "history-prev": void loadHistory(history.mode, Math.max(0, history.offset - historyPageSize)); break;
+    case "history-next": void loadHistory(history.mode, history.offset + historyPageSize); break;
+    case "review-back": void navigate("history"); break;
+    case "review-first":
+    case "review-prev":
+    case "review-next":
+    case "review-last":
+    case "review-seek": seekReplay(Number(button.dataset.ply)); break;
+    case "review-line":
+      replay?.selectLine(button.dataset.variation ? Number(button.dataset.variation) : undefined);
+      clearSelection();
+      draw();
+      break;
+    case "review-try":
+      replay?.startVariation();
+      clearSelection();
+      draw();
+      break;
+    case "review-flip":
+      replay?.flip();
+      draw();
+      break;
     case "rematch":
       if (game?.result && !game.result.winner) {
         begin({ mode: game.mode, human: reverseColor(game.human), level: game.level, timed: game.timed }, game);
       }
       break;
   }
+});
+
+root.addEventListener("keydown", event => {
+  if (!replay || event.altKey || event.ctrlKey || event.metaKey || root.querySelector("dialog[open]")) return;
+  const targets: Record<string, number> = {
+    ArrowLeft: replay.index - 1, ArrowRight: replay.index + 1, Home: replay.first, End: replay.last,
+  };
+  const index = targets[event.key];
+  if (typeof index !== "number") return;
+  event.preventDefault();
+  seekReplay(index);
 });
 
 function refreshClock() {

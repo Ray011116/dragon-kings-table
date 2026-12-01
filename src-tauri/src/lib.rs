@@ -29,6 +29,8 @@ pub fn run_with_data(ui_check: Option<std::path::PathBuf>, test_data: Option<std
             p0::p0_is_ui_check,
             p0::p0_finish_ui_check,
             games::active_games,
+            games::finished_games,
+            games::read_finished_game,
             games::save_game,
             usi::cpu_search,
             usi::cpu_cancel

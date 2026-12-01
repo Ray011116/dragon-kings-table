@@ -133,6 +133,10 @@ export const resultNames: Record<EndReason, string> = {
   invalidDeclaration: "入玉宣言条件不足", impasse: "持将棋",
 };
 
+export function resultLabel(result: Result): string {
+  return (result.winner ? sideName(result.winner) + "胜" : "无胜负") + " · " + resultNames[result.reason];
+}
+
 const positionKey = (sfen: string) => sfen.split(" ").slice(0, 3).join(" ");
 
 export function matchResult(initial: string, line: Ply[], position: Position): Result | undefined {

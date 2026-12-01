@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawn } from "node:child_process";
+import { spawn } from "node:child_process";
 import { copyFile, mkdir, mkdtemp, writeFile } from "node:fs/promises";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
@@ -9,16 +8,11 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { chooseEngineReply } from "../src/cpu";
 import { commitMove, createGame, findLegalMove, positionOf, type Game } from "../src/game";
 import { BLACK, WHITE, type Move } from "../src/shogi";
+import { closeWindow as closeAppWindow, connectToApp, openPort, spawnPreview, wait } from "./windows-app-test";
 
 const executable = resolve(process.argv[2] ?? "src-tauri/target/release/dragon-kings-table.exe");
 const evidence = await mkdtemp(join(tmpdir(), "dkt-p1-"));
-const port = await new Promise<number>(resolve => {
-  const server = createServer().listen(0, "127.0.0.1", () => {
-    const address = server.address();
-    assert(address && typeof address === "object");
-    server.close(() => resolve(address.port));
-  });
-});
+const port = await openPort();
 
 const enginePath = join(dirname(executable), "engine", "shogi-engine.exe");
 const engine = spawn(enginePath, [], { cwd: dirname(enginePath), windowsHide: true });
@@ -34,73 +28,13 @@ async function usi(command: string, until: (line: string) => boolean) {
   }
 }
 
-async function wait<T>(condition: () => Promise<T>, description: string, ms = 12_000): Promise<NonNullable<T>> {
-  const deadline = Date.now() + ms;
-  while (Date.now() < deadline) {
-    const result = await condition();
-    if (result) return result;
-    await sleep(35);
-  }
-  throw new Error("Timed out: " + description);
-}
-
-function spawnApp(path = executable) {
-  return spawn(path, ["--p1-ui-check", evidence], {
-    cwd: dirname(path), stdio: "ignore",
-    env: {
-      ...process.env,
-      WEBVIEW2_USER_DATA_FOLDER: join(evidence, "webview"),
-      WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: "--remote-debugging-port=" + port,
-    },
-  });
-}
+const spawnApp = (path = executable) => spawnPreview(path, evidence, port);
 let app = spawnApp();
-
-async function connect() {
-  const socketUrl = await wait(async () => {
-    try {
-      const targets = await (await fetch("http://127.0.0.1:" + port + "/json/list")).json() as {
-        url: string; webSocketDebuggerUrl: string;
-      }[];
-      return targets.find(target => target.url.startsWith("http://tauri.localhost"))?.webSocketDebuggerUrl;
-    } catch { return undefined; }
-  }, "WebView2 debugger");
-  const ws = new WebSocket(socketUrl);
-  await new Promise((resolve, reject) => {
-    ws.addEventListener("open", resolve, { once: true });
-    ws.addEventListener("error", reject, { once: true });
-  });
-  let id = 0;
-  const requests = new Map<number, (message: any) => void>();
-  ws.addEventListener("message", event => {
-    const message = JSON.parse(event.data as string);
-    requests.get(message.id)?.(message);
-    requests.delete(message.id);
-  });
-  const call = (method: string, params = {}) => new Promise<any>((resolve, reject) => {
-    requests.set(++id, message => message.error ? reject(message.error) : resolve(message.result));
-    ws.send(JSON.stringify({ method, params, id }));
-  });
-  const evaluate = async <T>(expression: string): Promise<T> => {
-    const response = await call("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true });
-    assert(!response.exceptionDetails, JSON.stringify(response.exceptionDetails));
-    return response.result.value;
-  };
-  await wait(() => evaluate('Boolean(document.querySelector(".sidebar")) && !document.body.textContent.includes("正在读取")'),
-    "app and database");
-  return { ws, call, evaluate };
-}
-
+const connect = () => connectToApp(port);
 let client: Awaited<ReturnType<typeof connect>>;
-const text = (selector: string) => client.evaluate<string | null>(
-  `document.querySelector(${JSON.stringify(selector)})?.textContent?.trim() ?? null`);
-const count = (selector: string) => client.evaluate<number>(
-  `document.querySelectorAll(${JSON.stringify(selector)}).length`);
-const click = async (selector: string) => {
-  const js = `(() => { const button = document.querySelector(${JSON.stringify(selector)});
-    if (!button || button.disabled) return false; button.click(); return true; })()`;
-  await wait(() => client.evaluate(js), "click " + selector);
-};
+const text = (selector: string) => client.text(selector);
+const count = (selector: string) => client.count(selector);
+const click = (selector: string) => client.click(selector);
 const action = (name: string) => click(`[data-action="${name}"]`);
 const navigate = (route: string) => click(`nav [data-route="${route}"]`);
 const active = () => client.evaluate<Game[]>(`(async () => {
@@ -140,9 +74,7 @@ async function reply(game: Game) {
 }
 
 async function closeWindow() {
-  const pid = app.pid;
-  execFileSync("powershell.exe", ["-NoProfile", "-Command", `(Get-Process -Id ${pid}).CloseMainWindow()`], { windowsHide: true });
-  await wait(async () => app.exitCode === 0, "normal close and shutdown");
+  await closeAppWindow(app);
   client.ws.close();
 }
 
@@ -255,7 +187,7 @@ try {
   const cpuMoves = await count(".match-moves li");
   const boardFits = await client.evaluate<number>('document.querySelector(".player:last-child").getBoundingClientRect().bottom');
   assert(boardFits <= await client.evaluate<number>("window.innerHeight"), "both hands fit in the default window");
-  const screenshot = await client.call("Page.captureScreenshot", { format: "png" });
+  const screenshot = await client.call<{ data: string }>("Page.captureScreenshot", { format: "png" });
   await writeFile(join(evidence, "match.png"), Buffer.from(screenshot.data, "base64"));
   await action("new-setup");
   await setup("cpu", true, WHITE, "easy");
