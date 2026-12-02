@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { Game } from "./game";
+import { mobile } from "./platform";
 import type { Position } from "./shogi";
 import { engineWorker } from "./worker-client";
 
@@ -37,25 +38,27 @@ export async function searchCpu(
   game: Game, position: Position, budgetMs: number, request: number, signal: AbortSignal,
   isLegal: (notation: string) => boolean,
 ): Promise<CpuReply> {
-  const cancel = () => void invoke("cpu_cancel", { request }).catch(() => {});
-  signal.addEventListener("abort", cancel, { once: true });
-  try {
-    const lines = await invoke<string[]>("cpu_search", {
-      request, game: game.id, initial: game.initial, moves: game.moves.map(ply => ply.usi),
-      level: game.level, budgetMs,
-    });
-    signal.throwIfAborted();
-    const usi = chooseEngineReply(lines, game.level === "easy");
-    if (usi === "resign" || isLegal(usi)) return { usi, fallback: false };
-  } catch {
-    signal.throwIfAborted();
-  } finally {
-    signal.removeEventListener("abort", cancel);
+  if (!mobile) {
+    const cancel = () => void invoke("cpu_cancel", { request }).catch(() => {});
+    signal.addEventListener("abort", cancel, { once: true });
+    try {
+      const lines = await invoke<string[]>("cpu_search", {
+        request, game: game.id, initial: game.initial, moves: game.moves.map(ply => ply.usi),
+        level: game.level, budgetMs,
+      });
+      signal.throwIfAborted();
+      const usi = chooseEngineReply(lines, game.level === "easy");
+      if (usi === "resign" || isLegal(usi)) return { usi, fallback: false };
+    } catch {
+      signal.throwIfAborted();
+    } finally {
+      signal.removeEventListener("abort", cancel);
+    }
   }
 
   const usi = await engineWorker<string | null>(
-    { kind: "cpu", sfen: position.sfen, level: game.level, budget: budgetMs }, signal, "备用引擎未及时响应",
+    { kind: "cpu", sfen: position.sfen, level: game.level, budget: budgetMs }, signal, "本地引擎未及时响应",
   );
-  if (!usi || !isLegal(usi)) throw new Error("备用引擎未返回可走的着法");
-  return { usi, fallback: true };
+  if (!usi || !isLegal(usi)) throw new Error("本地引擎未返回可走的着法");
+  return { usi, fallback: !mobile };
 }

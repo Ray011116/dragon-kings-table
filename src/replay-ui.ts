@@ -1,6 +1,6 @@
 import { boardHTML, escapeHTML, type Source } from "./board-ui";
 import { levels, modeNames, type Game, type Mode } from "./game";
-import { button, heading } from "./match-ui";
+import { button, heading, movePanelHTML } from "./match-ui";
 import type { FinishedGame, Replay } from "./replay";
 import { BLACK, legalMoves, resultLabel, sideName, type Move } from "./shogi";
 
@@ -46,7 +46,7 @@ export function historyHTML({ entries, mode, offset, more, busy, error }: Histor
     </div>`;
 }
 
-export function reviewHTML(replay: Replay, selected: Source | undefined, moves: Move[]): string {
+export function reviewHTML(replay: Replay, selected: Source | undefined, moves: Move[], movesExpanded: boolean): string {
   const { record, current, first, last, index, variationId } = replay;
   const trying = variationId !== undefined;
   const canTry = !legalMoves(current.position).next().done;
@@ -66,12 +66,17 @@ export function reviewHTML(replay: Replay, selected: Source | undefined, moves: 
   const elapsed = current.ply?.elapsedMs;
   const step = (index ? `第 ${index} 手` : "初始局面") +
     (elapsed === undefined ? "" : " · 用时 " + (elapsed / 1000).toFixed(1) + " 秒");
+  const moveList = `<div class="actions review-lines" aria-label="切换正谱与试走">
+    ${line(undefined, "正谱")}${replay.variations.map(variation => line(variation.id, "试走 " + variation.id)).join("")}</div>
+    ${trying ? "<p class=\"trial-note\">从" + (first ? "第 " + first + " 手" : "初始局面") + "开始。试走保留在本次复盘。</p>" : ""}
+    <ol class="review-moves" aria-label="${trying ? "试走着法" : "正谱着法"}">${list}</ol>`;
+
   return `<header class="page-heading"><h1>复盘</h1>${button("review-back", "返回棋谱")}</header>
     <div class="layout"><section class="board-zone" aria-label="复盘棋盘">
       ${boardHTML({ position: current.position, bottom: replay.bottom, last: current.move, selected, moves, locked: !trying || !canTry })}
     </section><aside class="review-side"><section class="panel">
-      <h2>${modeNames[record.mode]}</h2><p>${resultLabel(record.result)} · ${record.moves.length} 手</p>
-      <p>${endedDate(record)} · ${matchDetails(record)}</p>
+      <div class="review-meta"><h2>${modeNames[record.mode]}</h2><p>${resultLabel(record.result)} · ${record.moves.length} 手</p>
+      <p>${endedDate(record)} · ${matchDetails(record)}</p></div>
       <p class="review-position" role="status"><strong>${step}</strong>
         <span>${canTry ? sideName(current.position.color) + "待走" + (current.position.checked ? " · 王手" : "") :
           current.position.checked ? "将死" : "无合法着法"}</span></p>
@@ -80,10 +85,5 @@ export function reviewHTML(replay: Replay, selected: Source | undefined, moves: 
         ${go(index + 1, "下一步", index === last, "review-next")}${go(last, "末手", index === last, "review-last")}</div>
       <div class="actions">${!trying ? button("review-try", "从此处试走", { primary: true, disabled: !canTry }) : ""}
         ${button("review-flip", "翻转棋盘")}</div>
-    </section><section class="panel">
-      <h2>着法</h2><div class="actions review-lines" aria-label="切换正谱与试走">
-        ${line(undefined, "正谱")}${replay.variations.map(variation => line(variation.id, "试走 " + variation.id)).join("")}</div>
-      ${trying ? "<p class=\"trial-note\">从" + (first ? "第 " + first + " 手" : "初始局面") + "开始。试走保留在本次复盘。</p>" : ""}
-      <ol class="review-moves" aria-label="${trying ? "试走着法" : "正谱着法"}">${list}</ol>
-    </section></aside></div><dialog id="choice" aria-labelledby="choice-title"></dialog>`;
+    </section>${movePanelHTML("着法", moveList, movesExpanded)}</aside></div><dialog id="choice" aria-labelledby="choice-title"></dialog>`;
 }

@@ -26,7 +26,7 @@ export function shellHTML(route: Route, content: string, notice: string): string
     <div><div class="brand-name">竜王の卓</div><div class="brand-en">Dragon King’s Table</div></div>
     </div><nav class="nav" aria-label="主导航">
     <div class="nav-section">${nav("home", "⌂")}${nav("local", "☗")}${nav("cpu", "☖")}</div>
-    <div class="nav-section"><p class="nav-label">练习</p>
+    <div class="nav-section nav-practice"><p class="nav-label">练习</p>
     ${nav("tsume", "詰")}${nav("daily", "日")}${nav("endgame", "終")}${nav("rules", "初")}${nav("lessons", "習")}</div>
     <div class="nav-section">${nav("history", "譜")}</div>
     </nav></aside><div class="workspace"><header class="topbar"><span>竜王の卓</span><span class="slash">/</span>
@@ -35,6 +35,13 @@ export function shellHTML(route: Route, content: string, notice: string): string
 }
 
 export const heading = (title: string) => `<header class="page-heading"><h1>${title}</h1></header>`;
+
+export function movePanelHTML(title: string, body: string, expanded: boolean): string {
+  return `<section class="panel move-panel"><h2 class="move-panel-heading">${title}</h2>
+    <button class="button move-panel-toggle" type="button" data-action="toggle-moves"
+      aria-expanded="${expanded}" aria-controls="move-panel-content">${expanded ? "收起" : "查看"}${title}</button>
+    <div id="move-panel-content" class="move-panel-content"${expanded ? " data-expanded" : ""}>${body}</div></section>`;
+}
 
 export function landingHTML(route: Route, active: Partial<Record<Mode, Game>>): string {
   if (route !== "home") return heading(titles[route]) + '<p class="notice">计划中</p>';
@@ -86,6 +93,7 @@ interface MatchView {
   thinking: boolean;
   started: number | null;
   notice: string;
+  movesExpanded: boolean;
 }
 
 export function matchHTML(view: MatchView): string {
@@ -115,7 +123,7 @@ export function matchHTML(view: MatchView): string {
     ${score}${game.mode === "cpu" ? `<p>你执${sideName(game.human)} · ${levels[game.level]}</p>` : ""}
     ${notice ? `<p role="status">${escapeHTML(notice)}</p>` : ""}
     <div class="actions">${controls}${button("flip", "翻转棋盘", { disabled: busy })}</div>
-    </section><section class="panel"><h2>本局着法</h2>${history}</section>
+    </section>${movePanelHTML("本局着法", history, view.movesExpanded)}
     </aside></div><dialog id="choice" aria-labelledby="choice-title"></dialog>`;
 }
 

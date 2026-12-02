@@ -7,6 +7,7 @@ import {
   type Difficulty, type Game, type GameOptions, type Mode,
 } from "./game";
 import { confirmHTML, landingHTML, matchHTML, promotionHTML, setupHTML, shellHTML, type Route } from "./match-ui";
+import { mobile } from "./platform";
 import { Replay } from "./replay";
 import { historyHTML, historyPageSize, reviewHTML, type HistoryEntry, type HistoryView } from "./replay-ui";
 import { Training } from "./training";
@@ -37,6 +38,7 @@ let saveError = "";
 let writing: Promise<boolean> | undefined;
 let pending: { next: Game; expectedRevision: number; resume: boolean } | undefined;
 let replay: Replay | undefined;
+let movesExpanded = false;
 let historyRequest = 0;
 let history: HistoryView = { entries: [], offset: 0, more: false, busy: false, error: "" };
 const training = new Training(draw, () => ++request);
@@ -60,7 +62,7 @@ function draw() {
     <button class="button" type="button" data-action="training-save">重试</button></div>` : "";
   let content: string;
   if (replay) {
-    content = reviewHTML(replay, selection, targets);
+    content = reviewHTML(replay, selection, targets, movesExpanded);
   } else if (route === "history") {
     content = historyHTML(history);
   } else if (isTrainingRoute(route)) {
@@ -70,7 +72,7 @@ function draw() {
     const before = game.moves.at(-2)?.position ?? game.initial;
     const last = ply ? readPosition(before).createMoveByUSI(ply.usi) ?? undefined : undefined;
     content = matchHTML({ game, position, selected: selection, moves: targets, last, running,
-      canPlay: canPlay(), busy: Boolean(pending || writing), thinking: Boolean(cpu), started, notice: gameNotice });
+      canPlay: canPlay(), busy: Boolean(pending || writing), thinking: Boolean(cpu), started, notice: gameNotice, movesExpanded });
   } else {
     content = isMode(route) ? setupHTML(route, active[route], Boolean(loading || loadError || pending))
       : landingHTML(route, active);
@@ -79,6 +81,7 @@ function draw() {
   const moves = root.querySelector(".match-moves");
   if (moves) moves.scrollTop = moves.scrollHeight;
   if (boardIndex) root.querySelector<HTMLButtonElement>(`[data-action="square"][data-index="${boardIndex}"]`)?.focus({ preventScroll: true });
+  if (focus?.action === "toggle-moves") root.querySelector<HTMLButtonElement>(".move-panel-toggle")?.focus({ preventScroll: true });
   if (replay) {
     const list = root.querySelector<HTMLOListElement>(".review-moves");
     const current = list?.querySelector<HTMLButtonElement>('[aria-current="step"]');
@@ -264,6 +267,7 @@ async function navigate(target: Route) {
   training.leave();
   historyRequest++;
   replay = undefined;
+  movesExpanded = false;
   game = undefined;
   position = undefined;
   clearSelection();
@@ -296,6 +300,7 @@ async function loadHistory(mode: Mode | undefined, offset: number) {
 
 function showReplay(record: Game, atEnd: boolean) {
   replay = new Replay(record, atEnd);
+  movesExpanded = false;
   clearSelection();
   game = undefined;
   position = undefined;
@@ -416,6 +421,7 @@ root.addEventListener("click", event => {
       break;
     }
     case "square": clickSquare(Number(index)); break;
+    case "toggle-moves": movesExpanded = !movesExpanded; draw(); break;
     case "hand": {
       const type = handTypes.find(type => type === button.dataset.type);
       const board = playablePosition();
@@ -571,19 +577,24 @@ function suspend() {
   training.suspend();
   void pause();
 }
-window.addEventListener("blur", suspend);
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) suspend();
 });
-void getCurrentWindow().onCloseRequested(async event => {
-  training.suspend();
-  const gameSaved = await pause();
-  const progressSaved = await training.saveProgress();
-  if (!gameSaved || !progressSaved) event.preventDefault();
-}).catch(error => {
-  gameNotice = "关闭前请手动暂停对局。 " + String(error);
-  draw();
-});
+if (mobile) {
+  // A rotation can change focus while the WebView stays visible and the match stays active.
+  window.addEventListener("pagehide", suspend);
+} else {
+  window.addEventListener("blur", suspend);
+  void getCurrentWindow().onCloseRequested(async event => {
+    training.suspend();
+    const gameSaved = await pause();
+    const progressSaved = await training.saveProgress();
+    if (!gameSaved || !progressSaved) event.preventDefault();
+  }).catch(error => {
+    gameNotice = "关闭前请手动暂停对局。 " + String(error);
+    draw();
+  });
+}
 
 void loadActive().then(() => training.loadProgress());
 void invoke<boolean>("p0_is_ui_check").then(async active => {

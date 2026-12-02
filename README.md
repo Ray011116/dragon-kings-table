@@ -2,7 +2,7 @@
 
 An offline board game app, starting with Japanese shogi. Windows is the first target.
 
-## Current milestone · P4 Windows release candidate
+## Current milestone · P5 Android preview
 
 The Windows app supports same-screen standard shogi and offline play against YaneuraOu. Choose either side, one of three CPU presets, and untimed play or 10 minutes per side followed by 30-second byoyomi. Each mode has a separate SQLite resume slot. Closing or switching away pauses the current game, and ongoing games need an explicit resume.
 
@@ -39,3 +39,17 @@ The x64 NSIS installers are saved under `src-tauri/target/release/bundle/nsis/of
 The smoke scripts use isolated databases and report where their results are stored. P1 verifies local and CPU play and resuming. P2 verifies history and replay using a database from a closed 0.2.0 app. P3 copies a database from a closed 0.3.0 app to verify practice, progress, and the migration. P4 checks the table screen and its routes with a fresh test directory or a copy of an existing 0.4.0 database. Use an isolated directory for P4 as well.
 
 The engine executable, evaluation weights, and generated installers are local build inputs and outputs. A public package requires the corresponding source and notices for the GPL-3.0 engine, plus confirmed redistribution terms for the exact Suisho5 weight file. [YaneuraOu license](https://github.com/yaneurao/YaneuraOu/blob/V9.00/Copying.txt) · [Suisho5 weight release](https://github.com/yaneurao/YaneuraOu/releases/tag/suisho5)
+
+## Android development
+
+Install the Android toolchain from the Tauri prerequisites. The pinned Tauri CLI 2.13.0 Android project compiles against Android SDK Platform 37, and Tauri's Android library also uses Platform 36. On an ARM64 phone, build a local debug APK with the ARM64 Rust target. The Android build plays against the bundled TypeScript Worker. [Android prerequisites](https://v2.tauri.app/start/prerequisites/#android) · [Tauri Android build flags](https://v2.tauri.app/reference/cli/#android-build)
+
+```powershell
+rustup target add aarch64-linux-android
+pnpm tauri android init --skip-targets-install
+$env:CARGO_PROFILE_DEV_DEBUG = '0'
+$env:CARGO_PROFILE_DEV_STRIP = 'debuginfo'
+pnpm tauri android build --debug --target aarch64 --apk
+```
+
+Initialize the native project once, then build again as needed. The launcher assets are generated from `src-tauri/icons/icon.png` with `pnpm tauri icon` and placed in the Android project's `app/src/main/res` directory. Leave screen orientation unlocked. The generated activity handles orientation and window-size changes while the WebView lays out the game for the new dimensions. Rotation keeps the active match and its running clock. Moving the app to the background pauses the match and saves the remaining time.

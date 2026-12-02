@@ -30,7 +30,12 @@ async function usi(command: string, until: (line: string) => boolean) {
 
 const spawnApp = (path = executable) => spawnPreview(path, evidence, port);
 let app = spawnApp();
-const connect = () => connectToApp(port);
+const connect = async () => {
+  const webview = await connectToApp(port);
+  // Background pause is tested explicitly below. Keep other desktop focus changes out of the match.
+  await webview.call("Emulation.setFocusEmulationEnabled", { enabled: true });
+  return webview;
+};
 let client: Awaited<ReturnType<typeof connect>>;
 const text = (selector: string) => client.text(selector);
 const count = (selector: string) => client.count(selector);
