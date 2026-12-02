@@ -6,6 +6,8 @@ An offline board game app, starting with Japanese shogi. Windows is the first ta
 
 The Windows app supports same-screen standard shogi and offline play against YaneuraOu. Choose either side, one of three CPU presets, and untimed play or 10 minutes per side followed by 30-second byoyomi. Each mode has a separate SQLite resume slot. Closing or switching away pauses the current game, and ongoing games need an explicit resume.
 
+Same-screen and CPU matches animate each move, including captures, promotions, and drops. A fast CPU reply begins at least 250 ms after the player's move lands, and display time does not count against the CPU clock. The Android preview was tested on a physical ARM64 phone after an in-place upgrade. The previous match remained available, and the timed CPU match kept its moves and remaining time through rotation and a background pause.
+
 Completed games appear in local history and can be opened from the result screen. The replay board supports stepping, jumping to a move, and exploring multiple variations. Variations last for the current replay session and the original record stays intact. Databases created by 0.2.0 are readable in place.
 
 Practice includes 30 original tsume puzzles, five CPU endgame positions, four interactive rules lessons, and three tactics lessons. Tsume practice verifies forced mates, offers hints and a move-by-move answer, and accepts valid alternative solutions. The app saves completion locally and upgrades existing match archives in place.
@@ -49,6 +51,8 @@ pnpm exec tsx scripts/p4-windows-smoke.ts $exePath $isolatedTestDataDirectory
 The x64 NSIS installers are saved under `src-tauri/target/release/bundle/nsis/offline` and `src-tauri/target/release/bundle/nsis/compact`. Both variants include the same engine and evaluation weights. The full installer contains Microsoft's WebView2 runtime installer. The compact installer downloads the runtime if Windows needs it. Both variants run locally after setup. [Tauri WebView2 installation modes](https://v2.tauri.app/distribute/windows-installer/#webview2-installation-options)
 
 The smoke scripts use isolated databases and report where their results are stored. P1 verifies local and CPU play and resuming. P2 verifies history and replay using a database from a closed 0.2.0 app. P3 copies a database from a closed 0.3.0 app to verify practice, progress, and the migration. P4 checks the table screen and its routes with a fresh test directory or a copy of an existing 0.4.0 database. Use an isolated directory for P4 as well.
+
+For a fast test build, set `VITE_DKT_INSTANT_MOVES=1` before building. It skips the live piece animation and CPU presentation gap. Run `pnpm exec tsx scripts/move-motion-windows-smoke.ts <exe>` on the regular build, or add `--instant` for the fast build.
 
 The engine executable, evaluation weights, and generated installers are local build inputs and outputs. A public package requires the corresponding source and notices for the GPL-3.0 engine, plus confirmed redistribution terms for the exact Suisho5 weight file. [YaneuraOu license](https://github.com/yaneurao/YaneuraOu/blob/V9.00/Copying.txt) · [Suisho5 weight release](https://github.com/yaneurao/YaneuraOu/releases/tag/suisho5)
 

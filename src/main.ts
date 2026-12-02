@@ -14,6 +14,7 @@ import {
 } from "./game";
 import { exportFormats, exportOriginalCsa, exportOriginalKifu, importRecord, type ImportedRecord, type RecordExportFormat } from "./record-io";
 import { confirmHTML, landingHTML, matchHTML, promotionHTML, setupHTML, shellHTML, type Route } from "./match-ui";
+import { animateMove, captureMoveVisual, cpuReplyGap, waitForCpuReply, type MoveVisual } from "./move-animation";
 import { mobile } from "./platform";
 import { Replay } from "./replay";
 import { historyHTML, historyPageSize, reviewHTML, type HistoryEntry, type HistoryView, type KifuImportView } from "./replay-ui";
@@ -22,7 +23,7 @@ import { isTrainingRoute } from "./training-content";
 import { dailyHTML, trainingHTML } from "./training-ui";
 import {
   BLACK, WHITE, Square, canAgreeImpasse, declare, enteringKing, handTypes, movesFrom, readPosition, reverseColor,
-  settleImpasse, sideName, type Move, type Position,
+  settleImpasse, sideName, type Color, type Move, type Position,
 } from "./shogi";
 import "./style.css";
 
@@ -37,6 +38,12 @@ let promotion: Move[] = [];
 let running = false;
 let started: number | null = null;
 let cpu: AbortController | undefined;
+let cpuReplyLeft: number | undefined;
+let cpuEarliest = 0;
+interface MovePresentation { move: Move; byCpu: boolean; visual?: MoveVisual }
+interface MoveMotion { presentation: MovePresentation; game: Game; stop?: () => void }
+let moveMotion: MoveMotion | undefined;
+let cpuLanding: Game | undefined;
 let request = 0;
 const showingEvaluation = new Set<Mode>();
 let matchAdvice: { key?: string; wantsHint: boolean; result?: MatchAdvice; task?: AbortController; failed?: boolean } = {
@@ -47,7 +54,7 @@ let loadError = "";
 let gameNotice = "";
 let saveError = "";
 let writing: Promise<boolean> | undefined;
-let pending: { next: Game; expectedRevision: number; resume: boolean } | undefined;
+let pending: { next: Game; expectedRevision: number; resume: boolean; presentation?: MovePresentation } | undefined;
 let replay: Replay | undefined;
 let movesExpanded = false;
 let exportBusy = false;
@@ -62,7 +69,7 @@ let dailyView: { date: string; controller: AbortController; challenges?: DailyCh
 
 const isMode = (value: Route): value is Mode => value === "local" || value === "cpu";
 const humanTurn = () => game && position && (game.mode === "local" || game.human === position.color);
-const canPlay = () => Boolean(running && humanTurn() && !writing && !pending);
+const canPlay = () => Boolean(running && humanTurn() && !writing && !pending && !moveMotion);
 function playablePosition() {
   if (replay) return replay.variationId !== undefined ? replay.current.position : undefined;
   if (training.session) return training.playable ? training.frame?.position : undefined;
@@ -78,7 +85,7 @@ function syncMatchAdvice() {
     matchAdvice = { key, wantsHint: false };
   }
   const view = matchAdvice;
-  if (!key || !current || !board || document.hidden || pending || writing || (running && !humanTurn()) ||
+  if (!key || !current || !board || document.hidden || pending || writing || moveMotion || (running && !humanTurn()) ||
       !(showingEvaluation.has(current.mode) || (view.wantsHint && canPlay()))) {
     view.task?.abort();
     view.task = undefined;
@@ -131,7 +138,9 @@ function draw() {
     const before = game.moves.at(-2)?.position ?? game.initial;
     const last = ply ? readPosition(before).createMoveByUSI(ply.usi) ?? undefined : undefined;
     content = matchHTML({ game, position, selected: selection, moves: targets, last, running,
-      canPlay: canPlay(), busy: Boolean(pending || writing), thinking: Boolean(cpu), started, notice: gameNotice, movesExpanded,
+      canPlay: canPlay(), busy: Boolean(pending || writing), thinking: Boolean(cpu && cpuReplyLeft === undefined),
+      movingTo: moveMotion?.presentation.move.to.index, cpuLanding: cpuLanding === game,
+      clock: game.timed ? (side => clockLeft(side, performance.now())) : undefined, notice: gameNotice, movesExpanded,
       advice: matchAdvice.result, analyzing: Boolean(matchAdvice.task), analysisFailed: Boolean(matchAdvice.failed),
       showEvaluation: showingEvaluation.has(game.mode), showHint: matchAdvice.wantsHint });
   } else {
@@ -186,6 +195,8 @@ function showGame(value: Game, play: boolean) {
   clearSelection();
   running = play && !value.result;
   started = running && value.timed ? performance.now() : null;
+  cpuReplyLeft = undefined;
+  cpuEarliest = 0;
 }
 
 function cancelCpu() {
@@ -193,53 +204,108 @@ function cancelCpu() {
   cpu = undefined;
 }
 
+function cancelMoveMotion() {
+  moveMotion?.stop?.();
+  moveMotion = undefined;
+}
+
+function moveLanded(current: Game, presentation: MovePresentation) {
+  if (game !== current) return;
+  cancelMoveMotion();
+  if (presentation.byCpu) {
+    cpuLanding = current;
+    window.setTimeout(() => {
+      if (cpuLanding !== current) return;
+      cpuLanding = undefined;
+      for (const square of root.querySelectorAll(".cpu-landing")) square.classList.remove("cpu-landing");
+    }, 620);
+  }
+  const now = performance.now();
+  started = running && current.timed ? now : null;
+  if (running && current.mode === "cpu" && !presentation.byCpu) cpuEarliest = now + cpuReplyGap;
+  draw();
+  if (running) void startCpu();
+}
+
 function savePending(): Promise<boolean> {
   if (writing) return writing;
   const item = pending;
   if (!item) return Promise.resolve(true);
   saveError = "";
+  let presentation: MovePresentation | undefined;
   writing = invoke("save_game", { snapshot: JSON.stringify(item.next), expectedRevision: item.expectedRevision })
     .then(() => {
       pending = undefined;
       if (item.next.result) delete active[item.next.mode];
       else active[item.next.mode] = item.next;
-      showGame(item.next, item.resume);
+      showGame(item.next, item.resume && !document.hidden);
+      if (!document.hidden) presentation = item.presentation;
+      if (presentation?.visual) {
+        moveMotion = { game: item.next, presentation };
+        started = null;
+      }
       return true;
     })
     .catch(error => {
       item.resume = false;
+      item.presentation = undefined;
       saveError = "存档失败。已暂停对局，请重试。 " + String(error);
       return false;
     })
     .finally(() => {
       writing = undefined;
-      draw();
-      if (running) void startCpu();
+      const motion = moveMotion;
+      const visual = presentation?.visual;
+      if (motion && visual) {
+        draw();
+        motion.stop = animateMove(root, motion.presentation.move, visual, motion.presentation.byCpu, () => {
+          if (moveMotion === motion) moveLanded(motion.game, motion.presentation);
+        });
+        if (!motion.stop) moveLanded(motion.game, motion.presentation);
+      } else if (presentation) {
+        moveLanded(item.next, presentation);
+      } else {
+        draw();
+        if (running) void startCpu();
+      }
     });
   draw();
   return writing;
 }
 
-function persist(next: Game, resume: boolean, expectedRevision = next.revision): Promise<boolean> {
+function persist(next: Game, resume: boolean, expectedRevision = next.revision, presentation?: MovePresentation): Promise<boolean> {
+  cancelMoveMotion();
   running = false;
   started = null;
+  cpuReplyLeft = undefined;
   clearSelection();
-  pending = { next: { ...next, revision: expectedRevision + 1 }, expectedRevision, resume };
+  pending = { next: { ...next, revision: expectedRevision + 1 }, expectedRevision, resume, presentation };
   return savePending();
 }
 
-function leftNow(): number {
-  return game && game.timed ? turnTime(game, started, performance.now()) : 0;
+function leftNow(now = performance.now()): number {
+  return game?.timed ? cpuReplyLeft ?? turnTime(game, started, now) : 0;
+}
+
+function clockLeft(side: Color, now: number): number {
+  if (side === position!.color && cpuReplyLeft !== undefined) return cpuReplyLeft;
+  return timeLeft(game!, side, position!.color, started, now);
 }
 
 function pause(): Promise<boolean> {
   cancelCpu();
+  const moving = Boolean(moveMotion);
+  cancelMoveMotion();
   dismissChoice();
   if (pending) {
     pending.resume = false;
+    pending.presentation = undefined;
     return writing ?? Promise.resolve(false);
   }
-  if (!running || !game || !position) return Promise.resolve(true);
+  if (!running || !game || !position) {
+    if (moving) draw();
+    return Promise.resolve(true);
+  }
   const left = leftNow();
   const timeout = timedOut(game, position, left);
   return persist(timeout ?? { ...game, turnLeft: game.timed ? left : game.turnLeft }, false);
@@ -255,9 +321,13 @@ function resume() {
 }
 
 function play(move: Move) {
-  if (!game || !position || !running || pending) return;
+  if (!game || !position || !running || pending || moveMotion) return;
   const next = commitMove(game, position, move, leftNow());
-  if (next) void persist(next, !next.result);
+  if (!next) return;
+  const presentation = next.moves.length > game.moves.length
+    ? { move, byCpu: !humanTurn(), visual: captureMoveVisual(root, move) }
+    : undefined;
+  void persist(next, !next.result, next.revision, presentation);
 }
 
 function finish(result: ReturnType<typeof declare>) {
@@ -268,7 +338,7 @@ function finish(result: ReturnType<typeof declare>) {
 }
 
 async function startCpu() {
-  if (!game || !position || !running || pending || humanTurn() || cpu) return;
+  if (!game || !position || !running || pending || moveMotion || humanTurn() || cpu || document.hidden) return;
   const current = game;
   const turn = position;
   if (current.moves.length < 500 && enteringKing(turn, turn.color)) {
@@ -290,6 +360,13 @@ async function startCpu() {
     const reply = await searchCpu(current, turn, allowed, requestId, controller.signal,
       notation => Boolean(findLegalMove(turn, notation)));
     if (!stillCurrent()) return;
+    cpuReplyLeft = leftNow();
+    started = null;
+    if (!current.timed || cpuReplyLeft > 0) {
+      if (performance.now() < cpuEarliest) draw();
+      await waitForCpuReply(cpuEarliest, controller.signal);
+      if (!stillCurrent()) return;
+    }
     cpu = undefined;
     if (reply.fallback) gameNotice = "本手由内置备用引擎完成。";
     if (reply.usi === "resign") {
@@ -680,6 +757,7 @@ root.addEventListener("click", event => {
         const timeout = position ? timedOut(game, position, left) : undefined;
         cancelCpu();
         if (game.result) {
+          cancelMoveMotion();
           game = { ...game, bottom: reverseColor(game.bottom) };
           draw();
         } else {
@@ -818,10 +896,10 @@ function refreshClock() {
   const now = performance.now();
   for (const display of root.querySelectorAll<HTMLElement>("[data-clock]")) {
     const side = display.dataset.clock === BLACK ? BLACK : WHITE;
-    const label = clockText(timeLeft(game, side, position.color, started, now));
+    const label = clockText(clockLeft(side, now));
     if (display.textContent !== label) display.textContent = label;
   }
-  const timeout = timedOut(game, position, turnTime(game, started, now));
+  const timeout = timedOut(game, position, leftNow(now));
   if (timeout) {
     cancelCpu();
     void persist(timeout, false);
@@ -830,6 +908,12 @@ function refreshClock() {
 
 window.setInterval(refreshClock, 100);
 window.setInterval(refreshDaily, 1000);
+function settleBoardMotion() {
+  if (pending?.presentation) pending.presentation.visual = undefined;
+  if (moveMotion) moveLanded(moveMotion.game, moveMotion.presentation);
+}
+window.addEventListener("resize", settleBoardMotion);
+window.addEventListener("scroll", settleBoardMotion);
 function suspend() {
   training.suspend();
   void pause();

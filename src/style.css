@@ -70,6 +70,8 @@ button:disabled { cursor: default; }
 .square:not(:disabled):hover { background: #fff4c85c; }
 .square:focus-visible { outline-offset: -3px; }
 .square.last { background: #81502444; }
+.square.cpu-landing { box-shadow: inset 0 0 0 3px #ffe5ae; }
+.square.moving-to > .piece { visibility: hidden; }
 .square.selected { background: #96541e75; box-shadow: inset 0 0 0 2px #fff0b7; }
 .square.check { background: #9b3c2e9e; }
 .square.target::after { content: ""; position: absolute; width: 23%; aspect-ratio: 1; border-radius: 50%; background: #33241495; pointer-events: none; }
@@ -77,6 +79,8 @@ button:disabled { cursor: default; }
 .piece { width: 77%; height: 87%; display: grid; place-items: center; padding-top: 5%; background: linear-gradient(145deg, #ffe5ab, #edb870); color: #302011; clip-path: polygon(50% 0, 88% 12%, 100% 100%, 0 100%, 12% 12%); box-shadow: inset 0 -2px #9f6331; font: 700 clamp(13px, 5.2cqw, 35px)/1 var(--serif); pointer-events: none; }
 .piece.promoted { color: #9b3022; }
 .piece.inverted { transform: rotate(180deg); }
+.move-sprite { position: fixed; z-index: 5; pointer-events: none; }
+.move-sprite > .piece { width: 100%; height: 100%; }
 .star { position: absolute; width: 5px; height: 5px; margin: -2px; background: #573418; border-radius: 50%; pointer-events: none; }
 .star.top-left { top: 33.333%; left: 33.333%; }
 .star.top-right { top: 33.333%; left: 66.666%; }

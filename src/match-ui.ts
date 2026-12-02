@@ -1,7 +1,7 @@
 import { boardHTML, escapeHTML, ranks, type Source } from "./board-ui";
 import type { MatchAdvice } from "./cpu";
 import type { Evaluation } from "./engine";
-import { findLegalMove, levels, modeNames, timeLeft, type Game, type Mode } from "./game";
+import { findLegalMove, levels, modeNames, type Game, type Mode } from "./game";
 import { trainingTitles, type TrainingRoute } from "./training-content";
 import {
   BLACK, WHITE, canAgreeImpasse, moveLabel, readPosition, resultLabel, reverseColor, sideName,
@@ -92,7 +92,9 @@ interface MatchView {
   canPlay: boolean;
   busy: boolean;
   thinking: boolean;
-  started: number | null;
+  movingTo?: number;
+  cpuLanding: boolean;
+  clock?: (side: Color) => number;
   notice: string;
   movesExpanded: boolean;
   advice?: MatchAdvice;
@@ -112,9 +114,9 @@ export function evaluationLabel(evaluation: Evaluation, turn: Color): string {
 }
 
 export function matchHTML(view: MatchView): string {
-  const { game, position, last, selected, moves, running, canPlay, started, busy, thinking, notice } = view;
+  const { game, position, last, selected, moves, running, canPlay, busy, thinking, notice } = view;
   const cpuTurn = game.mode === "cpu" && position.color !== game.human;
-  const status = game.result
+  const status = view.movingTo !== undefined ? "落子中" : game.result
     ? resultLabel(game.result)
     : !running ? "已暂停" : cpuTurn ? (thinking ? "CPU 思考中" : "CPU 待落子")
       : sideName(position.color) + "落子" + (position.checked ? " · 王手" : "");
@@ -148,7 +150,7 @@ export function matchHTML(view: MatchView): string {
     : '<p>棋局尚未落子。</p>';
   return heading(modeNames[game.mode]) + `<div class="layout"><section class="board-zone" aria-label="当前局面">
     ${boardHTML({ position, bottom: game.bottom, selected, moves, last, hint, locked: !canPlay,
-      clock: game.timed ? (side => timeLeft(game, side, position.color, started, performance.now())) : undefined })}
+      movingTo: view.movingTo, cpuLanding: view.cpuLanding, clock: view.clock })}
     </section><aside><section class="panel">
     ${score}${game.mode === "cpu" ? `<p>你执${sideName(game.human)} · ${levels[game.level]}</p>` : ""}
     ${notice ? `<p role="status">${escapeHTML(notice)}</p>` : ""}
