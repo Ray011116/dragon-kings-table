@@ -13,6 +13,7 @@ pub fn run_with_data(ui_check: Option<std::path::PathBuf>, test_data: Option<std
     tauri::Builder::default()
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_clipboard_manager::init())
         .manage(p0::UiCheck(ui_check))
         .manage(games::TestData(test_data))
         .manage(cpu.clone())

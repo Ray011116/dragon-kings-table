@@ -1,4 +1,5 @@
 import { findLegalMove, type Game } from "./game";
+import type { ImportedKifu } from "./kif";
 import { afterMove, makePly, readPosition, reverseColor, type Move, type Ply, type Position, type Result } from "./shogi";
 
 export type FinishedGame = Game & { result: Result };
@@ -17,7 +18,7 @@ interface Variation {
 }
 
 export class Replay {
-  readonly record: FinishedGame;
+  readonly record: FinishedGame | ImportedKifu;
   readonly original: readonly Frame[];
   private readonly alternatives: Variation[] = [];
   private active?: Variation;
@@ -25,9 +26,13 @@ export class Replay {
   private nextId = 1;
   bottom: Game["bottom"];
 
-  constructor(game: Game, atEnd = false) {
-    if (game.rulesVersion !== 1 || !game.result) throw new Error("不支持这份棋谱");
-    this.record = { ...game, result: game.result };
+  constructor(game: Game | ImportedKifu, atEnd = false) {
+    if ("rulesVersion" in game) {
+      if (game.rulesVersion !== 1 || !game.result) throw new Error("不支持这份棋谱");
+      this.record = { ...game, result: game.result };
+    } else {
+      this.record = game;
+    }
     this.bottom = game.bottom;
     let position = readPosition(game.initial);
     const frames: Frame[] = [{ position }];

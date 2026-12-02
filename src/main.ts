@@ -1,7 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { validateArchive, type ArchivePreview } from "./archive-data";
-import { openArchiveFile, saveArchiveFile, saveRecordFile } from "./archive-files";
+import { openArchiveFile, openKifuFile, saveArchiveFile, saveRecordFile } from "./archive-files";
 import { archiveHTML, fileNoticeHTML, type ArchiveView, type FileNotice } from "./archive-ui";
 import { clockText, escapeHTML, type Source } from "./board-ui";
 import { searchCpu } from "./cpu";
@@ -9,11 +10,11 @@ import {
   commitMove, createGame, endGame, findLegalMove, positionOf, timeLeft, timedOut, turnTime,
   type Difficulty, type Game, type GameOptions, type Mode,
 } from "./game";
-import { exportOriginalKifu } from "./kif";
+import { exportOriginalKifu, importKifu, type ImportedKifu } from "./kif";
 import { confirmHTML, landingHTML, matchHTML, promotionHTML, setupHTML, shellHTML, type Route } from "./match-ui";
 import { mobile } from "./platform";
 import { Replay } from "./replay";
-import { historyHTML, historyPageSize, reviewHTML, type HistoryEntry, type HistoryView } from "./replay-ui";
+import { historyHTML, historyPageSize, reviewHTML, type HistoryEntry, type HistoryView, type KifuImportView } from "./replay-ui";
 import { Training } from "./training";
 import { isTrainingRoute } from "./training-content";
 import { trainingHTML } from "./training-ui";
@@ -48,6 +49,7 @@ let exportNotice: FileNotice | undefined;
 const archiveView: ArchiveView = { busy: false };
 let historyRequest = 0;
 let history: HistoryView = { entries: [], offset: 0, more: false, busy: false, error: "" };
+const kifuImport: KifuImportView = { busy: false, pasteOpen: false, draft: "", error: "" };
 const training = new Training(draw, () => ++request);
 
 const isMode = (value: Route): value is Mode => value === "local" || value === "cpu";
@@ -71,7 +73,7 @@ function draw() {
   if (replay) {
     content = fileNoticeHTML(exportNotice) + reviewHTML(replay, selection, targets, movesExpanded, exportBusy);
   } else if (route === "history") {
-    content = historyHTML(history);
+    content = historyHTML(history, kifuImport);
   } else if (route === "archive") {
     content = archiveHTML(archiveView);
   } else if (isTrainingRoute(route)) {
@@ -272,13 +274,16 @@ async function loadActive() {
 }
 
 async function navigate(target: Route) {
-  if (archiveView.busy || exportBusy || !(await pause()) || pending) return;
+  if (archiveView.busy || exportBusy || kifuImport.busy || !(await pause()) || pending) return;
   training.leave();
   historyRequest++;
   replay = undefined;
   exportNotice = undefined;
   archiveView.incoming = undefined;
   archiveView.notice = undefined;
+  kifuImport.pasteOpen = false;
+  kifuImport.draft = "";
+  kifuImport.error = "";
   movesExpanded = false;
   game = undefined;
   position = undefined;
@@ -290,6 +295,7 @@ async function navigate(target: Route) {
 }
 
 async function loadHistory(mode: Mode | undefined, offset: number) {
+  if (kifuImport.busy) return;
   const request = ++historyRequest;
   history = { entries: [], mode, offset, more: false, busy: true, error: "" };
   draw();
@@ -310,7 +316,7 @@ async function loadHistory(mode: Mode | undefined, offset: number) {
   }
 }
 
-function showReplay(record: Game, atEnd: boolean) {
+function showReplay(record: Game | ImportedKifu, atEnd: boolean) {
   replay = new Replay(record, atEnd);
   exportNotice = undefined;
   movesExpanded = false;
@@ -321,18 +327,45 @@ function showReplay(record: Game, atEnd: boolean) {
   route = "history";
 }
 
-async function exportReplay() {
+async function exportReplay(destination: "file" | "clipboard") {
   if (exportBusy || !replay) return;
   exportBusy = true;
   exportNotice = undefined;
   draw();
+  const copy = destination === "clipboard";
   try {
-    if (await saveRecordFile(exportOriginalKifu(replay), replay.record.id)) exportNotice = { text: "正谱已导出。" };
+    const contents = exportOriginalKifu(replay);
+    if (copy) {
+      await writeText(contents);
+      exportNotice = { text: "KIF 已复制到剪贴板。" };
+    } else if (await saveRecordFile(contents, replay.record.id)) {
+      exportNotice = { text: "正谱已导出。" };
+    }
   } catch (error) {
-    exportNotice = { text: "导出棋谱失败。" + (error instanceof Error ? error.message : String(error)), error: true };
+    exportNotice = { text: (copy ? "复制棋谱失败。" : "导出棋谱失败。") + (error instanceof Error ? error.message : String(error)), error: true };
   } finally {
     exportBusy = false;
     draw();
+  }
+}
+
+async function openImportedKifu(pasted?: string) {
+  if (route !== "history" || replay || history.busy || kifuImport.busy) return;
+  kifuImport.error = "";
+  kifuImport.busy = true;
+  if (pasted === undefined) draw();
+  try {
+    const text = pasted ?? await openKifuFile();
+    if (text === undefined) return;
+    showReplay(importKifu(text), false);
+    kifuImport.draft = "";
+    kifuImport.pasteOpen = false;
+  } catch (error) {
+    kifuImport.error = "无法导入棋谱。" + (error instanceof Error ? error.message : String(error));
+  } finally {
+    kifuImport.busy = false;
+    draw();
+    if (pasted !== undefined && kifuImport.error) root.querySelector<HTMLTextAreaElement>("#kifu-paste-form textarea")?.focus();
   }
 }
 
@@ -372,6 +405,7 @@ async function transferArchive(action: "archive-export" | "archive-select" | "ar
 }
 
 async function openRecord(id: string) {
+  if (kifuImport.busy) return;
   const request = ++historyRequest;
   history.busy = true;
   history.error = "";
@@ -462,11 +496,20 @@ function begin(options: GameOptions, swapFrom?: Game) {
 
 root.addEventListener("submit", event => {
   event.preventDefault();
-  if (!(event.target instanceof HTMLFormElement) || !isMode(route)) return;
+  if (!(event.target instanceof HTMLFormElement)) return;
+  if (event.target.id === "kifu-paste-form") {
+    void openImportedKifu(kifuImport.draft);
+    return;
+  }
+  if (!isMode(route)) return;
   const data = new FormData(event.target);
   const level = data.get("level") as Difficulty | null;
   begin({ mode: route, human: data.get("human") === WHITE ? WHITE : BLACK,
     level: level ?? "normal", timed: data.get("timed") === "yes" });
+});
+
+root.addEventListener("input", event => {
+  if (event.target instanceof HTMLTextAreaElement && event.target.name === "kifu") kifuImport.draft = event.target.value;
 });
 
 root.addEventListener("click", event => {
@@ -552,8 +595,17 @@ root.addEventListener("click", event => {
     case "history-refresh": void loadHistory(history.mode, history.offset); break;
     case "history-prev": void loadHistory(history.mode, Math.max(0, history.offset - historyPageSize)); break;
     case "history-next": void loadHistory(history.mode, history.offset + historyPageSize); break;
+    case "kifu-open": void openImportedKifu(); break;
+    case "kifu-paste":
+      kifuImport.pasteOpen = !kifuImport.pasteOpen;
+      kifuImport.error = "";
+      draw();
+      if (kifuImport.pasteOpen) root.querySelector<HTMLTextAreaElement>("#kifu-paste-form textarea")?.focus();
+      else root.querySelector<HTMLButtonElement>('[data-action="kifu-paste"]')?.focus();
+      break;
     case "review-back": void navigate("history"); break;
-    case "review-export": void exportReplay(); break;
+    case "review-export": void exportReplay("file"); break;
+    case "review-copy": void exportReplay("clipboard"); break;
     case "archive-export":
     case "archive-select":
     case "archive-import": void transferArchive(action); break;

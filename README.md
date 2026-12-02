@@ -12,6 +12,8 @@ Practice includes 12 original tsume puzzles, five CPU endgame positions, four in
 
 Export an individual game from replay as a UTF-8 `.kifu` file. The export contains the original moves and recorded times. Use **本机档案** on the table screen to export a JSON backup of completed games, unfinished games with their clocks, and practice progress. When opening a backup, review the proposed changes before merging. Existing local records take precedence when the backup has a conflicting game ID or the matching resume slot is already in use. The import skips records already on the device. [KIF format](https://kakinoki.o.oo7.jp/kif_format.html)
 
+In 0.6.1, **棋谱复盘** opens `.kif` and `.kifu` files in UTF-8 or Shift-JIS and accepts pasted KIF. Imported games open in a temporary replay and show the main line, players, move times, and result when recorded. **复制 KIF** copies the current game's source record as text. Copying or exporting an imported record keeps its original comments and variations.
+
 Version 0.6.0 was tested with native file pickers on Windows 11 and an Android 17 emulator. A test archive restored on both platforms without network access. An independent KIF reader opened the same 134-move export from each platform.
 
 Version 0.5.0 was tested on Windows 11 x64 with WebView2 installed. Checks covered fresh app installation, upgrade from 0.4.0, and offline play on the installed build. First-time offline installation on a clean Windows image without WebView2 is pending.
