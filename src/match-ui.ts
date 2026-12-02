@@ -1,26 +1,27 @@
 import { boardHTML, escapeHTML, ranks, type Source } from "./board-ui";
-import { levels, modeNames, timeLeft, type Game, type Mode } from "./game";
+import type { MatchAdvice } from "./cpu";
+import type { Evaluation } from "./engine";
+import { findLegalMove, levels, modeNames, timeLeft, type Game, type Mode } from "./game";
 import { trainingTitles, type TrainingRoute } from "./training-content";
 import {
-  BLACK, WHITE, canAgreeImpasse, readPosition, resultLabel, sideName,
-  type Move, type Position,
+  BLACK, WHITE, canAgreeImpasse, moveLabel, readPosition, resultLabel, reverseColor, sideName,
+  type Color, type Move, type Position,
 } from "./shogi";
 
-const planned = {
-  daily: "每日一题",
-};
 const otherGames = { chess: "国际象棋", go: "围棋", xiangqi: "中国象棋", mahjong: "日本麻将" };
-export type Route = "home" | "history" | "archive" | Mode | TrainingRoute | keyof typeof planned | keyof typeof otherGames;
-const titles: Record<Route, string> = { home: "棋桌", history: "棋谱复盘", archive: "本机档案", ...modeNames, ...trainingTitles, ...planned, ...otherGames };
-export const button = (action: string, label: string, options: { primary?: boolean; disabled?: boolean } = {}) =>
+export type Route = "home" | "history" | "archive" | "daily" | Mode | TrainingRoute | keyof typeof otherGames;
+const titles: Record<Route, string> = { home: "棋桌", history: "棋谱复盘", archive: "本机档案", daily: "每日诘将棋",
+  ...modeNames, ...trainingTitles, ...otherGames };
+export const button = (action: string, label: string, options: { primary?: boolean; disabled?: boolean; pressed?: boolean } = {}) =>
   '<button class="button' + (options.primary ? ' primary' : '') + '" type="button" data-action="' +
-  action + '"' + (options.disabled ? ' disabled' : '') + '>' + label + '</button>';
+  action + '"' + (options.disabled ? ' disabled' : '') +
+  (options.pressed === undefined ? '' : ' aria-pressed="' + options.pressed + '"') + '>' + label + '</button>';
 
 export function shellHTML(route: Route, content: string, notice: string): string {
   const nav = (page: Route, glyph: string) => '<button type="button" class="nav-item' +
     (route === page ? ' current' : '') + '" data-action="navigate" data-route="' + page + '"' +
     (route === page ? ' aria-current="page"' : '') + '><span class="nav-icon" aria-hidden="true">' +
-    glyph + '</span>' + titles[page] + (page in planned ? ' <span class="tag">计划中</span>' : '') + '</button>';
+    glyph + '</span>' + titles[page] + '</button>';
   return `<div class="shell"><aside class="sidebar"><div class="brand">
     <div class="brand-mark" aria-hidden="true">竜</div>
     <div><div class="brand-name">竜王の卓</div><div class="brand-en">Dragon King’s Table</div></div>
@@ -30,7 +31,7 @@ export function shellHTML(route: Route, content: string, notice: string): string
     ${nav("tsume", "詰")}${nav("daily", "日")}${nav("endgame", "終")}${nav("rules", "初")}${nav("lessons", "習")}</div>
     <div class="nav-section">${nav("history", "譜")}</div>
     </nav></aside><div class="workspace"><header class="topbar"><span>竜王の卓</span><span class="slash">/</span>
-    <strong>${titles[route]}</strong><span class="offline"><span class="dot"></span>离线</span></header>
+    <strong>${titles[route]}</strong><span class="offline"><span class="dot"></span>${route === "daily" ? "本地解题" : "离线"}</span></header>
     <main class="main">${notice}${content}</main></div></div>`;
 }
 
@@ -56,7 +57,7 @@ export function landingHTML(route: Route, active: Partial<Record<Mode, Game>>): 
     ${card("endgame", "从指定局面与电脑续下")}
     ${card("rules", "练习走子、升变、打入和将死")}
     ${card("lessons", "学习双攻、串刺和垂步")}
-    ${card("daily", "计划中")}
+    ${card("daily", "每天七道，从一手诘到十三手诘")}
     </div><h2 class="section-title">其他棋桌</h2><div class="cards">
     ${Object.keys(otherGames).map(page => card(page as keyof typeof otherGames, "计划中")).join("")}
     </div><div class="actions"><button type="button" class="button" data-action="navigate" data-route="archive">本机档案</button></div>`;
@@ -94,6 +95,20 @@ interface MatchView {
   started: number | null;
   notice: string;
   movesExpanded: boolean;
+  advice?: MatchAdvice;
+  analyzing: boolean;
+  analysisFailed: boolean;
+  showEvaluation: boolean;
+  showHint: boolean;
+}
+
+export function evaluationLabel(evaluation: Evaluation, turn: Color): string {
+  if (evaluation.kind === "cp") {
+    const score = turn === BLACK ? evaluation.value : -evaluation.value;
+    return "形势分（先手视角） " + (score > 0 ? "+" : "") + score;
+  }
+  const winner = evaluation.winner === "turn" ? turn : reverseColor(turn);
+  return sideName(winner) + (evaluation.plies === undefined ? "可强制将死" : "可在 " + evaluation.plies + " 手内将死");
 }
 
 export function matchHTML(view: MatchView): string {
@@ -104,6 +119,21 @@ export function matchHTML(view: MatchView): string {
     : !running ? "已暂停" : cpuTurn ? (thinking ? "CPU 思考中" : "CPU 待落子")
       : sideName(position.color) + "落子" + (position.checked ? " · 王手" : "");
   const score = `<p class="score" role="status"><strong>${status}</strong><span>${game.moves.length} 手</span></p>`;
+  const hint = view.showHint && canPlay && view.advice ? findLegalMove(position, view.advice.usi) : undefined;
+  const engine = view.advice?.source === "native" ? "YaneuraOu" : "内置引擎";
+  const evaluation = view.advice?.evaluation;
+  const evaluationStatus = evaluation ? evaluationLabel(evaluation, position.color) + " · " + engine
+    : view.analysisFailed ? "暂时无法评估局面" : view.analyzing ? "正在评估局面…"
+      : cpuTurn && running ? "CPU 应手后更新形势" : view.advice ? "引擎未提供形势分" : "等待评估局面";
+  const hintStatus = hint ? "建议 · " + moveLabel(hint) + "（" + engine + "）"
+    : view.analysisFailed ? "暂时无法提示，可重试" : "正在寻找最佳下一手…";
+  const assistance = game.result ? "" : `
+    <div class="actions">
+      ${button("match-evaluation", view.showEvaluation ? "隐藏形势" : "显示形势", { pressed: view.showEvaluation })}
+      ${button("match-hint", hint ? "隐藏提示" : "提示下一手", { disabled: !canPlay, pressed: view.showHint && canPlay })}
+    </div>
+    ${view.showEvaluation ? `<p class="match-evaluation" role="status">${escapeHTML(evaluationStatus)}</p>` : ""}
+    ${view.showHint && canPlay ? `<p class="match-hint" role="status">${escapeHTML(hintStatus)}</p>` : ""}`;
   const controls = game.result ? button("review-finished", "复盘本局", { primary: true, disabled: busy }) +
     button("new-setup", "新开一局", { disabled: busy }) +
     (!game.result.winner ? button("rematch", "交换先后手重开", { disabled: busy }) : "")
@@ -117,12 +147,13 @@ export function matchHTML(view: MatchView): string {
       ${ply.side === BLACK ? "☗" : "☖"} ${escapeHTML(ply.label)}</li>`).join("")}</ol>`
     : '<p>棋局尚未落子。</p>';
   return heading(modeNames[game.mode]) + `<div class="layout"><section class="board-zone" aria-label="当前局面">
-    ${boardHTML({ position, bottom: game.bottom, selected, moves, last, locked: !canPlay,
+    ${boardHTML({ position, bottom: game.bottom, selected, moves, last, hint, locked: !canPlay,
       clock: game.timed ? (side => timeLeft(game, side, position.color, started, performance.now())) : undefined })}
     </section><aside><section class="panel">
     ${score}${game.mode === "cpu" ? `<p>你执${sideName(game.human)} · ${levels[game.level]}</p>` : ""}
     ${notice ? `<p role="status">${escapeHTML(notice)}</p>` : ""}
     <div class="actions">${controls}${button("flip", "翻转棋盘", { disabled: busy })}</div>
+    ${assistance}
     </section>${movePanelHTML("本局着法", history, view.movesExpanded)}
     </aside></div><dialog id="choice" aria-labelledby="choice-title"></dialog>`;
 }

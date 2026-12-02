@@ -1,3 +1,4 @@
+use crate::daily::{self, Challenge};
 use crate::games::{db_error, open, path, valid_practice};
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
@@ -5,8 +6,15 @@ use serde_json::Value;
 use std::collections::HashSet;
 
 const FORMAT: &str = "dragon-kings-table.archive";
-const VERSION: u32 = 1;
+const BASE_VERSION: u32 = 1;
+const DAILY_VERSION: u32 = 2;
+const PUBLISHED_DAILY_VERSION: u32 = 3;
+const FULL_DAILY_SET_VERSION: u32 = 4;
 const MAX_BYTES: usize = 32 * 1024 * 1024;
+
+fn needs_full_daily_set_format(challenge: &Challenge) -> bool {
+    challenge.puzzle.plies > 9 || (challenge.puzzle.plies == 1 && challenge.published())
+}
 
 #[derive(Serialize, Deserialize)]
 struct Archive {
@@ -14,6 +22,8 @@ struct Archive {
     version: u32,
     games: Vec<Value>,
     progress: Vec<Completion>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    daily: Vec<Challenge>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -30,6 +40,8 @@ pub struct Preview {
     finished: usize,
     active: usize,
     progress: usize,
+    daily: usize,
+    daily_conflicts: Vec<String>,
     duplicates: usize,
     conflicts: Vec<Conflict>,
 }
@@ -49,6 +61,7 @@ struct Plan<'a> {
     preview: Preview,
     games: Vec<&'a Value>,
     progress: Vec<&'a Completion>,
+    daily: Vec<&'a Challenge>,
 }
 
 fn game_fields(game: &Value) -> Result<(&str, &str, i64, bool), String> {
@@ -73,7 +86,10 @@ fn game_fields(game: &Value) -> Result<(&str, &str, i64, bool), String> {
 fn parse_archive(text: &str) -> Result<Archive, String> {
     if text.len() > MAX_BYTES { return Err("档案超过 32 MiB".into()); }
     let archive: Archive = serde_json::from_str(text).map_err(|_| "文件不是有效的竜王の卓档案")?;
-    if archive.format != FORMAT || archive.version != VERSION { return Err("不支持此档案格式或版本".into()); }
+    if archive.format != FORMAT || !(BASE_VERSION..=FULL_DAILY_SET_VERSION).contains(&archive.version)
+        || (archive.version == BASE_VERSION && !archive.daily.is_empty()) {
+        return Err("不支持此档案格式或版本".into());
+    }
     let mut ids = HashSet::new();
     let mut slots = HashSet::new();
     for game in &archive.games {
@@ -86,6 +102,17 @@ fn parse_archive(text: &str) -> Result<Archive, String> {
     for item in &archive.progress {
         if !valid_practice(&item.id, item.version) || item.completed_at < 0 || !keys.insert((&item.id, item.version)) {
             return Err("档案内有无效或重复的练习进度".into());
+        }
+    }
+    let mut daily_keys = HashSet::new();
+    for challenge in &archive.daily {
+        daily::validate(challenge)?;
+        let legacy = archive.version < PUBLISHED_DAILY_VERSION;
+        let plies = challenge.puzzle.plies;
+        if (legacy && (plies > 5 || challenge.published())) ||
+            (archive.version < FULL_DAILY_SET_VERSION && needs_full_daily_set_format(challenge)) ||
+            !daily_keys.insert((&challenge.date, if legacy { 0 } else { plies }, challenge.published())) {
+            return Err("档案内每日题手数无效或重复".into());
         }
     }
     Ok(archive)
@@ -106,7 +133,14 @@ fn export(conn: &mut Connection) -> Result<String, String> {
             .map_err(db_error)?;
         rows.collect::<rusqlite::Result<Vec<_>>>().map_err(db_error)?
     };
-    let data = serde_json::to_string(&Archive { format: FORMAT.into(), version: VERSION, games, progress })
+    let daily = daily::list(&tx)?;
+    let mut dates = HashSet::new();
+    let version = if daily.iter().any(needs_full_daily_set_format) {
+        FULL_DAILY_SET_VERSION
+    } else if daily.iter().any(|item| item.published() || item.puzzle.plies > 5 || !dates.insert(&item.date)) {
+        PUBLISHED_DAILY_VERSION
+    } else if daily.is_empty() { BASE_VERSION } else { DAILY_VERSION };
+    let data = serde_json::to_string(&Archive { format: FORMAT.into(), version, games, progress, daily })
         .map_err(|error| error.to_string())?;
     if data.len() > MAX_BYTES { return Err("本机档案超过 32 MiB".into()); }
     tx.commit().map_err(db_error)?;
@@ -114,7 +148,7 @@ fn export(conn: &mut Connection) -> Result<String, String> {
 }
 
 fn plan<'a>(conn: &Connection, archive: &'a Archive) -> Result<Plan<'a>, String> {
-    let mut plan = Plan { preview: Preview::default(), games: Vec::new(), progress: Vec::new() };
+    let mut plan = Plan { preview: Preview::default(), games: Vec::new(), progress: Vec::new(), daily: Vec::new() };
     let mut game_by_id = conn.prepare("SELECT snapshot FROM shogi_game WHERE id = ?1").map_err(db_error)?;
     let mut active_by_mode = conn.prepare("SELECT 1 FROM shogi_game WHERE mode = ?1 AND finished = 0").map_err(db_error)?;
     let mut practice = conn.prepare("SELECT 1 FROM practice_completion WHERE content_id = ?1 AND content_version = ?2")
@@ -143,6 +177,25 @@ fn plan<'a>(conn: &Connection, archive: &'a Archive) -> Result<Plan<'a>, String>
             plan.progress.push(item);
         }
     }
+    for item in &archive.daily {
+        if let Some(current) = daily::read(conn, item)? {
+            let same_puzzle = current.puzzle == item.puzzle && current.solution == item.solution;
+            let branched = !current.solved && !item.solved && !current.moves.starts_with(&item.moves)
+                && !item.moves.starts_with(&current.moves);
+            if !same_puzzle || branched {
+                if !plan.preview.daily_conflicts.contains(&item.date) {
+                    plan.preview.daily_conflicts.push(item.date.clone());
+                }
+                continue;
+            }
+            if current.solved || (!item.solved && current.moves.starts_with(&item.moves)) {
+                plan.preview.duplicates += 1;
+                continue;
+            }
+        }
+        plan.preview.daily += 1;
+        plan.daily.push(item);
+    }
     Ok(plan)
 }
 
@@ -158,6 +211,9 @@ fn apply(conn: &mut Connection, archive: &Archive, expected: &Preview) -> Result
     for item in plan.progress {
         tx.execute("INSERT INTO practice_completion VALUES (?1, ?2, ?3)",
             params![item.id, item.version, item.completed_at]).map_err(db_error)?;
+    }
+    for item in plan.daily {
+        daily::store(&tx, item)?;
     }
     tx.commit().map_err(db_error)?;
     Ok(plan.preview)
@@ -203,7 +259,7 @@ mod tests {
     }
 
     fn parse(games: Vec<Value>) -> Archive {
-        parse_archive(&json!({"format": FORMAT, "version": VERSION, "games": games,
+        parse_archive(&json!({"format": FORMAT, "version": BASE_VERSION, "games": games,
             "progress": [{"id": "tsume-1-01", "version": 1, "completedAt": 1500}]}).to_string()).unwrap()
     }
 
@@ -239,5 +295,53 @@ mod tests {
         assert!(apply(&mut conn, &incoming, &expected).unwrap_err().contains("重新预览"));
         let snapshot = parse_archive(&export(&mut conn).unwrap()).unwrap();
         assert_eq!(snapshot.games, [game(OTHER_SLOT, 0, false)]);
+    }
+
+    #[test]
+    fn daily_archives_keep_local_selection_and_can_advance_the_same_puzzle() {
+        let mut conn = open(Path::new(":memory:")).unwrap();
+        let first = daily::tests::fixture();
+        let version = |conn: &mut Connection| parse_archive(&export(conn).unwrap()).unwrap().version;
+        assert_eq!(version(&mut conn), BASE_VERSION);
+        daily::store(&conn, &first).unwrap();
+        assert_eq!(version(&mut conn), DAILY_VERSION);
+        let mut advanced = first.clone();
+        advanced.moves = vec!["G*3b".into(), "2b1c".into()];
+        let incoming = |challenge: &Challenge| parse_archive(&json!({"format": FORMAT, "version": DAILY_VERSION,
+            "games": [], "progress": [], "daily": [challenge]}).to_string()).unwrap();
+        let archive = incoming(&advanced);
+        let expected = plan(&conn, &archive).unwrap().preview;
+        assert_eq!(expected.daily, 1);
+        apply(&mut conn, &archive, &expected).unwrap();
+        assert_eq!(daily::read(&conn, &first).unwrap(), Some(advanced.clone()));
+        let mut different = advanced;
+        different.moves[0] = "G*2c".into();
+        let archive = incoming(&different);
+        let expected = plan(&conn, &archive).unwrap().preview;
+        assert_eq!(expected.daily, 0);
+        assert_eq!(expected.daily_conflicts, [first.date]);
+    }
+
+    #[test]
+    fn published_daily_backup_restores_each_length_and_the_legacy_puzzle() {
+        let mut source = open(Path::new(":memory:")).unwrap();
+        let legacy = daily::tests::fixture();
+        let published = |plies, solution| {
+            let mut value = serde_json::to_value(&legacy).unwrap();
+            value["puzzle"]["id"] = json!(format!("shogigame-test-{plies}"));
+            value["puzzle"]["plies"] = json!(plies);
+            value["solution"] = json!(solution);
+            serde_json::from_value::<Challenge>(value).unwrap()
+        };
+        let three = published(3, vec!["G*3b", "2b1c", "G*2b"]);
+        let five = published(5, vec!["G*3b", "2b1c", "G*2b", "1c1d", "2b2c"]);
+        for record in [&legacy, &three, &five] { daily::store(&source, record).unwrap(); }
+        let backup = parse_archive(&export(&mut source).unwrap()).unwrap();
+        assert_eq!(backup.version, PUBLISHED_DAILY_VERSION);
+        let mut target = open(Path::new(":memory:")).unwrap();
+        let expected = plan(&target, &backup).unwrap().preview;
+        assert_eq!(expected.daily, 3);
+        apply(&mut target, &backup, &expected).unwrap();
+        assert_eq!(daily::list(&target).unwrap(), [three, five, legacy]);
     }
 }

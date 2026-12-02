@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { searchCpu } from "./cpu";
+import { dailyPosition, type DailyChallenge } from "./daily";
 import { commitMove, createGame, endGame, findLegalMove, positionOf, type Game } from "./game";
 import {
   BLACK, afterMove, declare, enteringKing, moveLabel, readPosition, resultLabel, reverseColor,
@@ -24,8 +25,17 @@ interface PuzzleSession extends Practice {
   content: Tsume;
   used: number;
   complete: boolean;
+  daily?: DailyChallenge;
   hint?: Move;
   answer?: { frames: Frame[]; index: number };
+}
+
+function remainingDailySolution(current: PuzzleSession): string[] | undefined {
+  const daily = current.daily;
+  const solution = daily?.solution;
+  if (solution && daily.moves.every((move, index) => move === solution[index])) {
+    return solution.slice(current.used);
+  }
 }
 
 interface LessonSession extends Practice {
@@ -52,12 +62,23 @@ export class Training {
   private readonly progress = new Set<string>();
   private readonly pending = new Map<string, Content>();
   private writing?: Promise<boolean>;
+  private dailyWrite?: Promise<void>;
   progressError = "";
   saveError = "";
 
   constructor(private readonly changed: () => void, private readonly nextCpuRequest: () => number) {}
 
   get busy(): boolean { return this.task !== undefined; }
+  get savingDaily(): boolean { return this.dailyWrite !== undefined; }
+
+  async flushDaily(): Promise<boolean> {
+    try {
+      await this.dailyWrite;
+      return true;
+    } catch {
+      return false;
+    }
+  }
 
   get frame(): Frame | undefined {
     const current = this.session;
@@ -130,6 +151,38 @@ export class Training {
     this.changed();
   }
 
+  openDaily(daily: DailyChallenge) {
+    const frame = dailyPosition(daily);
+    this.leave();
+    this.session = { kind: "tsume", content: daily.puzzle, daily, ...frame,
+      bottom: BLACK, used: daily.moves.length, message: "" };
+    this.changed();
+  }
+
+  restartDaily() {
+    const current = this.session;
+    if (current?.kind !== "tsume" || !current.daily) return;
+    const next = { ...current.daily, moves: [] };
+    void this.run(current, async () => {
+      await this.saveDaily(current, next);
+      const frame = dailyPosition(next);
+      Object.assign(current, frame, { used: 0, hint: undefined, answer: undefined });
+    });
+  }
+
+  private async saveDaily(current: PuzzleSession, challenge: DailyChallenge) {
+    const operation = invoke<void>("save_daily_challenge", { previous: current.daily, challenge });
+    this.dailyWrite = operation;
+    try {
+      await operation;
+      current.daily = challenge;
+    } catch (error) {
+      throw new Error("保存每日题失败。 " + String(error));
+    } finally {
+      this.dailyWrite = undefined;
+    }
+  }
+
   leave() {
     this.task?.abort();
     this.task = undefined;
@@ -137,7 +190,7 @@ export class Training {
   }
 
   suspend() {
-    if (!this.task || !this.session) return;
+    if (!this.task || !this.session || this.savingDaily) return;
     this.task.abort();
     this.task = undefined;
     this.session.message = this.session.kind === "endgame" ? "CPU 已暂停。" : "演算已暂停，可以重试。";
@@ -209,7 +262,10 @@ export class Training {
     }
     const remaining = current.content.plies - current.used - 1;
     await this.run(current, async signal => {
-      const answer = await this.analyze(next, remaining, signal);
+      const solution = remainingDailySolution(current);
+      const answer: MateAnswer = solution?.[0] === move.usi
+        ? { status: "mate", line: solution.slice(1) }
+        : await this.analyze(next, remaining, signal);
       signal.throwIfAborted();
       if (answer.status !== "mate") {
         current.message = "对手仍有逃法，无法在规定手数内强制将死。";
@@ -217,12 +273,17 @@ export class Training {
       }
       const reply = answer.line[0] ? findLegalMove(next, answer.line[0]) : undefined;
       if (answer.line.length && !reply) throw new Error("无法重现守方应手");
+      if (current.daily) {
+        const moves = [...current.daily.moves, move.usi];
+        if (reply) moves.push(reply.usi);
+        await this.saveDaily(current, { ...current.daily, moves, solved: current.daily.solved || !reply });
+      }
       current.position = reply ? afterMove(next, reply) : next;
       current.last = reply ?? move;
       current.used += reply ? 2 : 1;
       current.complete = !reply;
       current.message = reply ? "守方应手 " + moveLabel(reply) + "。请继续王手。" : "解开了。对手已经将死。";
-      if (current.complete) this.complete(current.content);
+      if (current.complete && !current.daily) this.complete(current.content);
     });
   }
 
@@ -230,7 +291,9 @@ export class Training {
     const current = this.session;
     if (current?.kind !== "tsume" || !this.playable) return;
     void this.run(current, async signal => {
-      const answer = await this.analyze(current.position, current.content.plies - current.used, signal);
+      const solution = remainingDailySolution(current);
+      const answer: MateAnswer = solution ? { status: "mate", line: solution }
+        : await this.analyze(current.position, current.content.plies - current.used, signal);
       signal.throwIfAborted();
       current.hint = answer.status === "mate" && answer.line[0] ? findLegalMove(current.position, answer.line[0]) : undefined;
       current.message = current.hint ? "可试 " + moveLabel(current.hint) + "。" : "当前局面找不到可提示的着法。";
@@ -242,7 +305,8 @@ export class Training {
     if (current?.kind !== "tsume" || this.busy) return;
     void this.run(current, async signal => {
       let position = readPosition(current.content.initial);
-      const answer = await this.analyze(position, current.content.plies, signal);
+      const answer: MateAnswer = current.daily?.solution ? { status: "mate", line: current.daily.solution }
+        : await this.analyze(position, current.content.plies, signal);
       signal.throwIfAborted();
       if (answer.status !== "mate") {
         current.message = "未找到这道题的解答。";

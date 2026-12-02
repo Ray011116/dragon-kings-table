@@ -5,7 +5,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use tauri::{path::BaseDirectory, AppHandle, Manager, State};
+use tauri::{AppHandle, State};
+#[cfg(not(target_os = "android"))]
+use tauri::{path::BaseDirectory, Manager};
 
 #[derive(Clone, Default)]
 pub struct Cpu(Arc<CpuState>);
@@ -77,7 +79,7 @@ fn read_engine_line(reader: &mut impl BufRead, buffer: &mut Vec<u8>) -> std::io:
 }
 
 impl Engine {
-    fn open(path: &Path, cancelled: &impl Fn() -> bool) -> Result<Self, String> {
+    fn open(path: &Path, eval_directory: Option<&Path>, cancelled: &impl Fn() -> bool) -> Result<Self, String> {
         let directory = path.parent().ok_or("找不到引擎资源目录")?;
         let mut command = Command::new(path);
         command.current_dir(directory).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
@@ -108,6 +110,9 @@ impl Engine {
             ("BookFile", "no_book"), ("FV_SCALE", "24"), ("EnteringKingRule", "NoEnteringKing"),
         ] {
             engine.option(key, value)?;
+        }
+        if let Some(directory) = eval_directory {
+            engine.option("EvalDir", directory.to_str().ok_or("权重目录路径无效")?)?;
         }
         engine.write("isready")?;
         let ready = read_until(&engine.output, deadline, cancelled, |line| line == "readyok")?;
@@ -149,10 +154,16 @@ impl Engine {
         let deadline = Instant::now() + Duration::from_millis(time_ms + 3000);
         read_until(&self.output, deadline, cancelled, |line| line.starts_with("bestmove "))
     }
+
+    fn stop_search(&mut self) -> Result<(), String> {
+        self.write("stop")?;
+        read_until(&self.output, Instant::now() + Duration::from_millis(250), &|| false,
+            |line| line.starts_with("bestmove ")).map(|_| ())
+    }
 }
 
 pub fn bundled_search(path: &Path) -> Result<String, String> {
-    let mut engine = Engine::open(path, &|| false)?;
+    let mut engine = Engine::open(path, None, &|| false)?;
     let lines = engine.search("p0", "position startpos", 350, 0, 3, &|| false)?;
     let name = engine.hello.iter().find_map(|line| line.strip_prefix("id name ")).unwrap_or("USI");
     let last = lines.last().ok_or("无候选着法")?;
@@ -167,6 +178,31 @@ pub fn bundled_search(path: &Path) -> Result<String, String> {
 }
 
 #[tauri::command]
+pub fn cpu_native_enabled() -> bool {
+    cfg!(any(windows, all(target_os = "android", feature = "android-usi")))
+}
+
+fn open_bundled(app: &AppHandle, cancelled: &impl Fn() -> bool) -> Result<Engine, String> {
+    #[cfg(not(target_os = "android"))]
+    {
+        let path = app.path().resolve("engine/shogi-engine.exe", BaseDirectory::Resource)
+            .map_err(|error| error.to_string())?;
+        Engine::open(&path, None, cancelled)
+    }
+    #[cfg(all(target_os = "android", feature = "android-usi"))]
+    {
+        let location = crate::android_engine::prepare(app)?;
+        if cancelled() { return Err("引擎计算已取消".into()); }
+        Engine::open(&location.program, Some(&location.eval_directory), cancelled)
+    }
+    #[cfg(all(target_os = "android", not(feature = "android-usi")))]
+    {
+        let _ = (app, cancelled);
+        Err("此 Android 构建没有打包原生引擎".into())
+    }
+}
+
+#[tauri::command]
 pub async fn cpu_search(
     app: AppHandle,
     cpu: State<'_, Cpu>,
@@ -177,12 +213,12 @@ pub async fn cpu_search(
     level: String,
     budget_ms: u64,
 ) -> Result<Vec<String>, String> {
-    let path = app.path().resolve("engine/shogi-engine.exe", BaseDirectory::Resource)
-        .map_err(|error| error.to_string())?;
+    let advisory = level == "analysis";
     let (time_ms, depth, candidates) = match level.as_str() {
         "easy" => (110, 3, 6),
         "normal" => (350, 7, 1),
         "hard" => (1500, 0, 1),
+        "analysis" => (280, 0, 1),
         _ => return Err("引擎难度无效".into()),
     };
     if initial.len() > 256 || !initial.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"/+- ".contains(&byte))
@@ -204,12 +240,18 @@ pub async fn cpu_search(
             return Err("引擎计算已取消".into());
         }
         if engine.is_none() {
-            *engine = Some(Engine::open(&path, &cancelled)?);
+            *engine = Some(open_bundled(&app, &cancelled)?);
         }
+        if cancelled() { return Err("引擎计算已取消".into()); }
         let time_ms = time_ms.min(budget_ms.max(1));
-        let result = engine.as_mut().ok_or("无法启动离线引擎")?
-            .search(&game, &position, time_ms, depth, candidates, &cancelled);
-        if result.is_err() || cancelled() {
+        let current = engine.as_mut().ok_or("无法启动离线引擎")?;
+        let result = current.option("PvInterval", if advisory { "0" } else { "300" })
+            .and_then(|_| current.search(&game, &position, time_ms, depth, candidates, &cancelled));
+        if cancelled() {
+            if !advisory || (result.is_err() && current.stop_search().is_err()) { engine.take(); }
+            return Err("引擎计算已取消".into());
+        }
+        if result.is_err() {
             engine.take();
         }
         result

@@ -1,10 +1,10 @@
+import { invoke } from "@tauri-apps/api/core";
 import { open, save } from "@tauri-apps/plugin-dialog";
-import { open as openFile, writeTextFile } from "@tauri-apps/plugin-fs";
+import { open as openFile, writeFile, writeTextFile } from "@tauri-apps/plugin-fs";
 import { maxArchiveBytes } from "./archive-data";
-import { decodeKifu, maxKifuBytes } from "./kif";
+import { decodeRecord, exportFormats, maxRecordBytes, type RecordExportFormat } from "./record-io";
 
 const archiveFilter = { name: "竜王の卓 JSON 档案", extensions: ["json"] };
-const recordFilter = { name: "KIF 棋谱（UTF-8）", extensions: ["kifu"] };
 
 async function* fileChunks(path: string, maxBytes: number, limitError: string) {
   const file = await openFile(path, { read: true });
@@ -35,12 +35,12 @@ export async function openArchiveFile(): Promise<string | undefined> {
   return text.join("");
 }
 
-export async function openKifuFile(): Promise<string | undefined> {
-  const path = await open({ title: "选择 KIF 棋谱", filters: [{ name: "KIF 棋谱", extensions: ["kif", "kifu"] }], pickerMode: "document" });
+export async function openRecordFile(): Promise<string | undefined> {
+  const path = await open({ title: "选择棋谱", filters: [{ name: "KIF 或 CSA 棋谱", extensions: ["kif", "kifu", "csa"] }], pickerMode: "document" });
   if (!path) return;
   const chunks: ArrayBuffer[] = [];
-  for await (const chunk of fileChunks(path, maxKifuBytes, "棋谱超过 2 MiB")) chunks.push(chunk.slice().buffer);
-  return decodeKifu(await new Blob(chunks).arrayBuffer());
+  for await (const chunk of fileChunks(path, maxRecordBytes, "棋谱超过 2 MiB")) chunks.push(chunk.slice().buffer);
+  return decodeRecord(await new Blob(chunks).arrayBuffer());
 }
 
 export async function saveArchiveFile(text: string): Promise<boolean> {
@@ -51,9 +51,17 @@ export async function saveArchiveFile(text: string): Promise<boolean> {
   return true;
 }
 
-export async function saveRecordFile(text: string, matchId: string): Promise<boolean> {
-  const path = await save({ title: "导出 KIF 棋谱", defaultPath: `shogi-${matchId.slice(0, 8)}.kifu`, filters: [recordFilter] });
+export async function saveRecordFile(text: string, matchId: string, format: RecordExportFormat): Promise<boolean> {
+  const extension = format === "csa22" ? "csa" : format;
+  const legacy = format === "kif" || format === "csa22";
+  const bytes = legacy ? new Uint8Array(await invoke<ArrayBuffer>("encode_shift_jis", { text })) : undefined;
+  const path = await save({
+    title: extension === "csa" ? "导出 CSA 棋谱" : "导出 KIF 棋谱",
+    defaultPath: `shogi-${matchId.slice(0, 8)}.${extension}`,
+    filters: [{ name: exportFormats[format], extensions: [extension] }],
+  });
   if (!path) return false;
-  await writeTextFile(path, text);
+  if (bytes) await writeFile(path, bytes);
+  else await writeTextFile(path, text);
   return true;
 }

@@ -66,7 +66,7 @@ try {
     { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 });
   await wait(() => client.evaluate('!navigator.onLine'), "offline WebView2");
   await nav("tsume");
-  await wait(async () => await visible(".training-card") === 12, "12 tsume puzzles");
+  await wait(async () => await visible(".training-card") === puzzles.length, "tsume puzzle bank");
   const first = puzzles[0]!;
   await choose(first.id);
   const initial = readPosition(first.initial);
@@ -162,23 +162,23 @@ try {
     await action("training-back");
   }
   await nav("daily");
-  await wait(async () => (await client.text("main"))?.includes("计划中"), "daily puzzle entry");
+  await wait(() => client.count('[data-action="daily-start"]:enabled, [data-action="daily-load"]'), "daily puzzle entry");
   await closeWindow(app);
   client.ws.close();
   app = start();
   client = await connectToApp(port);
   const marks = await completed();
-  assert.equal(marks.length, 20);
-  for (const [route, count] of [["tsume", 12], ["rules", 4], ["lessons", 3], ["endgame", 1]] as [TrainingRoute, number][]) {
+  assert.equal(marks.length, puzzles.length + rules.length + lessons.length + 1);
+  for (const [route, count] of [["tsume", puzzles.length], ["rules", 4], ["lessons", 3], ["endgame", 1]] as [TrainingRoute, number][]) {
     await nav(route);
     await wait(async () => await client.count(".training-card .card-meta") === count, route + " badges after restart");
   }
   await closeWindow(app);
   client.ws.close();
   const after = databaseSnapshot(dbFile);
-  assert.equal(after.version, 2);
+  assert.equal(after.version, 3);
   assert.deepEqual(after.games, original?.games ?? []);
-  const report = { puzzlesSolved: 12, alternativeSolution: true, lessonSteps: 18, coursesCompleted: 7,
+  const report = { puzzlesSolved: puzzles.length, alternativeSolution: true, lessonSteps: 18, coursesCompleted: 7,
     endgamesPlayed: 5, endgamesWon: 1, nativeEndgameResponses: 4, persistedCompletions: marks.length,
     migratedFrom: original?.version, preservedMatchRows: after.games.length, offline: true, evidence };
   await writeFile(join(evidence, "result.json"), JSON.stringify(report, null, 2));

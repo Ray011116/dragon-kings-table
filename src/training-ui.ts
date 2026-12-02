@@ -1,5 +1,7 @@
 import { boardHTML, escapeHTML, type Source } from "./board-ui";
+import { dailyPuzzleLabels, isPublishedDaily, type DailyChallenge } from "./daily";
 import { levels } from "./game";
+import tanukiLicense from "./licenses/tanuki-tsume-shogi.txt?raw";
 import { button, heading } from "./match-ui";
 import { afterMove, enteringKing, moveLabel, sideName, type Move } from "./shogi";
 import {
@@ -7,7 +9,46 @@ import {
 } from "./training-content";
 import type { Training } from "./training";
 
-const puzzleLabels = { 1: "一手诘", 3: "三手诘", 5: "五手诘" };
+function externalDailySource(challenge: DailyChallenge): string {
+  if (isPublishedDaily(challenge)) {
+    const id = challenge.puzzle.id.slice("shogigame-".length);
+    const href = "https://shogigame.org/puzzles/" + id + "?d=" + encodeURIComponent(challenge.date);
+    return `<p class="daily-source">题源 <a href="${href}" target="_blank" rel="noopener noreferrer">shogigame.org</a></p>`;
+  }
+  if (!/^tanuki-3-\d+$/.test(challenge.puzzle.id)) return "";
+  return `<details class="daily-source">
+    <summary>题源　たぬき詰将棋 · MIT</summary>
+    <p><a href="https://github.com/tokuhirom/tanuki-tsume-shogi/tree/c48be7c500e9440f9a36933c838741ef33ba4066" target="_blank" rel="noopener noreferrer">查看题库</a></p>
+    <pre>${escapeHTML(tanukiLicense)}</pre></details>`;
+}
+
+export function dailyHTML(date: string, challenges: DailyChallenge[] | undefined, error: string): string {
+  const title = heading("每日诘将棋");
+  const notice = error ? `<div class="notice" role="alert">${escapeHTML(error)}
+    ${button("daily-load", "重试")}</div>` : "";
+  if (!challenges) return title + (notice || '<p class="notice" role="status">正在获取每日题…</p>');
+
+  const groups = new Map<string, DailyChallenge[]>();
+  for (const challenge of challenges) {
+    const day = groups.get(challenge.date);
+    if (day) day.push(challenge);
+    else groups.set(challenge.date, [challenge]);
+  }
+  const days = [...groups].map(([day, items]) => {
+    const label = escapeHTML(day);
+    const cards = items.map(challenge => {
+      const { puzzle, solved, moves } = challenge;
+      const action = solved ? "已完成 · 查看" : moves.length ? "继续解题" : "开始解题";
+      return `<button type="button" class="card training-card" data-action="daily-start" data-date="${label}"
+        data-id="${escapeHTML(puzzle.id)}" data-plies="${puzzle.plies}">
+        <strong>${dailyPuzzleLabels[puzzle.plies]}</strong><span>${isPublishedDaily(challenge) ? "" : "此前保存 · "}${action}</span></button>`;
+    }).join("");
+    return `<section><h2 class="section-title">${day === date ? "今天 · " : ""}<time datetime="${label}">${label}</time>
+      <span>${items.filter(item => item.solved).length} / ${items.length} 已完成</span></h2>
+      <div class="cards">${cards}</div></section>`;
+  }).join("");
+  return title + notice + days;
+}
 
 function card(training: Training, content: Content, text: string): string {
   const complete = training.completed(content);
@@ -22,7 +63,7 @@ function listHTML(training: Training, route: TrainingRoute): string {
     body = '<p class="training-intro">你执先。进攻的每一步都要王手，手数包括守方的应手。其余可用的棋子归守方。</p>' +
       ([1, 3, 5] as const).map(plies => {
         const category = puzzles.filter(item => item.plies === plies);
-        return `<h2 class="section-title">${puzzleLabels[plies]} <span>${category.filter(item =>
+        return `<h2 class="section-title">${dailyPuzzleLabels[plies]} <span>${category.filter(item =>
           training.completed(item)).length} / ${category.length}</span></h2>
           <div class="cards">${category.map(item => card(training, item, "")).join("")}</div>`;
       }).join("");
@@ -36,10 +77,10 @@ function listHTML(training: Training, route: TrainingRoute): string {
   return heading(trainingTitles[route]) + error + body;
 }
 
-export function trainingHTML(training: Training, route: TrainingRoute, selected: Source | undefined, targets: Move[]): string {
+export function trainingHTML(training: Training, route: TrainingRoute | "daily", selected: Source | undefined, targets: Move[]): string {
   const current = training.session;
   const frame = training.frame;
-  if (!current || !frame) return listHTML(training, route);
+  if (!current || !frame) return route === "daily" ? "" : listHTML(training, route);
   let instruction: string;
   let controls = "";
   let detail = "";
@@ -50,7 +91,7 @@ export function trainingHTML(training: Training, route: TrainingRoute, selected:
   if (current.kind === "tsume") {
     const answer = current.answer;
     instruction = answer ? "解答 · 第 " + answer.index + " / " + (answer.frames.length - 1) + " 手" :
-      puzzleLabels[current.content.plies] + " · 已走 " + current.used + " / " + current.content.plies + " 手";
+      dailyPuzzleLabels[current.content.plies] + " · 已走 " + current.used + " / " + current.content.plies + " 手";
     showTargets = training.guide;
     if (showTargets) displayedMoves = targets.filter(move => afterMove(frame.position, move).checked);
     if (answer) {
@@ -66,7 +107,7 @@ export function trainingHTML(training: Training, route: TrainingRoute, selected:
       controls = button("training-hint", "提示", { disabled: !training.playable }) +
         button("training-answer", "查看解答", { disabled: training.busy }) +
         `<button class="button" type="button" data-action="training-guide" aria-pressed="${training.guide}">走法指引 · ${training.guide ? "开" : "关"}</button>`;
-      if (current.complete) {
+      if (current.complete && !current.daily) {
         const next = puzzles[puzzles.indexOf(current.content) + 1];
         if (next) controls = `<button type="button" class="button primary" data-action="training-open" data-id="${next.id}">下一题</button>` + controls;
       }
@@ -92,16 +133,20 @@ export function trainingHTML(training: Training, route: TrainingRoute, selected:
     }
   }
 
-  return `<header class="page-heading"><h1>${escapeHTML(current.content.title)}</h1>${button("training-back", "返回列表")}</header>
+  const daily = current.kind === "tsume" ? current.daily : undefined;
+  return `<header class="page-heading"><h1>${escapeHTML(current.content.title)}</h1>
+  ${button("training-back", daily ? "返回每日诘将棋" : "返回列表", { disabled: training.savingDaily })}</header>
   <div class="layout"><section class="board-zone" aria-label="练习棋盘">
     ${boardHTML({ position: frame.position, bottom: current.bottom, selected, moves: displayedMoves, last: frame.last,
       hint: current.kind === "tsume" ? current.hint : undefined, locked: !training.playable, showTargets })}
   </section><aside><section class="panel training-detail">
     <h2>${escapeHTML(instruction)}</h2>
+    ${daily ? `<p><time datetime="${escapeHTML(daily.date)}">${escapeHTML(daily.date)}</time> · 每日诘将棋</p>` : ""}
     ${current.kind === "lesson" ? `<p>${escapeHTML(current.content.intro)}</p>` : ""}
     ${current.kind === "tsume" && current.hint && current.used === 0 ? `<p>${escapeHTML(current.content.theme)}</p>` : ""}
-    ${training.completed(current.content) ? '<p class="training-complete">已完成</p>' : ""}
+    ${(daily ? daily.solved : training.completed(current.content)) ? '<p class="training-complete">已完成</p>' : ""}
     ${message ? `<p role="status">${escapeHTML(message)}</p>` : ""}
-    <div class="actions">${controls}${button("training-retry", "重新开始")}${button("training-flip", "翻转棋盘")}</div>
+    <div class="actions">${controls}${button("training-retry", "重新开始", { disabled: Boolean(daily && training.busy) })}${button("training-flip", "翻转棋盘")}</div>
+    ${daily ? externalDailySource(daily) : ""}
   </section>${detail}</aside></div><dialog id="choice" aria-labelledby="choice-title"></dialog>`;
 }

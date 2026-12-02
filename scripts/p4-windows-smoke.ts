@@ -17,7 +17,7 @@ const routes = [
   ["endgame", "残局练习", ".training-card"],
   ["rules", "新手规则", ".training-card"],
   ["lessons", "将棋教程", ".training-card"],
-  ["daily", "每日一题", ".notice"],
+  ["daily", "每日诘将棋", "[data-action=daily-load], [data-action=daily-start]"],
   ["chess", "国际象棋", ".notice"],
   ["go", "围棋", ".notice"],
   ["xiangqi", "中国象棋", ".notice"],
@@ -48,7 +48,9 @@ try {
     await window.click(`main [data-route=${route}]`);
     await wait(async () => await window.text("main h1") === title, route + " heading");
     await wait(() => window.count(`main :is(${content})`), route + " content");
-    if (content === ".notice") assert.equal(await window.text("main .notice"), "计划中");
+    if (route === "daily") {
+      if (await window.count("[data-action=daily-load]")) assert((await window.text("main .notice"))?.includes("检查网络"));
+    } else if (content === ".notice") assert.equal(await window.text("main .notice"), "计划中");
     else assert.equal(await window.count('main [role="alert"]'), 0);
     await window.click('nav [data-route="home"]');
     await wait(async () => await window.count("main .card[data-route]") === routes.length, "back to the table");

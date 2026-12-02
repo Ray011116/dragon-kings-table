@@ -1,6 +1,6 @@
 import { boardHTML, escapeHTML, type Source } from "./board-ui";
 import { levels, modeNames, type Game, type Mode } from "./game";
-import { maxKifuBytes } from "./kif";
+import { exportFormats, maxRecordBytes, type RecordExportFormat } from "./record-io";
 import { button, heading, movePanelHTML } from "./match-ui";
 import type { FinishedGame, Replay } from "./replay";
 import { BLACK, legalMoves, resultLabel, sideName, type Move } from "./shogi";
@@ -44,13 +44,13 @@ export function historyHTML({ entries, mode, offset, more, busy, error }: Histor
 
   return heading("本机棋谱") + `<div class="history-view">
     <section class="panel kifu-import"><h2>导入棋谱</h2>
-    <div class="actions">${button("kifu-open", "选择 KIF 文件", { disabled: busy || kifu.busy })}
-    <button class="button" type="button" data-action="kifu-paste" aria-expanded="${kifu.pasteOpen}" aria-controls="kifu-paste-form"${busy || kifu.busy ? " disabled" : ""}>粘贴 KIF</button></div>
-    <p>支持 UTF-8 和 Shift-JIS 的 .kif、.kifu。导入后可在本次打开期间复盘。</p>
+    <div class="actions">${button("kifu-open", "选择棋谱文件", { disabled: busy || kifu.busy })}
+    <button class="button" type="button" data-action="kifu-paste" aria-expanded="${kifu.pasteOpen}" aria-controls="kifu-paste-form"${busy || kifu.busy ? " disabled" : ""}>粘贴棋谱</button></div>
+    <p>支持 UTF-8 和 Shift-JIS 的 .kif、.kifu 和单局 .csa。导入后可在本次打开期间复盘。</p>
     ${kifu.busy ? '<p role="status">正在读取棋谱…</p>' : ""}
     ${kifu.error ? `<p class="notice" role="alert">${escapeHTML(kifu.error)}</p>` : ""}
     <form id="kifu-paste-form"${kifu.pasteOpen ? "" : " hidden"}>
-      <label class="field">KIF 棋谱文本<textarea name="kifu" rows="5" maxlength="${maxKifuBytes}" spellcheck="false"${kifu.busy ? " disabled" : ""}>${escapeHTML(kifu.draft)}</textarea></label>
+      <label class="field">KIF 或 CSA 棋谱文本<textarea name="kifu" rows="5" maxlength="${maxRecordBytes}" spellcheck="false"${kifu.busy ? " disabled" : ""}>${escapeHTML(kifu.draft)}</textarea></label>
       <button type="submit" class="button primary"${busy || kifu.busy ? " disabled" : ""}>打开复盘</button>
     </form></section>
     <div class="actions history-filters" aria-label="筛选对弈模式">${filter}</div>
@@ -65,7 +65,7 @@ export function historyHTML({ entries, mode, offset, more, busy, error }: Histor
     </div>`;
 }
 
-export function reviewHTML(replay: Replay, selected: Source | undefined, moves: Move[], movesExpanded: boolean, exporting: boolean): string {
+export function reviewHTML(replay: Replay, selected: Source | undefined, moves: Move[], movesExpanded: boolean, exporting: boolean, format: RecordExportFormat): string {
   const { record, current, first, last, index, variationId } = replay;
   const trying = variationId !== undefined;
   const canTry = !legalMoves(current.position).next().done;
@@ -84,7 +84,7 @@ export function reviewHTML(replay: Replay, selected: Source | undefined, moves: 
   }).join("");
   const elapsed = current.ply?.elapsedMs;
   const step = (index ? `第 ${index} 手` : "初始局面") +
-    (elapsed === undefined ? "" : " · 用时 " + (elapsed / 1000).toFixed(1) + " 秒");
+    (elapsed === undefined ? "" : " · 用时 " + (elapsed / 1000).toFixed(elapsed % 100 ? 3 : 1) + " 秒");
   const meta = !("rulesVersion" in record)
     ? `<h2>${escapeHTML(record.title || "导入棋谱")}</h2><p>${escapeHTML(record.outcome)} · ${record.moves.length} 手</p>
       ${record.blackName || record.whiteName ? `<p>先手 ${escapeHTML(record.blackName || "未注明")} · 后手 ${escapeHTML(record.whiteName || "未注明")}</p>` : ""}
@@ -96,8 +96,13 @@ export function reviewHTML(replay: Replay, selected: Source | undefined, moves: 
     ${trying ? "<p class=\"trial-note\">从" + (first ? "第 " + first + " 手" : "初始局面") + "开始。试走保留在本次复盘。</p>" : ""}
     <ol class="review-moves" aria-label="${trying ? "试走着法" : "正谱着法"}">${list}</ol>`;
 
+  const options = Object.entries(exportFormats).map(([value, label]) =>
+    `<option value="${value}"${value === format ? " selected" : ""}>${label}</option>`).join("");
+
   return `<header class="page-heading review-heading"><h1>复盘</h1><div class="actions">
-    ${button("review-copy", "复制 KIF", { disabled: exporting })}${button("review-export", "导出正谱", { disabled: exporting })}${button("review-back", "返回棋谱")}</div></header>
+    ${button("review-copy", "复制 KIF", { disabled: exporting })}
+    <select id="record-export-format" aria-label="棋谱导出格式"${exporting ? " disabled" : ""}>${options}</select>
+    ${button("review-export", "导出正谱", { disabled: exporting })}${button("review-back", "返回棋谱")}</div></header>
     <div class="layout"><section class="board-zone" aria-label="复盘棋盘">
       ${boardHTML({ position: current.position, bottom: replay.bottom, last: current.move, selected, moves, locked: !trying || !canTry })}
     </section><aside class="review-side"><section class="panel">

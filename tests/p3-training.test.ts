@@ -24,8 +24,8 @@ function auditMate(position: Position, remaining: number): number {
   }, 0);
 }
 
-test("the twelve puzzles have the exact advertised mate lengths under every legal defense", () => {
-  assert.deepEqual([1, 3, 5].map(n => puzzles.filter(puzzle => puzzle.plies === n).length), [5, 4, 3]);
+test("the thirty puzzles have the exact advertised mate lengths under every legal defense", () => {
+  assert.deepEqual([1, 3, 5].map(n => puzzles.filter(puzzle => puzzle.plies === n).length), [10, 10, 10]);
   let alternative = false;
   for (const puzzle of puzzles) {
     const root = readPosition(puzzle.initial);

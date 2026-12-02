@@ -1,6 +1,10 @@
+#[cfg(all(target_os = "android", feature = "android-usi"))]
+mod android_engine;
 mod archive;
+mod daily;
 mod games;
 pub mod p0;
+mod record_file;
 mod usi;
 
 pub fn run(ui_check: Option<std::path::PathBuf>) {
@@ -10,7 +14,10 @@ pub fn run(ui_check: Option<std::path::PathBuf>) {
 pub fn run_with_data(ui_check: Option<std::path::PathBuf>, test_data: Option<std::path::PathBuf>) {
     let hidden = ui_check.is_some();
     let cpu = usi::Cpu::default();
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(all(target_os = "android", feature = "android-usi"))]
+    let builder = builder.plugin(android_engine::plugin());
+    builder
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_clipboard_manager::init())
@@ -38,9 +45,15 @@ pub fn run_with_data(ui_check: Option<std::path::PathBuf>, test_data: Option<std
             games::save_game,
             games::practice_progress,
             games::save_practice_completion,
+            daily::list_daily_challenges,
+            daily::fill_daily_challenges,
+            daily::fetch_daily_page,
+            daily::save_daily_challenge,
             archive::export_archive,
             archive::preview_archive,
             archive::import_archive,
+            record_file::encode_shift_jis,
+            usi::cpu_native_enabled,
             usi::cpu_search,
             usi::cpu_cancel
         ])

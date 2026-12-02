@@ -4,10 +4,11 @@ import { basename, dirname, resolve } from "node:path";
 import { existsSync, statSync } from "node:fs";
 import assert from "node:assert/strict";
 import {
-  BLACK, InitialPositionSFEN, Position, afterMove, legalMoves, makePly, matchResult, readPosition,
+  BLACK, Position, afterMove, legalMoves, makePly, matchResult, readPosition,
   type Ply,
 } from "../src/shogi";
 import { chooseMove } from "../src/engine";
+import { engineFixtures as fixtures } from "./shogi-engine-fixtures";
 
 type ReportedLine = {
   depth: number;
@@ -16,15 +17,21 @@ type ReportedLine = {
   moves: string[];
 };
 
+type Android = { adb: string; serial: string };
+
 class UsiSession {
   readonly process: ChildProcessWithoutNullStreams;
   private wait?: { accept: (line: string) => boolean; resolve: () => void; reject: (reason: Error) => void };
   private output: string[] = [];
   private error?: Error;
 
-  constructor(path: string) {
+  constructor(path: string, android?: Android) {
     const launcher = process.env.DKT_P0_LAUNCHER;
-    this.process = spawn(launcher || path, launcher ? [path] : [], {
+    const executable = android?.adb ?? (launcher || path);
+    const args = android
+      ? ["-s", android.serial, "shell", "-T", "cd /data/local/tmp/dkt-p7-engine && exec ./yaneuraou"]
+      : launcher ? [path] : [];
+    this.process = spawn(executable, args, {
       cwd: dirname(path),
       windowsHide: true,
       stdio: "pipe",
@@ -79,13 +86,6 @@ class UsiSession {
   }
 }
 
-const fixtures = [
-  { name: "opening", sfen: InitialPositionSFEN.STANDARD },
-  { name: "opening exchange", sfen: "lnsgkg1nl/1r4s2/p1ppppppp/9/1p5P1/2P6/PP1PPPP1P/7R1/LNSGKGSNL b Bb 9" },
-  { name: "many drops", sfen: "4k4/3g1g3/4p4/9/9/9/4P4/3G1G3/4K4 b RBS2N2L8Prb3s2n2l8p 1" },
-  { name: "mate in one", sfen: "4k4/9/3G1G3/9/9/9/9/9/4K4 b R 1" },
-];
-
 const start = (sfen: string) => "position sfen " + sfen;
 const variations = (lines: string[]): ReportedLine[] => {
   const byRank = new Map<number, ReportedLine>();
@@ -110,8 +110,8 @@ function assertMove(position: Position, notation: string) {
   return valid;
 }
 
-async function ready(path: string, config: Record<string, string | number>) {
-  const session = new UsiSession(path);
+async function ready(path: string, config: Record<string, string | number>, android?: Android) {
+  const session = new UsiSession(path, android);
   try {
     const hello = await session.command("usi", line => line === "usiok");
     const options = hello.flatMap(line => {
@@ -143,13 +143,26 @@ async function search(session: UsiSession, command: string, budget: number) {
 
 async function main() {
   const args = process.argv.slice(2);
+  let android: Android | undefined;
+  if (args[0] === "--android") {
+    const [, serial, adb] = args.splice(0, 3);
+    assert.ok(serial && adb, "pass an Android serial and the path to adb.exe");
+    android = { serial, adb };
+  }
   assert.ok(args.length > 0, "pass one or more USI engine executables");
   for (const input of args) {
     const path = resolve(input);
     assert.ok(existsSync(path), "engine executable missing: " + path);
     const cfg = { Threads: 1, USI_Hash: 32, Hash: 32, MultiPV: 3, USI_Ponder: "false", BookFile: "no_book", FV_SCALE: 24 };
-    const { session, hello, options, messages, startupMs } = await ready(path, cfg);
+    const { session, hello, options, messages, startupMs } = await ready(path, cfg, android);
     try {
+      let stopMs: number | undefined;
+      if (android) {
+        await session.command(start(fixtures[0]!.sfen) + "\ngo infinite", line => line.includes(" pv "));
+        const stop = performance.now();
+        await session.command("stop", line => line.startsWith("bestmove "));
+        stopMs = Math.round(performance.now() - stop);
+      }
       const searches = [];
       for (const budget of [80, 350, 1500]) {
         for (const sample of fixtures) {
@@ -187,7 +200,7 @@ async function main() {
       console.log(JSON.stringify({
         engine: basename(path), bytes: statSync(path).size,
         name: hello.find(line => line.startsWith("id name ")), options, readyOutput: messages, startupMs,
-        searches, ranThroughLauncher: Boolean(process.env.DKT_P0_LAUNCHER),
+        searches, stopMs, androidSerial: android?.serial, ranThroughLauncher: Boolean(process.env.DKT_P0_LAUNCHER),
       }));
     } finally {
       session.close();

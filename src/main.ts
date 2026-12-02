@@ -2,22 +2,24 @@ import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { validateArchive, type ArchivePreview } from "./archive-data";
-import { openArchiveFile, openKifuFile, saveArchiveFile, saveRecordFile } from "./archive-files";
+import { openArchiveFile, openRecordFile, saveArchiveFile, saveRecordFile } from "./archive-files";
 import { archiveHTML, fileNoticeHTML, type ArchiveView, type FileNotice } from "./archive-ui";
+import { dailyPlies, isPublishedDaily, publishedDate, type DailyChallenge } from "./daily";
+import { fetchDailyChallenges } from "./online-daily";
 import { clockText, escapeHTML, type Source } from "./board-ui";
-import { searchCpu } from "./cpu";
+import { analyzePosition, searchCpu, type MatchAdvice } from "./cpu";
 import {
   commitMove, createGame, endGame, findLegalMove, positionOf, timeLeft, timedOut, turnTime,
   type Difficulty, type Game, type GameOptions, type Mode,
 } from "./game";
-import { exportOriginalKifu, importKifu, type ImportedKifu } from "./kif";
+import { exportFormats, exportOriginalCsa, exportOriginalKifu, importRecord, type ImportedRecord, type RecordExportFormat } from "./record-io";
 import { confirmHTML, landingHTML, matchHTML, promotionHTML, setupHTML, shellHTML, type Route } from "./match-ui";
 import { mobile } from "./platform";
 import { Replay } from "./replay";
 import { historyHTML, historyPageSize, reviewHTML, type HistoryEntry, type HistoryView, type KifuImportView } from "./replay-ui";
 import { Training } from "./training";
 import { isTrainingRoute } from "./training-content";
-import { trainingHTML } from "./training-ui";
+import { dailyHTML, trainingHTML } from "./training-ui";
 import {
   BLACK, WHITE, Square, canAgreeImpasse, declare, enteringKing, handTypes, movesFrom, readPosition, reverseColor,
   settleImpasse, sideName, type Move, type Position,
@@ -36,6 +38,10 @@ let running = false;
 let started: number | null = null;
 let cpu: AbortController | undefined;
 let request = 0;
+const showingEvaluation = new Set<Mode>();
+let matchAdvice: { key?: string; wantsHint: boolean; result?: MatchAdvice; task?: AbortController; failed?: boolean } = {
+  wantsHint: false,
+};
 let loading = true;
 let loadError = "";
 let gameNotice = "";
@@ -45,12 +51,14 @@ let pending: { next: Game; expectedRevision: number; resume: boolean } | undefin
 let replay: Replay | undefined;
 let movesExpanded = false;
 let exportBusy = false;
+let exportFormat: RecordExportFormat = "kifu";
 let exportNotice: FileNotice | undefined;
 const archiveView: ArchiveView = { busy: false };
 let historyRequest = 0;
 let history: HistoryView = { entries: [], offset: 0, more: false, busy: false, error: "" };
 const kifuImport: KifuImportView = { busy: false, pasteOpen: false, draft: "", error: "" };
 const training = new Training(draw, () => ++request);
+let dailyView: { date: string; controller: AbortController; challenges?: DailyChallenge[]; error: string } | undefined;
 
 const isMode = (value: Route): value is Mode => value === "local" || value === "cpu";
 const humanTurn = () => game && position && (game.mode === "local" || game.human === position.color);
@@ -61,7 +69,44 @@ function playablePosition() {
   return canPlay() ? position : undefined;
 }
 
+function syncMatchAdvice() {
+  const current = game;
+  const board = position;
+  const key = current && route === current.mode && !current.result ? current.id + "/" + current.moves.length : undefined;
+  if (matchAdvice.key !== key) {
+    matchAdvice.task?.abort();
+    matchAdvice = { key, wantsHint: false };
+  }
+  const view = matchAdvice;
+  if (!key || !current || !board || document.hidden || pending || writing || (running && !humanTurn()) ||
+      !(showingEvaluation.has(current.mode) || (view.wantsHint && canPlay()))) {
+    view.task?.abort();
+    view.task = undefined;
+    return;
+  }
+  if (view.result || view.task || view.failed) return;
+  const task = new AbortController();
+  view.task = task;
+  void analyzePosition(current, board, ++request, task.signal).then(result => {
+    if (!task.signal.aborted) view.result = result;
+  }).catch(() => {
+    if (!task.signal.aborted) view.failed = true;
+  }).finally(() => {
+    if (matchAdvice !== view || view.task !== task) return;
+    view.task = undefined;
+    drawAfterChoice();
+  });
+}
+
+function drawAfterChoice() {
+  const dialog = root.querySelector<HTMLDialogElement>("dialog[open]");
+  if (dialog) {
+    dialog.addEventListener("close", () => { if (dialog.isConnected) draw(); }, { once: true });
+  } else draw();
+}
+
 function draw() {
+  syncMatchAdvice();
   const focus = document.activeElement instanceof HTMLButtonElement ? document.activeElement.dataset : undefined;
   const boardIndex = focus?.action === "square" ? focus.index : undefined;
   const notice = loading ? '<p class="notice" role="status">正在读取本地存档…</p>'
@@ -71,11 +116,14 @@ function draw() {
     <button class="button" type="button" data-action="training-save">重试</button></div>` : "";
   let content: string;
   if (replay) {
-    content = fileNoticeHTML(exportNotice) + reviewHTML(replay, selection, targets, movesExpanded, exportBusy);
+    content = fileNoticeHTML(exportNotice) + reviewHTML(replay, selection, targets, movesExpanded, exportBusy, exportFormat);
   } else if (route === "history") {
     content = historyHTML(history, kifuImport);
   } else if (route === "archive") {
     content = archiveHTML(archiveView);
+  } else if (route === "daily") {
+    content = training.session ? trainingHTML(training, route, selection, targets)
+      : dailyHTML(dailyView?.date ?? publishedDate(), dailyView?.challenges, dailyView?.error ?? "");
   } else if (isTrainingRoute(route)) {
     content = trainingHTML(training, route, selection, targets);
   } else if (game && position) {
@@ -83,7 +131,9 @@ function draw() {
     const before = game.moves.at(-2)?.position ?? game.initial;
     const last = ply ? readPosition(before).createMoveByUSI(ply.usi) ?? undefined : undefined;
     content = matchHTML({ game, position, selected: selection, moves: targets, last, running,
-      canPlay: canPlay(), busy: Boolean(pending || writing), thinking: Boolean(cpu), started, notice: gameNotice, movesExpanded });
+      canPlay: canPlay(), busy: Boolean(pending || writing), thinking: Boolean(cpu), started, notice: gameNotice, movesExpanded,
+      advice: matchAdvice.result, analyzing: Boolean(matchAdvice.task), analysisFailed: Boolean(matchAdvice.failed),
+      showEvaluation: showingEvaluation.has(game.mode), showHint: matchAdvice.wantsHint });
   } else {
     content = isMode(route) ? setupHTML(route, active[route], Boolean(loading || loadError || pending))
       : landingHTML(route, active);
@@ -93,6 +143,9 @@ function draw() {
   if (moves) moves.scrollTop = moves.scrollHeight;
   if (boardIndex) root.querySelector<HTMLButtonElement>(`[data-action="square"][data-index="${boardIndex}"]`)?.focus({ preventScroll: true });
   if (focus?.action === "toggle-moves") root.querySelector<HTMLButtonElement>(".move-panel-toggle")?.focus({ preventScroll: true });
+  if (focus?.action === "match-evaluation" || focus?.action === "match-hint") {
+    root.querySelector<HTMLButtonElement>(`[data-action="${focus.action}"]`)?.focus({ preventScroll: true });
+  }
   if (replay) {
     const list = root.querySelector<HTMLOListElement>(".review-moves");
     const current = list?.querySelector<HTMLButtonElement>('[aria-current="step"]');
@@ -274,8 +327,11 @@ async function loadActive() {
 }
 
 async function navigate(target: Route) {
-  if (archiveView.busy || exportBusy || kifuImport.busy || !(await pause()) || pending) return;
+  if (archiveView.busy || exportBusy || kifuImport.busy || training.savingDaily || !(await pause()) || pending) return;
+  if (training.savingDaily) return;
   training.leave();
+  dailyView?.controller.abort();
+  dailyView = undefined;
   historyRequest++;
   replay = undefined;
   exportNotice = undefined;
@@ -291,7 +347,58 @@ async function navigate(target: Route) {
   gameNotice = "";
   route = target;
   if (route === "history") void loadHistory(history.mode, history.offset);
+  else if (route === "daily") void loadDaily();
   else draw();
+}
+
+async function loadDaily(date = publishedDate()) {
+  dailyView?.controller.abort();
+  const controller = new AbortController();
+  const view: NonNullable<typeof dailyView> = { date, controller, error: "" };
+  dailyView = view;
+  draw();
+  try {
+    const saved = await invoke<DailyChallenge[]>("list_daily_challenges");
+    if (dailyView !== view) return;
+    view.challenges = saved;
+    const today = saved.filter(challenge => challenge.date === date && isPublishedDaily(challenge));
+    const missing = dailyPlies.filter(plies => !today.some(challenge => challenge.puzzle.plies === plies));
+    if (missing.length) {
+      const candidates = navigator.onLine
+        ? await fetchDailyChallenges(date, missing, controller.signal).catch(() => [])
+        : [];
+      if (dailyView !== view) return;
+      if (candidates.length) {
+        view.challenges = await invoke<DailyChallenge[]>("fill_daily_challenges", { date, candidates });
+      }
+      if (candidates.length < missing.length) {
+        view.error = "获取今日题失败，请检查网络后重试。";
+      }
+    }
+  } catch (error) {
+    view.error = "无法读取每日题。 " + String(error);
+  }
+  if (dailyView === view) draw();
+}
+
+function refreshDaily() {
+  if (route !== "daily" || training.session) return;
+  const today = publishedDate();
+  if (dailyView?.date !== today) void loadDaily(today);
+}
+
+function startDaily(date: string | undefined, id: string | undefined) {
+  const view = dailyView;
+  if (route !== "daily" || !view || training.session) return;
+  const challenge = view.challenges?.find(item => item.date === date && item.puzzle.id === id);
+  if (!challenge) return;
+  try {
+    clearSelection();
+    training.openDaily(challenge);
+  } catch (error) {
+    view.error = "无法打开每日题。 " + String(error);
+    draw();
+  }
 }
 
 async function loadHistory(mode: Mode | undefined, offset: number) {
@@ -316,8 +423,9 @@ async function loadHistory(mode: Mode | undefined, offset: number) {
   }
 }
 
-function showReplay(record: Game | ImportedKifu, atEnd: boolean) {
+function showReplay(record: Game | ImportedRecord, atEnd: boolean) {
   replay = new Replay(record, atEnd);
+  exportFormat = !("rulesVersion" in record) && record.kifText === undefined ? "csa" : "kifu";
   exportNotice = undefined;
   movesExpanded = false;
   clearSelection();
@@ -334,12 +442,14 @@ async function exportReplay(destination: "file" | "clipboard") {
   draw();
   const copy = destination === "clipboard";
   try {
-    const contents = exportOriginalKifu(replay);
     if (copy) {
-      await writeText(contents);
+      await writeText(exportOriginalKifu(replay));
       exportNotice = { text: "KIF 已复制到剪贴板。" };
-    } else if (await saveRecordFile(contents, replay.record.id)) {
-      exportNotice = { text: "正谱已导出。" };
+    } else {
+      const contents = exportFormat === "csa" || exportFormat === "csa22"
+        ? exportOriginalCsa(replay, exportFormat === "csa22" ? "2.2" : "3.0")
+        : exportOriginalKifu(replay, exportFormat);
+      if (await saveRecordFile(contents, replay.record.id, exportFormat)) exportNotice = { text: "正谱已导出。" };
     }
   } catch (error) {
     exportNotice = { text: (copy ? "复制棋谱失败。" : "导出棋谱失败。") + (error instanceof Error ? error.message : String(error)), error: true };
@@ -349,15 +459,15 @@ async function exportReplay(destination: "file" | "clipboard") {
   }
 }
 
-async function openImportedKifu(pasted?: string) {
+async function openImportedRecord(pasted?: string) {
   if (route !== "history" || replay || history.busy || kifuImport.busy) return;
   kifuImport.error = "";
   kifuImport.busy = true;
   if (pasted === undefined) draw();
   try {
-    const text = pasted ?? await openKifuFile();
+    const text = pasted ?? await openRecordFile();
     if (text === undefined) return;
-    showReplay(importKifu(text), false);
+    showReplay(importRecord(text), false);
     kifuImport.draft = "";
     kifuImport.pasteOpen = false;
   } catch (error) {
@@ -391,7 +501,7 @@ async function transferArchive(action: "archive-export" | "archive-select" | "ar
       if (!incoming) { archiveView.notice = undefined; return; }
       const imported = await invoke<ArchivePreview>("import_archive", { ...incoming });
       archiveView.incoming = undefined;
-      archiveView.notice = { text: `已导入 ${imported.finished + imported.active} 局对局和 ${imported.progress} 条练习进度。` };
+      archiveView.notice = { text: `已导入 ${imported.finished + imported.active} 局对局、${imported.progress} 条练习进度和 ${imported.daily} 道每日题。` };
       await loadActive();
       await training.loadProgress();
     }
@@ -498,7 +608,7 @@ root.addEventListener("submit", event => {
   event.preventDefault();
   if (!(event.target instanceof HTMLFormElement)) return;
   if (event.target.id === "kifu-paste-form") {
-    void openImportedKifu(kifuImport.draft);
+    void openImportedRecord(kifuImport.draft);
     return;
   }
   if (!isMode(route)) return;
@@ -510,6 +620,11 @@ root.addEventListener("submit", event => {
 
 root.addEventListener("input", event => {
   if (event.target instanceof HTMLTextAreaElement && event.target.name === "kifu") kifuImport.draft = event.target.value;
+});
+
+root.addEventListener("change", event => {
+  if (event.target instanceof HTMLSelectElement && event.target.id === "record-export-format" &&
+      Object.hasOwn(exportFormats, event.target.value)) exportFormat = event.target.value as RecordExportFormat;
 });
 
 root.addEventListener("click", event => {
@@ -526,6 +641,20 @@ root.addEventListener("click", event => {
       }
       break;
     }
+    case "match-evaluation":
+      if (game && !game.result) {
+        if (!showingEvaluation.delete(game.mode)) showingEvaluation.add(game.mode);
+        matchAdvice.failed = false;
+        draw();
+      }
+      break;
+    case "match-hint":
+      if (canPlay()) {
+        matchAdvice.wantsHint = matchAdvice.failed || !matchAdvice.wantsHint;
+        matchAdvice.failed = false;
+        draw();
+      }
+      break;
     case "square": clickSquare(Number(index)); break;
     case "toggle-moves": movesExpanded = !movesExpanded; draw(); break;
     case "hand": {
@@ -595,7 +724,7 @@ root.addEventListener("click", event => {
     case "history-refresh": void loadHistory(history.mode, history.offset); break;
     case "history-prev": void loadHistory(history.mode, Math.max(0, history.offset - historyPageSize)); break;
     case "history-next": void loadHistory(history.mode, history.offset + historyPageSize); break;
-    case "kifu-open": void openImportedKifu(); break;
+    case "kifu-open": void openImportedRecord(); break;
     case "kifu-paste":
       kifuImport.pasteOpen = !kifuImport.pasteOpen;
       kifuImport.error = "";
@@ -631,6 +760,11 @@ root.addEventListener("click", event => {
       break;
     case "training-open":
     case "training-retry": {
+      if (route === "daily" && action === "training-retry") {
+        clearSelection();
+        training.restartDaily();
+        break;
+      }
       const id = action === "training-open" ? button.dataset.id : training.session?.content.id;
       if (id && isTrainingRoute(route)) {
         clearSelection();
@@ -638,6 +772,8 @@ root.addEventListener("click", event => {
       }
       break;
     }
+    case "daily-load": if (route === "daily") void loadDaily(); break;
+    case "daily-start": startDaily(button.dataset.date, button.dataset.id); break;
     case "training-back": void navigate(route); break;
     case "training-hint": clearSelection(); training.hint(); break;
     case "training-answer": clearSelection(); training.showAnswer(); break;
@@ -693,13 +829,19 @@ function refreshClock() {
 }
 
 window.setInterval(refreshClock, 100);
+window.setInterval(refreshDaily, 1000);
 function suspend() {
   training.suspend();
   void pause();
 }
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) suspend();
+  else {
+    refreshDaily();
+    if (game) drawAfterChoice();
+  }
 });
+window.addEventListener("focus", refreshDaily);
 if (mobile) {
   // A rotation can change focus while the WebView stays visible and the match stays active.
   window.addEventListener("pagehide", suspend);
@@ -709,7 +851,8 @@ if (mobile) {
     training.suspend();
     const gameSaved = await pause();
     const progressSaved = await training.saveProgress();
-    if (!gameSaved || !progressSaved) event.preventDefault();
+    const dailySaved = await training.flushDaily();
+    if (!gameSaved || !progressSaved || !dailySaved) event.preventDefault();
   }).catch(error => {
     gameNotice = "关闭前请手动暂停对局。 " + String(error);
     draw();

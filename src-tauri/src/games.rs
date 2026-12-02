@@ -18,41 +18,74 @@ pub(crate) fn path(app: &AppHandle) -> Result<PathBuf, String> {
 }
 
 pub(crate) fn open(path: &Path) -> Result<Connection, String> {
-    let conn = Connection::open(path).map_err(db_error)?;
+    let mut conn = Connection::open(path).map_err(db_error)?;
     conn.busy_timeout(Duration::from_secs(3)).map_err(db_error)?;
-    let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0)).map_err(db_error)?;
-    match version {
-        0 => conn.execute_batch("
-            PRAGMA journal_mode = WAL;
-            BEGIN IMMEDIATE;
-            CREATE TABLE IF NOT EXISTS shogi_game (
+    conn.execute_batch("PRAGMA synchronous = FULL;").map_err(db_error)?;
+    let schema_version = |conn: &Connection| -> Result<i64, String> {
+        let version = conn.query_row("PRAGMA user_version", [], |r| r.get(0)).map_err(db_error)?;
+        if !(0..=5).contains(&version) { return Err("存档需要更新版本的应用".into()); }
+        Ok(version)
+    };
+    let version = schema_version(&conn)?;
+    if version == 5 { return Ok(conn); }
+    if version == 0 {
+        conn.execute_batch("PRAGMA journal_mode = WAL;").map_err(db_error)?;
+    }
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(db_error)?;
+    let version = schema_version(&tx)?;
+    if version == 5 {
+        tx.commit().map_err(db_error)?;
+        return Ok(conn);
+    }
+    if version == 0 {
+        tx.execute_batch("
+            CREATE TABLE shogi_game (
                 id TEXT PRIMARY KEY,
                 mode TEXT NOT NULL CHECK (mode IN ('local', 'cpu')),
                 revision INTEGER NOT NULL,
                 finished INTEGER NOT NULL,
                 snapshot TEXT NOT NULL
             );
-            CREATE UNIQUE INDEX IF NOT EXISTS shogi_active_mode ON shogi_game (mode) WHERE finished = 0;
-            PRAGMA user_version = 1;
-            COMMIT;
-        ").map_err(db_error)?,
-        1 | 2 => {},
-        _ => return Err("存档需要更新版本的应用".into()),
+            CREATE UNIQUE INDEX shogi_active_mode ON shogi_game (mode) WHERE finished = 0;
+        ").map_err(db_error)?;
     }
     if version < 2 {
-        conn.execute_batch("
-            BEGIN IMMEDIATE;
-            CREATE TABLE IF NOT EXISTS practice_completion (
+        tx.execute_batch("
+            CREATE TABLE practice_completion (
                 content_id TEXT NOT NULL,
                 content_version INTEGER NOT NULL,
                 completed_at INTEGER NOT NULL,
                 PRIMARY KEY (content_id, content_version)
             );
-            PRAGMA user_version = 2;
-            COMMIT;
         ").map_err(db_error)?;
     }
-    conn.execute_batch("PRAGMA synchronous = FULL;").map_err(db_error)?;
+    if version >= 3 {
+        tx.execute_batch("ALTER TABLE daily_challenge RENAME TO daily_challenge_previous;").map_err(db_error)?;
+    }
+    tx.execute_batch("
+        CREATE TABLE daily_challenge (
+            date TEXT NOT NULL,
+            plies INTEGER NOT NULL CHECK (plies IN (1, 3, 5, 7, 9, 11, 13)),
+            published INTEGER NOT NULL CHECK (published IN (0, 1)),
+            snapshot TEXT NOT NULL,
+            PRIMARY KEY (date, plies, published)
+        );
+    ").map_err(db_error)?;
+    if version == 3 {
+        tx.execute_batch("
+            INSERT INTO daily_challenge
+                SELECT date, json_extract(snapshot, '$.puzzle.plies'), 0, snapshot FROM daily_challenge_previous;
+            DROP TABLE daily_challenge_previous;
+        ").map_err(db_error)?;
+    } else if version == 4 {
+        tx.execute_batch("
+            INSERT INTO daily_challenge (date, plies, published, snapshot)
+                SELECT date, plies, published, snapshot FROM daily_challenge_previous;
+            DROP TABLE daily_challenge_previous;
+        ").map_err(db_error)?;
+    }
+    tx.execute_batch("PRAGMA user_version = 5;").map_err(db_error)?;
+    tx.commit().map_err(db_error)?;
     Ok(conn)
 }
 

@@ -38,7 +38,13 @@ function evaluate(position: Position): number {
   return score - (position.checked ? 40 : 0);
 }
 
-export function chooseMove(position: Position, level: Difficulty, budget?: number): string | null {
+export type Evaluation = { kind: "cp"; value: number } | { kind: "mate"; winner: "turn" | "opponent"; plies?: number };
+export interface EngineAdvice {
+  usi: string;
+  evaluation?: Evaluation;
+}
+
+function searchBest(position: Position, level: Difficulty, budget?: number): { usi: string; score?: number } | null {
   const moves = [...legalMoves(position)].sort((a, b) => movePriority(b) - movePriority(a));
   if (!moves.length) return null;
   const deadline = performance.now() + (budget ?? (level === "hard" ? 1550 : 520));
@@ -69,6 +75,7 @@ export function chooseMove(position: Position, level: Difficulty, budget?: numbe
   }
 
   let best = moves[0]!;
+  let score: number | undefined;
   for (let depth = 1; depth <= depthLimit; depth++) {
     let bestScore = -Infinity;
     let candidate = best;
@@ -92,7 +99,22 @@ export function chooseMove(position: Position, level: Difficulty, budget?: numbe
       break;
     }
     best = candidate;
+    score = bestScore;
     if (bestScore > mate / 2 || performance.now() >= deadline) break;
   }
-  return best.usi;
+  return { usi: best.usi, score };
+}
+
+export function chooseMove(position: Position, level: Difficulty, budget?: number): string | null {
+  return searchBest(position, level, budget)?.usi ?? null;
+}
+
+export function adviseMove(position: Position, budget: number): EngineAdvice | null {
+  const result = searchBest(position, "hard", budget);
+  if (!result) return null;
+  const score = result.score ?? evaluate(position);
+  const evaluation: Evaluation = Math.abs(score) > mate / 2
+    ? { kind: "mate", winner: score > 0 ? "turn" : "opponent", plies: mate - Math.abs(score) }
+    : { kind: "cp", value: score };
+  return { usi: result.usi, evaluation };
 }

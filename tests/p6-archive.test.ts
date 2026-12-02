@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { importKIF, Move, SpecialMoveType } from "tsshogi";
 import { validateArchive } from "../src/archive-data";
 import { commitMove, createGame, endGame, findLegalMove, positionOf } from "../src/game";
-import { exportOriginalKifu } from "../src/kif";
+import { exportOriginalKifu } from "../src/record-io";
 import { Replay } from "../src/replay";
 import { BLACK, WHITE } from "../src/shogi";
 

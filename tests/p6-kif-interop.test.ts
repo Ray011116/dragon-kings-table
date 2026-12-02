@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Record as KifuRecord, exportKIF } from "tsshogi";
-import { decodeKifu, exportOriginalKifu, importKifu } from "../src/kif";
+import { commitMove, createGame, endGame, findLegalMove, positionOf } from "../src/game";
+import { decodeRecord, exportOriginalCsa, exportOriginalKifu, importCsa, importKifu, importRecord } from "../src/record-io";
 import { Replay } from "../src/replay";
 import { BLACK, InitialPositionSFEN, readPosition } from "../src/shogi";
 
@@ -30,10 +31,10 @@ test("Shift-JIS and UTF-8 KIF decode to the same game, and copy writes a UTF-8 h
   // The same synthetic game encoded as Windows Shift-JIS, with a legacy encoding header.
   const legacy = Uint8Array.from(Buffer.from(
     "I0tJRiB2ZXJzaW9uPTIuMCBlbmNvZGluZz1TaGlmdF9KSVMKlVyR6IFGjKSLhpHOi8cKkOaO6IFGjlKTYwqM447ogUaNspOhCo7ojYeKhIFGlb2O6AogICAxIIJWmFqV4Cg3NykgICAoIDA6MDcvMDA6MDA6MDcpCiAgIDIgglKObJXgKDMzKQogICAzIJOKl7kKgtyCxTKO6ILFjOOO6ILMj5+Cvw==", "base64"));
-  const decoded = decodeKifu(legacy.buffer);
+  const decoded = decodeRecord(legacy.buffer);
   assert.equal(decoded, "#KIF version=2.0 encoding=Shift_JIS\n" + externalRecord);
   const utf8 = new TextEncoder().encode("\uFEFF" + externalRecord);
-  assert.equal(decodeKifu(utf8.buffer), externalRecord);
+  assert.equal(decodeRecord(utf8.buffer), externalRecord);
 
   const replay = new Replay(importKifu(decoded));
   replay.startVariation();
@@ -64,4 +65,52 @@ test("KIF import rejects invalid text, missing move numbers and illegal play", (
   assert.throws(() => importKifu(externalRecord.replace("2 ３四", "4 ３四")), /第 2 手的编号/);
   assert.throws(() => new Replay(importKifu("手合割：平手\n1 ７五歩(77)")), /第 1 手无法重放/);
   assert.throws(() => importKifu("手合割：平手\n1 ７六歩"), /第 1 手无法读取/);
+});
+
+test("CSA imports compact V2 records and converts dates and recorded clocks to V3", () => {
+  const source = [
+    "V2.2", "N+山田", "N-佐藤", "$START_TIME:2026/12/02 16:10:32", "$TIME_LIMIT:00:10+30",
+    "PI,+,+7776FU,T1,-3334FU", "%TORYO", "$END_TIME:2026/12/02 16:11:35",
+  ].join("\r\n");
+  const replay = new Replay(importRecord(source), true);
+  assert.equal(replay.index, 2);
+  assert.deepEqual(replay.record.moves.map(move => [move.usi, move.elapsedMs]), [["7g7f", 1000], ["3c3d", undefined]]);
+  assert(!("rulesVersion" in replay.record));
+  assert.equal(replay.record.outcome, "后手胜 · 认输");
+  const output = exportOriginalCsa(replay);
+  assert.match(output, /^'CSA encoding=UTF-8\r\nV3\.0\r\n/u);
+  assert.match(output, /^N-佐藤\r\n\$START_TIME:/mu);
+  assert.match(output, /\$START_TIME:2026\/12\/02 16:10:32\r\n\$END_TIME:2026\/12\/02 16:11:35\r\n/u);
+  assert.match(output, /\$TIME:600\+30\+0/u);
+  assert.match(output, /\+7776FU\r\nT1\r\n-3334FU\r\n%TORYO/u);
+  assert.deepEqual(importCsa(output).moves, replay.record.moves);
+});
+
+test("exporting the local main line keeps CSA milliseconds and prepares Japanese-compatible KIF", () => {
+  const game = createGame({ mode: "local", human: BLACK, level: "normal", timed: true }, InitialPositionSFEN.HANDICAP_ROOK);
+  const start = positionOf(game);
+  const moved = commitMove(game, start, findLegalMove(start, "3c3d")!, 628_765)!;
+  const replay = new Replay(endGame(moved, { reason: "timeout", winner: start.color }, 0));
+  const csa = exportOriginalCsa(replay);
+  assert.match(csa, /-3334FU\r\nT1\.235\r\n%TIME_UP\r\n/u);
+  const imported = new Replay(importCsa(csa), true);
+  assert.equal(imported.record.initial, start.sfen);
+  assert.deepEqual(imported.record.moves, moved.moves);
+  assert.equal(importCsa(csa).outcome, "后手胜 · 超时");
+  const legacyCsa = exportOriginalCsa(replay, "2.2");
+  assert.match(legacyCsa, /^V2\.2\r\nN\+先手\r\nN-後手\r\n/u);
+  assert.match(legacyCsa, /\$TIME_LIMIT:00:10\+30\r\n/u);
+  assert.match(legacyCsa, /-3334FU\r\nT1\r\n%TIME_UP\r\n/u);
+  assert.equal(importCsa(legacyCsa).moves[0]?.elapsedMs, 1000);
+  const kif = exportOriginalKifu(replay, "kif");
+  assert.match(kif, /^#KIF version=2\.0 encoding=Shift_JIS\r\n/u);
+  assert.match(kif, /備考：後手勝ち \(切れ負け\)/u);
+});
+
+test("CSA refuses multiple games and malformed or illegal moves without truncating the replay", () => {
+  const record = "V2.2\nPI\n+\n+7776FU\n%CHUDAN";
+  assert.throws(() => importRecord(record + "\n/\n" + record), /多局棋谱/u);
+  assert.throws(() => importRecord("V2.2\nPI\n+\n+7776F\n"), /第 1 手/u);
+  assert.throws(() => new Replay(importRecord("V3.0\nPI\n+\n+7775FU")), /第 1 手无法重放/u);
+  assert.throws(() => importRecord("V3.0\nPI\n+\n+7776FU,T1.1235"), /用时数据无效/u);
 });

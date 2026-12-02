@@ -156,6 +156,10 @@ dialog p { line-height: 1.5; color: var(--muted); }
 .review-moves button span { display: inline-block; min-width: 25px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .review-moves button[aria-current="step"], .review-moves button:hover { color: var(--gold); background: #422e1e; border-color: #785733; }
 .training-intro { color: var(--muted); line-height: 1.65; }
+.daily-source { margin-top: 14px; color: var(--muted); font-size: 13px; }
+.daily-source summary { cursor: pointer; }
+.daily-source a { color: var(--text); }
+.daily-source pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 .training-card { min-height: 78px; }
 .section-title span { margin-left: 6px; color: var(--muted); font-size: 12px; font-weight: 400; }
 .training-detail .training-complete { color: #b8ca94; }

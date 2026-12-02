@@ -8,13 +8,19 @@ The Windows app supports same-screen standard shogi and offline play against Yan
 
 Completed games appear in local history and can be opened from the result screen. The replay board supports stepping, jumping to a move, and exploring multiple variations. Variations last for the current replay session and the original record stays intact. Databases created by 0.2.0 are readable in place.
 
-Practice includes 12 original tsume puzzles, five CPU endgame positions, four interactive rules lessons, and three tactics lessons. Tsume practice verifies forced mates, offers hints and a move-by-move answer, and accepts valid alternative solutions. The app saves completion locally and upgrades existing match archives in place. The table screen links to every playable mode and marks upcoming games and the daily puzzle as planned.
+Practice includes 30 original tsume puzzles, five CPU endgame positions, four interactive rules lessons, and three tactics lessons. Tsume practice verifies forced mates, offers hints and a move-by-move answer, and accepts valid alternative solutions. The app saves completion locally and upgrades existing match archives in place.
+
+**每日诘将棋** reads the seven daily puzzles published by shogigame.org, one for each odd mate length from one to thirteen plies. The date follows Japan Time. Downloaded puzzles are grouped newest first and remain playable offline. Missing puzzles can be retried when the network returns. Puzzle data and progress travel with the local backup. [Source](https://shogigame.org/puzzles/daily) · [License notice for previously saved Tanuki puzzles](src/licenses/tanuki-tsume-shogi.txt)
 
 Export an individual game from replay as a UTF-8 `.kifu` file. The export contains the original moves and recorded times. Use **本机档案** on the table screen to export a JSON backup of completed games, unfinished games with their clocks, and practice progress. When opening a backup, review the proposed changes before merging. Existing local records take precedence when the backup has a conflicting game ID or the matching resume slot is already in use. The import skips records already on the device. [KIF format](https://kakinoki.o.oo7.jp/kif_format.html)
 
 In 0.6.1, **棋谱复盘** opens `.kif` and `.kifu` files in UTF-8 or Shift-JIS and accepts pasted KIF. Imported games open in a temporary replay and show the main line, players, move times, and result when recorded. **复制 KIF** copies the current game's source record as text. Copying or exporting an imported record keeps its original comments and variations.
 
+In 0.6.2, the same replay screen also opens and pastes single-game CSA records. Choose the export format beside **导出正谱**. UTF-8 `.kifu` preserves KIF text, Shift-JIS `.kif` works with older KIF readers, and CSA exports the main line. CSA V3.0 uses UTF-8 and keeps milliseconds. CSA V2.2 uses Shift-JIS and saves time to whole seconds. [CSA V3.0 specification](https://www.computer-shogi.org/protocol/record_v3.html)
+
 Version 0.6.0 was tested with native file pickers on Windows 11 and an Android 17 emulator. A test archive restored on both platforms without network access. An independent KIF reader opened the same 134-move export from each platform.
+
+Version 0.6.2 was tested on a physical ARM64 Android 17 phone upgraded in place from 0.5.0. Checks covered the existing saved match, rotation, the seven daily puzzles, cached answers and retry under simulated network loss, CSA paste import, and native Shift-JIS encoding. The optional local YaneuraOu build returned legal moves at all three settings and displayed a live evaluation.
 
 Version 0.5.0 was tested on Windows 11 x64 with WebView2 installed. Checks covered fresh app installation, upgrade from 0.4.0, and offline play on the installed build. First-time offline installation on a clean Windows image without WebView2 is pending.
 
@@ -48,7 +54,7 @@ The engine executable, evaluation weights, and generated installers are local bu
 
 ## Android development
 
-Install the Android toolchain from the Tauri prerequisites. The pinned Tauri CLI 2.13.0 Android project compiles against Android SDK Platform 37, and Tauri's Android library also uses Platform 36. On an ARM64 phone, build a local debug APK with the ARM64 Rust target. The Android build plays against the bundled TypeScript Worker. [Android prerequisites](https://v2.tauri.app/start/prerequisites/#android) · [Tauri Android build flags](https://v2.tauri.app/reference/cli/#android-build)
+Install the Android toolchain from the Tauri prerequisites. The pinned Tauri CLI 2.13.0 Android project compiles against Android SDK Platform 37, and Tauri's Android library also uses Platform 36. On an ARM64 phone, build a local debug APK with the ARM64 Rust target. The standard Android build plays against the bundled TypeScript Worker. [Android prerequisites](https://v2.tauri.app/start/prerequisites/#android) · [Tauri Android build flags](https://v2.tauri.app/reference/cli/#android-build)
 
 ```powershell
 rustup target add aarch64-linux-android
@@ -59,3 +65,5 @@ pnpm tauri android build --debug --target aarch64 --apk
 ```
 
 Initialize the native project once, then build again as needed. The launcher assets are generated from `src-tauri/icons/icon.png` with `pnpm tauri icon` and placed in the Android project's `app/src/main/res` directory. Leave screen orientation unlocked. The generated activity handles orientation and window-size changes while the WebView lays out the game for the new dimensions. Rotation keeps the active match and its running clock. Moving the app to the background pauses the match and saves the remaining time.
+
+For a local ARM64 YaneuraOu preview, build the pinned engine with `scripts/build-android-engine.ps1` and pass the resulting executable and a local NNUE file to `scripts/package-android-engine.ps1 -Engine <path> -Weights <path>`. The preview APK is written under `src-tauri/target/p7`. CPU matches and endgames use the bundled engine when available and continue with the Worker after an engine failure.
