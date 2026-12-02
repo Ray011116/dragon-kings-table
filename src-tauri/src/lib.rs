@@ -1,3 +1,4 @@
+mod archive;
 mod games;
 pub mod p0;
 mod usi;
@@ -10,6 +11,8 @@ pub fn run_with_data(ui_check: Option<std::path::PathBuf>, test_data: Option<std
     let hidden = ui_check.is_some();
     let cpu = usi::Cpu::default();
     tauri::Builder::default()
+        .plugin(tauri_plugin_fs::init())
+        .plugin(tauri_plugin_dialog::init())
         .manage(p0::UiCheck(ui_check))
         .manage(games::TestData(test_data))
         .manage(cpu.clone())
@@ -34,6 +37,9 @@ pub fn run_with_data(ui_check: Option<std::path::PathBuf>, test_data: Option<std
             games::save_game,
             games::practice_progress,
             games::save_practice_completion,
+            archive::export_archive,
+            archive::preview_archive,
+            archive::import_archive,
             usi::cpu_search,
             usi::cpu_cancel
         ])

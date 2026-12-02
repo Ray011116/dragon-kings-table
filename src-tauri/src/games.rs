@@ -7,7 +7,7 @@ use tauri::{AppHandle, Manager};
 #[derive(Default)]
 pub struct TestData(pub Option<PathBuf>);
 
-fn path(app: &AppHandle) -> Result<PathBuf, String> {
+pub(crate) fn path(app: &AppHandle) -> Result<PathBuf, String> {
     let test_data = app.state::<TestData>();
     let directory = match &test_data.0 {
         Some(directory) => directory.clone(),
@@ -17,7 +17,7 @@ fn path(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(directory.join("games.sqlite"))
 }
 
-fn open(path: &Path) -> Result<Connection, String> {
+pub(crate) fn open(path: &Path) -> Result<Connection, String> {
     let conn = Connection::open(path).map_err(db_error)?;
     conn.busy_timeout(Duration::from_secs(3)).map_err(db_error)?;
     let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0)).map_err(db_error)?;
@@ -56,7 +56,7 @@ fn open(path: &Path) -> Result<Connection, String> {
     Ok(conn)
 }
 
-fn db_error(error: rusqlite::Error) -> String {
+pub(crate) fn db_error(error: rusqlite::Error) -> String {
     error.to_string()
 }
 
@@ -132,10 +132,13 @@ fn practice_keys(path: &Path) -> Result<Vec<String>, String> {
     rows.collect::<rusqlite::Result<_>>().map_err(db_error)
 }
 
+pub(crate) fn valid_practice(id: &str, version: u32) -> bool {
+    !id.is_empty() && id.len() <= 80 && version > 0 &&
+        id.bytes().all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
+}
+
 fn complete_practice(path: &Path, id: &str, version: u32) -> Result<(), String> {
-    if id.is_empty() || id.len() > 80 || version == 0 ||
-        !id.bytes().all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
-    {
+    if !valid_practice(id, version) {
         return Err("练习编号无效".into());
     }
     open(path)?.execute("

@@ -124,6 +124,8 @@ dialog p { line-height: 1.5; color: var(--muted); }
 .save-error { margin: 0 0 12px; }
 .training-detail { margin-bottom: 15px; }
 .setup { max-width: 410px; }
+.archive-panel { max-width: 580px; }
+.archive-panel li { margin-block: 6px; }
 .setup .primary { margin-top: 5px; }
 .planned-game { min-height: 72px; }
 .match-moves { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-content: start; gap: 3px; list-style: none; margin: 0; padding: 0; max-height: 265px; overflow: auto; }

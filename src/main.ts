@@ -1,11 +1,15 @@
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { validateArchive, type ArchivePreview } from "./archive-data";
+import { openArchiveFile, saveArchiveFile, saveRecordFile } from "./archive-files";
+import { archiveHTML, fileNoticeHTML, type ArchiveView, type FileNotice } from "./archive-ui";
 import { clockText, escapeHTML, type Source } from "./board-ui";
 import { searchCpu } from "./cpu";
 import {
   commitMove, createGame, endGame, findLegalMove, positionOf, timeLeft, timedOut, turnTime,
   type Difficulty, type Game, type GameOptions, type Mode,
 } from "./game";
+import { exportOriginalKifu } from "./kif";
 import { confirmHTML, landingHTML, matchHTML, promotionHTML, setupHTML, shellHTML, type Route } from "./match-ui";
 import { mobile } from "./platform";
 import { Replay } from "./replay";
@@ -39,6 +43,9 @@ let writing: Promise<boolean> | undefined;
 let pending: { next: Game; expectedRevision: number; resume: boolean } | undefined;
 let replay: Replay | undefined;
 let movesExpanded = false;
+let exportBusy = false;
+let exportNotice: FileNotice | undefined;
+const archiveView: ArchiveView = { busy: false };
 let historyRequest = 0;
 let history: HistoryView = { entries: [], offset: 0, more: false, busy: false, error: "" };
 const training = new Training(draw, () => ++request);
@@ -62,9 +69,11 @@ function draw() {
     <button class="button" type="button" data-action="training-save">重试</button></div>` : "";
   let content: string;
   if (replay) {
-    content = reviewHTML(replay, selection, targets, movesExpanded);
+    content = fileNoticeHTML(exportNotice) + reviewHTML(replay, selection, targets, movesExpanded, exportBusy);
   } else if (route === "history") {
     content = historyHTML(history);
+  } else if (route === "archive") {
+    content = archiveHTML(archiveView);
   } else if (isTrainingRoute(route)) {
     content = trainingHTML(training, route, selection, targets);
   } else if (game && position) {
@@ -263,10 +272,13 @@ async function loadActive() {
 }
 
 async function navigate(target: Route) {
-  if (!(await pause()) || pending) return;
+  if (archiveView.busy || exportBusy || !(await pause()) || pending) return;
   training.leave();
   historyRequest++;
   replay = undefined;
+  exportNotice = undefined;
+  archiveView.incoming = undefined;
+  archiveView.notice = undefined;
   movesExpanded = false;
   game = undefined;
   position = undefined;
@@ -300,12 +312,63 @@ async function loadHistory(mode: Mode | undefined, offset: number) {
 
 function showReplay(record: Game, atEnd: boolean) {
   replay = new Replay(record, atEnd);
+  exportNotice = undefined;
   movesExpanded = false;
   clearSelection();
   game = undefined;
   position = undefined;
   gameNotice = "";
   route = "history";
+}
+
+async function exportReplay() {
+  if (exportBusy || !replay) return;
+  exportBusy = true;
+  exportNotice = undefined;
+  draw();
+  try {
+    if (await saveRecordFile(exportOriginalKifu(replay), replay.record.id)) exportNotice = { text: "正谱已导出。" };
+  } catch (error) {
+    exportNotice = { text: "导出棋谱失败。" + (error instanceof Error ? error.message : String(error)), error: true };
+  } finally {
+    exportBusy = false;
+    draw();
+  }
+}
+
+async function transferArchive(action: "archive-export" | "archive-select" | "archive-import") {
+  if (route !== "archive" || archiveView.busy || loading || loadError) return;
+  archiveView.busy = true;
+  archiveView.notice = { text: "正在处理档案…" };
+  draw();
+  try {
+    if (action === "archive-export") {
+      const contents = await invoke<string>("export_archive");
+      archiveView.notice = await saveArchiveFile(contents) ? { text: "本机档案已导出。" } : undefined;
+    } else if (action === "archive-select") {
+      const data = await openArchiveFile();
+      archiveView.notice = undefined;
+      if (data === undefined) return;
+      archiveView.incoming = undefined;
+      validateArchive(data);
+      const preview = await invoke<ArchivePreview>("preview_archive", { data });
+      archiveView.incoming = { data, preview };
+    } else {
+      const incoming = archiveView.incoming;
+      if (!incoming) { archiveView.notice = undefined; return; }
+      const imported = await invoke<ArchivePreview>("import_archive", { ...incoming });
+      archiveView.incoming = undefined;
+      archiveView.notice = { text: `已导入 ${imported.finished + imported.active} 局对局和 ${imported.progress} 条练习进度。` };
+      await loadActive();
+      await training.loadProgress();
+    }
+  } catch (error) {
+    if (action === "archive-import") archiveView.incoming = undefined;
+    archiveView.notice = { text: "处理档案失败。" + (error instanceof Error ? error.message : String(error)), error: true };
+  } finally {
+    archiveView.busy = false;
+    draw();
+  }
 }
 
 async function openRecord(id: string) {
@@ -490,6 +553,11 @@ root.addEventListener("click", event => {
     case "history-prev": void loadHistory(history.mode, Math.max(0, history.offset - historyPageSize)); break;
     case "history-next": void loadHistory(history.mode, history.offset + historyPageSize); break;
     case "review-back": void navigate("history"); break;
+    case "review-export": void exportReplay(); break;
+    case "archive-export":
+    case "archive-select":
+    case "archive-import": void transferArchive(action); break;
+    case "archive-cancel": archiveView.incoming = undefined; archiveView.notice = undefined; draw(); break;
     case "review-first":
     case "review-prev":
     case "review-next":

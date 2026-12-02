@@ -46,7 +46,7 @@ export function historyHTML({ entries, mode, offset, more, busy, error }: Histor
     </div>`;
 }
 
-export function reviewHTML(replay: Replay, selected: Source | undefined, moves: Move[], movesExpanded: boolean): string {
+export function reviewHTML(replay: Replay, selected: Source | undefined, moves: Move[], movesExpanded: boolean, exporting: boolean): string {
   const { record, current, first, last, index, variationId } = replay;
   const trying = variationId !== undefined;
   const canTry = !legalMoves(current.position).next().done;
@@ -71,7 +71,8 @@ export function reviewHTML(replay: Replay, selected: Source | undefined, moves: 
     ${trying ? "<p class=\"trial-note\">从" + (first ? "第 " + first + " 手" : "初始局面") + "开始。试走保留在本次复盘。</p>" : ""}
     <ol class="review-moves" aria-label="${trying ? "试走着法" : "正谱着法"}">${list}</ol>`;
 
-  return `<header class="page-heading"><h1>复盘</h1>${button("review-back", "返回棋谱")}</header>
+  return `<header class="page-heading"><h1>复盘</h1><div class="actions">
+    ${button("review-export", "导出正谱", { disabled: exporting })}${button("review-back", "返回棋谱")}</div></header>
     <div class="layout"><section class="board-zone" aria-label="复盘棋盘">
       ${boardHTML({ position: current.position, bottom: replay.bottom, last: current.move, selected, moves, locked: !trying || !canTry })}
     </section><aside class="review-side"><section class="panel">

@@ -1,5 +1,8 @@
 {
   "identifier": "main",
   "windows": ["main"],
-  "permissions": ["core:event:allow-listen", "core:event:allow-unlisten", "core:window:allow-destroy"]
+  "permissions": [
+    "core:event:allow-listen", "core:event:allow-unlisten", "core:window:allow-destroy", "core:resources:allow-close",
+    "dialog:allow-open", "dialog:allow-save", "fs:allow-open", "fs:allow-read", "fs:allow-write-text-file"
+  ]
 }

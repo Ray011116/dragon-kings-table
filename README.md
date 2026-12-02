@@ -2,13 +2,17 @@
 
 An offline board game app, starting with Japanese shogi. Windows is the first target.
 
-## Current milestone · P5 Android preview
+## Current milestone · P6 data portability
 
 The Windows app supports same-screen standard shogi and offline play against YaneuraOu. Choose either side, one of three CPU presets, and untimed play or 10 minutes per side followed by 30-second byoyomi. Each mode has a separate SQLite resume slot. Closing or switching away pauses the current game, and ongoing games need an explicit resume.
 
 Completed games appear in local history and can be opened from the result screen. The replay board supports stepping, jumping to a move, and exploring multiple variations. Variations last for the current replay session and the original record stays intact. Databases created by 0.2.0 are readable in place.
 
 Practice includes 12 original tsume puzzles, five CPU endgame positions, four interactive rules lessons, and three tactics lessons. Tsume practice verifies forced mates, offers hints and a move-by-move answer, and accepts valid alternative solutions. The app saves completion locally and upgrades existing match archives in place. The table screen links to every playable mode and marks upcoming games and the daily puzzle as planned.
+
+Export an individual game from replay as a UTF-8 `.kifu` file. The export contains the original moves and recorded times. Use **本机档案** on the table screen to export a JSON backup of completed games, unfinished games with their clocks, and practice progress. When opening a backup, review the proposed changes before merging. Existing local records take precedence when the backup has a conflicting game ID or the matching resume slot is already in use. The import skips records already on the device. [KIF format](https://kakinoki.o.oo7.jp/kif_format.html)
+
+Version 0.6.0 was tested with native file pickers on Windows 11 and an Android 17 emulator. A test archive restored on both platforms without network access. An independent KIF reader opened the same 134-move export from each platform.
 
 Version 0.5.0 was tested on Windows 11 x64 with WebView2 installed. Checks covered fresh app installation, upgrade from 0.4.0, and offline play on the installed build. First-time offline installation on a clean Windows image without WebView2 is pending.
 

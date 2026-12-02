@@ -10,8 +10,8 @@ const planned = {
   daily: "每日一题",
 };
 const otherGames = { chess: "国际象棋", go: "围棋", xiangqi: "中国象棋", mahjong: "日本麻将" };
-export type Route = "home" | "history" | Mode | TrainingRoute | keyof typeof planned | keyof typeof otherGames;
-const titles: Record<Route, string> = { home: "棋桌", history: "棋谱复盘", ...modeNames, ...trainingTitles, ...planned, ...otherGames };
+export type Route = "home" | "history" | "archive" | Mode | TrainingRoute | keyof typeof planned | keyof typeof otherGames;
+const titles: Record<Route, string> = { home: "棋桌", history: "棋谱复盘", archive: "本机档案", ...modeNames, ...trainingTitles, ...planned, ...otherGames };
 export const button = (action: string, label: string, options: { primary?: boolean; disabled?: boolean } = {}) =>
   '<button class="button' + (options.primary ? ' primary' : '') + '" type="button" data-action="' +
   action + '"' + (options.disabled ? ' disabled' : '') + '>' + label + '</button>';
@@ -59,7 +59,7 @@ export function landingHTML(route: Route, active: Partial<Record<Mode, Game>>): 
     ${card("daily", "计划中")}
     </div><h2 class="section-title">其他棋桌</h2><div class="cards">
     ${Object.keys(otherGames).map(page => card(page as keyof typeof otherGames, "计划中")).join("")}
-    </div>`;
+    </div><div class="actions"><button type="button" class="button" data-action="navigate" data-route="archive">本机档案</button></div>`;
 }
 
 export function setupHTML(mode: Mode, active: Game | undefined, disabled: boolean): string {
