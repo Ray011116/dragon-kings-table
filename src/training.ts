@@ -10,6 +10,7 @@ import {
 import { endgames, lessons, puzzles, rules, type Content, type Endgame, type Lesson, type TrainingRoute, type Tsume } from "./training-content";
 import type { MateAnswer } from "./tsume";
 import { engineWorker } from "./worker-client";
+import { mistakeId, TsumeMistakes, type Mistake } from "./tsume-mistakes";
 
 interface Frame {
   position: Position;
@@ -33,15 +34,18 @@ interface PuzzleSession extends Practice {
   used: number;
   complete: boolean;
   daily?: DailyChallenge;
+  review?: Mistake;
+  reviewMoves?: string[];
+  assisted?: boolean;
   hint?: Move;
   answer?: { frames: Frame[]; index: number };
   attempt?: PuzzleAttempt;
 }
 
 function remainingDailySolution(current: PuzzleSession): string[] | undefined {
-  const daily = current.daily;
-  const solution = daily?.solution;
-  if (solution && daily.moves.every((move, index) => move === solution[index])) {
+  const solution = current.daily?.solution ?? current.review?.solution;
+  const moves = current.daily?.moves ?? current.reviewMoves;
+  if (solution && moves?.every((move, index) => move === solution[index])) {
     return solution.slice(current.used);
   }
 }
@@ -65,6 +69,8 @@ const entries = { tsume: puzzles, endgame: endgames, rules, lessons };
 
 export class Training {
   session?: TrainingSession;
+  readonly mistakes = new TsumeMistakes();
+  reviewingMistakes = false;
   guide = true;
   movingTo?: number;
   private task?: AbortController;
@@ -170,6 +176,32 @@ export class Training {
     this.changed();
   }
 
+  showMistakes() {
+    this.leave();
+    this.reviewingMistakes = true;
+    this.changed();
+  }
+
+  openMistake(id: string) {
+    const review = this.mistakes.entries.find(item => mistakeId(item) === id);
+    if (!review) return;
+    this.leave();
+    this.reviewingMistakes = true;
+    this.session = { kind: "tsume", content: review.puzzle, review, reviewMoves: [],
+      position: readPosition(review.puzzle.initial), bottom: BLACK, used: 0, complete: false, message: "" };
+    this.changed();
+  }
+
+  restartMistake() {
+    if (this.session?.kind === "tsume" && this.session.review) this.openMistake(mistakeId(this.session.review));
+  }
+
+  private markMistake(current: PuzzleSession) {
+    current.assisted = true;
+    this.mistakes.set({ puzzle: current.content, date: current.daily?.date ?? current.review?.date,
+      solution: current.daily?.solution ?? current.review?.solution, mastered: false });
+  }
+
   restartDaily() {
     const current = this.session;
     if (current?.kind !== "tsume" || !current.daily) return;
@@ -177,7 +209,7 @@ export class Training {
     void this.run(current, async () => {
       await this.saveDaily(current, next);
       const frame = dailyPosition(next);
-      Object.assign(current, frame, { used: 0, hint: undefined, answer: undefined, attempt: undefined });
+      Object.assign(current, frame, { used: 0, hint: undefined, answer: undefined, attempt: undefined, assisted: false });
     });
   }
 
@@ -198,6 +230,7 @@ export class Training {
     this.task?.abort();
     this.task = undefined;
     this.session = undefined;
+    this.reviewingMistakes = false;
     this.puzzlePreview = undefined;
     this.settleMotion();
   }
@@ -276,6 +309,7 @@ export class Training {
     current.hint = undefined;
     const nonCheck = "这一步没有形成王手。诘将棋中，进攻方每一步都要王手。";
     const explore = current.content.plies > 1;
+    if (!next.checked) this.markMistake(current);
     if (!next.checked && !explore) {
       current.message = nonCheck;
       this.changed();
@@ -293,6 +327,7 @@ export class Training {
         const [answer, earliest] = await Promise.all([result, landing.then(() => performance.now() + cpuReplyGap)]);
         signal.throwIfAborted();
         const escaped = "守方有办法避开规定手数内的将死。";
+        if (answer.status === "no-mate") this.markMistake(current);
         if (answer.status === "no-mate" && !explore) {
           current.message = escaped;
           return;
@@ -315,8 +350,8 @@ export class Training {
           await this.saveDaily(current, { ...current.daily, moves, solved: current.daily.solved || !reply });
         }
         if (reply) {
-          await this.presentPuzzleMove(reply, true, () => this.commitPuzzle(current, afterMove(next, reply), reply, true, attempt));
-        } else this.commitPuzzle(current, next, move, false, attempt);
+          await this.presentPuzzleMove(reply, true, () => this.commitPuzzle(current, afterMove(next, reply), move, reply, attempt));
+        } else this.commitPuzzle(current, next, move, undefined, attempt);
       } finally {
         if (this.session === current && !signal.aborted) {
           this.puzzlePreview = undefined;
@@ -326,20 +361,26 @@ export class Training {
     });
   }
 
-  private commitPuzzle(current: PuzzleSession, position: Position, last: Move, replied: boolean, attempt?: PuzzleAttempt) {
+  private commitPuzzle(current: PuzzleSession, position: Position, move: Move, reply?: Move, attempt?: PuzzleAttempt) {
     this.puzzlePreview = undefined;
     current.position = position;
-    current.last = last;
-    current.used += replied ? 2 : 1;
-    current.complete = !attempt && !replied;
+    current.last = reply ?? move;
+    current.used += reply ? 2 : 1;
+    current.complete = !attempt && !reply;
     current.attempt = attempt;
+    if (current.reviewMoves && !attempt) {
+      current.reviewMoves.push(move.usi);
+      if (reply) current.reviewMoves.push(reply.usi);
+    }
     if (attempt) {
-      attempt.finished = !replied || current.used >= current.content.plies || legalMoves(position).next().done === true;
+      attempt.finished = !reply || current.used >= current.content.plies || legalMoves(position).next().done === true;
     }
     const outcome = current.complete ? "解开了。对手已经将死。"
       : attempt?.finished ? "试走结束，可回到错着前重试。" : "请继续王手。";
-    current.message = (replied ? "守方应手 " + moveLabel(last) + "。" : "") + outcome;
-    if (current.complete && !current.daily) this.complete(current.content);
+    current.message = (reply ? "守方应手 " + moveLabel(reply) + "。" : "") + outcome;
+    if (current.complete && current.review) {
+      if (!current.assisted) this.mistakes.set({ ...current.review, mastered: true });
+    } else if (current.complete && !current.daily) this.complete(current.content);
   }
 
   settleMotion() { this.finishMotion?.(); }
@@ -380,6 +421,7 @@ export class Training {
         : await this.analyze(current.position, current.content.plies - current.used, signal);
       signal.throwIfAborted();
       current.hint = answer.status === "mate" && answer.line[0] ? findLegalMove(current.position, answer.line[0]) : undefined;
+      if (current.hint) current.assisted = true;
       current.message = current.hint ? "可试 " + moveLabel(current.hint) + "。" : "当前局面找不到可提示的着法。";
     });
   }
@@ -389,7 +431,8 @@ export class Training {
     if (current?.kind !== "tsume" || this.busy) return;
     void this.run(current, async signal => {
       let position = readPosition(current.content.initial);
-      const answer: MateAnswer = current.daily?.solution ? { status: "mate", line: current.daily.solution }
+      const solution = current.daily?.solution ?? current.review?.solution;
+      const answer: MateAnswer = solution ? { status: "mate", line: solution }
         : await this.analyze(position, current.content.plies, signal);
       signal.throwIfAborted();
       if (answer.status !== "mate") {
@@ -405,6 +448,7 @@ export class Training {
       }
       current.answer = { frames, index: 0 };
       current.hint = undefined;
+      this.markMistake(current);
     });
   }
 

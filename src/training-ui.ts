@@ -1,5 +1,6 @@
 import { boardHTML, escapeHTML, type Source } from "./board-ui";
 import { dailyPuzzleLabels, isPublishedDaily, type DailyChallenge } from "./daily";
+import { mistakeId } from "./tsume-mistakes";
 import { levels } from "./game";
 import tanukiLicense from "./licenses/tanuki-tsume-shogi.txt?raw";
 import { button, heading } from "./match-ui";
@@ -60,7 +61,22 @@ function card(training: Training, content: Content, text: string): string {
 function listHTML(training: Training, route: TrainingRoute): string {
   let body: string;
   if (route === "tsume") {
-    body = '<p class="training-intro">你执先。进攻的每一步都要王手，手数包括守方的应手。其余可用的棋子归守方。</p>' +
+    if (training.reviewingMistakes) {
+      const entries = training.mistakes.entries;
+      const group = (mastered: boolean) => {
+        const items = entries.filter(item => item.mastered === mastered);
+        return `<h2 class="section-title">${mastered ? "已掌握" : "待复练"} <span>${items.length}</span></h2>` +
+          (items.length ? `<div class="cards">${items.map(item => `<button type="button" class="card training-card"
+            data-action="mistake-open" data-id="${escapeHTML(mistakeId(item))}">
+            <strong>${escapeHTML(item.puzzle.title)}</strong><span>${dailyPuzzleLabels[item.puzzle.plies]}
+            · ${item.date ? escapeHTML(item.date) + " 每日诘将棋" : "内置题库"}</span></button>`).join("")}</div>`
+            : `<p>${mastered ? "独立解出的错题会显示在这里。" : "当前没有待复练的题。答错或查看解答后会自动收录。"}</p>`);
+      };
+      return heading("错题复练") + `<div class="actions">${button("mistake-exit", "返回诘将棋")}</div>` + group(false) + group(true);
+    }
+    const pending = training.mistakes.entries.filter(item => !item.mastered).length;
+    body = `<div class="actions">${button("mistake-list", pending ? `错题复练 · ${pending}` : "错题复练")}</div>` +
+      '<p class="training-intro">你执先。进攻的每一步都要王手，手数包括守方的应手。其余可用的棋子归守方。</p>' +
       ([1, 3, 5] as const).map(plies => {
         const category = puzzles.filter(item => item.plies === plies);
         return `<h2 class="section-title">${dailyPuzzleLabels[plies]} <span>${category.filter(item =>
@@ -111,7 +127,7 @@ export function trainingHTML(training: Training, route: TrainingRoute | "daily",
         button("training-hint", "提示", { disabled: !training.playable })) +
         button("training-answer", "查看解答", { disabled: training.busy }) +
         `<button class="button" type="button" data-action="training-guide" aria-pressed="${training.guide}">走法指引 · ${training.guide ? "开" : "关"}</button>`;
-      if (current.complete && !current.daily) {
+      if (current.complete && !current.daily && !current.review) {
         const next = puzzles[puzzles.indexOf(current.content) + 1];
         if (next) controls = `<button type="button" class="button primary" data-action="training-open" data-id="${next.id}">下一题</button>` + controls;
       }
@@ -138,17 +154,21 @@ export function trainingHTML(training: Training, route: TrainingRoute | "daily",
   }
 
   const daily = current.kind === "tsume" ? current.daily : undefined;
+  const review = current.kind === "tsume" ? current.review : undefined;
+  const mastery = review && training.mistakes.entries.find(item => mistakeId(item) === mistakeId(review))?.mastered;
   return `<header class="page-heading"><h1>${escapeHTML(current.content.title)}</h1>
-  ${button("training-back", daily ? "返回每日诘将棋" : "返回列表", { disabled: training.savingDaily })}</header>
+  ${button("training-back", review ? "返回错题列表" : daily ? "返回每日诘将棋" : "返回列表", { disabled: training.savingDaily })}</header>
   <div class="layout"><section class="board-zone" aria-label="练习棋盘">
     ${boardHTML({ position: frame.position, bottom: current.bottom, selected, moves: displayedMoves, last: frame.last,
       hint: current.kind === "tsume" ? current.hint : undefined, movingTo: training.movingTo, locked: !training.playable, showTargets })}
   </section><aside><section class="panel training-detail">
     <h2>${escapeHTML(instruction)}</h2>
     ${daily ? `<p><time datetime="${escapeHTML(daily.date)}">${escapeHTML(daily.date)}</time> · 每日诘将棋</p>` : ""}
+    ${review ? `<p>错题复练 · ${mastery ? "已掌握" : "待复练"}${review.date ? " · " + escapeHTML(review.date) + " 每日诘将棋" : ""}</p>` : ""}
+    ${review && current.kind === "tsume" && current.complete && !mastery ? "<p>重新开始并独立解出，即可标记为已掌握。</p>" : ""}
     ${current.kind === "lesson" ? `<p>${escapeHTML(current.content.intro)}</p>` : ""}
     ${current.kind === "tsume" && current.hint && current.used === 0 ? `<p>${escapeHTML(current.content.theme)}</p>` : ""}
-    ${(daily ? daily.solved : training.completed(current.content)) ? '<p class="training-complete">已完成</p>' : ""}
+    ${(review ? mastery : daily ? daily.solved : training.completed(current.content)) ? '<p class="training-complete">已完成</p>' : ""}
     ${attemptReason ? `<p>${escapeHTML(attemptReason)}</p>` : ""}
     ${message ? `<p role="status">${escapeHTML(message)}</p>` : ""}
     <div class="actions">${controls}${button("training-retry", "重新开始", { disabled: Boolean(daily && training.busy) })}${button("training-flip", "翻转棋盘")}</div>

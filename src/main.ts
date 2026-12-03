@@ -189,6 +189,9 @@ function draw() {
       <button class="button" type="button" data-action="${loadError ? "retry-load" : "retry"}">重试</button></div>` : "";
   const progressNotice = training.saveError ? `<div class="notice" role="alert">${escapeHTML(training.saveError)}
     <button class="button" type="button" data-action="training-save">重试</button></div>` : "";
+  const mistakeNotice = (route === "daily" || route === "tsume") && training.mistakes.error
+    ? `<div class="notice" role="alert">${escapeHTML(training.mistakes.error)}
+      ${training.mistakes.saveFailed ? '<button class="button" type="button" data-action="mistake-save">重试保存</button>' : ""}</div>` : "";
   let content: string;
   if (replay) {
     content = `<div${pending ? " inert" : ""}>` + fileNoticeHTML(recordNotice) + fileNoticeHTML(exportNotice) +
@@ -218,7 +221,7 @@ function draw() {
     content = isMode(route) ? setupHTML(route, active[route], Boolean(loading || loadError || pending))
       : landingHTML(active);
   }
-  root.innerHTML = shellHTML(route, content, notice + progressNotice);
+  root.innerHTML = shellHTML(route, content, notice + progressNotice + mistakeNotice);
   const moves = root.querySelector(".match-moves");
   if (moves) moves.scrollTop = moves.scrollHeight;
   if (boardIndex) root.querySelector<HTMLButtonElement>(`[data-action="square"][data-index="${boardIndex}"]`)?.focus({ preventScroll: true });
@@ -1129,6 +1132,11 @@ root.addEventListener("click", event => {
       break;
     case "training-open":
     case "training-retry": {
+      if (route === "tsume" && action === "training-retry" && training.reviewingMistakes) {
+        clearSelection();
+        training.restartMistake();
+        break;
+      }
       if (route === "daily" && action === "training-retry") {
         clearSelection();
         training.restartDaily();
@@ -1143,7 +1151,23 @@ root.addEventListener("click", event => {
     }
     case "daily-load": if (route === "daily") void loadDaily(); break;
     case "daily-start": startDaily(button.dataset.date, button.dataset.id); break;
-    case "training-back": void navigate(route); break;
+    case "mistake-list":
+      if (route === "tsume" && !training.session) training.showMistakes();
+      break;
+    case "mistake-exit": if (route === "tsume") void navigate("tsume"); break;
+    case "mistake-open":
+      if (route === "tsume" && training.reviewingMistakes && button.dataset.id) {
+        clearSelection();
+        training.openMistake(button.dataset.id);
+      }
+      break;
+    case "mistake-save": training.mistakes.save(); draw(); break;
+    case "training-back":
+      if (training.reviewingMistakes) {
+        clearSelection();
+        training.showMistakes();
+      } else void navigate(route);
+      break;
     case "training-hint": clearSelection(); training.hint(); break;
     case "training-retry-move": clearSelection(); training.retryPuzzleMove(); break;
     case "training-answer": clearSelection(); training.showAnswer(); break;
