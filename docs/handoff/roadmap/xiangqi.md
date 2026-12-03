@@ -107,6 +107,27 @@ pnpm exec tauri build --debug --no-bundle
 pnpm exec tsx tests/xiangqi-practice-windows-smoke.ts src-tauri/target/debug/dragon-kings-table.exe
 ```
 
+## 阶段 4 · 新手规则
+
+入口为「中国象棋 → 新手规则」。用选择器在三道原创小局面间切换。先选指定红子，再点落点。错着保留原题，可看原因后继续尝试，或点「重试」回到题首。正确着法在棋盘上实际走出，并用同一套桌规验证。课程与每日杀局、解将与残局练习共用桌内练习挂载和返回流程，课程状态留在当前画面。
+
+- 「隔炮架吃子」用三条路线比较没有炮架、恰好一个炮架和隔着两个棋子。红炮正确吃掉黑车后，作炮架的红兵仍在原位。
+- 「蹩马腿」比较同一红马朝两个方向吃卒。右侧红兵挡住直行第一格，两个对应落点均不可走；左侧红马可以吃卒。
+- 「将帅照面」用红炮作两将之间唯一的间隔。横移会照面，七个合法的中路纵移都可完成。
+
+练习不读写续局或棋谱。模块内的 `mountRuleLessons(root, onReturn)` 与已有练习同样返回清理函数，现由中国象棋桌的练习入口调用。未来公共导航可在棋桌路由中使用同一入口，宿主接口和存档格式无需迁移。
+
+Windows 全仓测试启用 Chromium 回归后 217 项通过，跳过 1 项外置 Stockfish 测试。象棋三组练习专项共 10 项通过，Vite 生产构建和 Tauri 调试构建通过。原生 WebView2 断网回归在 320 像素下走完三课并验证反馈与重试，在 360 像素下复跑解将、残局和每日杀局，最后确认续局、所选棋子及 SQLite 原始棋谱未变，且旧谱可打开。课程仅含三项规则且不记录完成进度，塞象眼、九宫、macOS 与 Android 实测留待后续。
+
+```powershell
+pnpm exec tsx --test tests/variant-xiangqi-rule-lessons.test.ts tests/variant-xiangqi-daily.test.ts tests/variant-xiangqi-practice.test.ts
+$env:XIANGQI_REPLAY_BROWSER = 'C:/Program Files/Google/Chrome/Application/chrome.exe'
+pnpm test
+pnpm build
+pnpm exec tauri build --debug --no-bundle
+pnpm exec tsx tests/xiangqi-practice-windows-smoke.ts src-tauri/target/debug/dragon-kings-table.exe
+```
+
 ## 官方引擎与权重
 
 使用官方 `Pikafish-2026-09-06` 发行版，UCI 握手返回 `Pikafish 2026-09-06`。源码固定至 `4c17cee11f888ae1d48a9494f2e2239f019f0a1f`。同一压缩包内含 Windows x86-64 和 macOS 双架构可执行文件、配套 `pikafish.nnue`、许可和使用说明。取发行包内的匹配权重，滚动更新的 `master-net` 适用于随 master 更新的构建。[官方发行页](https://github.com/official-pikafish/Pikafish/releases/tag/Pikafish-2026-09-06) · [官方源码](https://github.com/official-pikafish/Pikafish/tree/4c17cee11f888ae1d48a9494f2e2239f019f0a1f) · [权重版本说明](https://github.com/official-pikafish/Pikafish/issues/130)
