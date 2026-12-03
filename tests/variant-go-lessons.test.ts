@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { answerLesson, lessons } from "../src/variants/go/lessons";
+import { answerGuidedLesson, answerLesson, lessons } from "../src/variants/go/lessons";
 import { applyAction, black, libertiesAt, white } from "../src/variants/go/rules";
 
 test("each original nine-line exercise has exactly one accepted answer and attempts leave its starting position intact", () => {
   const expected = [49, 50, 31, 0];
   for (const [index, lesson] of lessons.entries()) {
+    if ("steps" in lesson) continue;
     const game = lesson.setup();
     const original = structuredClone(game);
     const answers = game.board.flatMap((_, point) => answerLesson(lesson, game, point).correct ? [point] : []);
@@ -39,4 +40,53 @@ test("both real eyes resist White, while White can legally capture in the false 
   assert.equal(falseEye.board.board[0], white);
   assert.equal(falseEye.board.board[1], 0);
   assert.equal(falseEye.board.captured[white], 1);
+});
+
+test("guided ko preserves the rejected position, plays a real threat and answer, and legally recaptures", () => {
+  const lesson = lessons[4];
+  const start = lesson.setup();
+  assert.equal(start.turn, white);
+  const wrong = answerGuidedLesson(lesson, start, 0, { type: "play", point: 80 });
+  assert.equal(wrong.correct, false);
+  assert.equal(wrong.board, start);
+  const recapture = { type: "play", point: 20 } as const;
+  assert.match(applyAction(structuredClone(start), recapture) ?? "", /劫/);
+  const denied = answerGuidedLesson(lesson, start, 0, recapture);
+  assert.equal(denied.correct, true);
+  assert.equal(denied.board, start);
+  assert.match(denied.feedback, /立即回提被禁止/);
+  const threat = answerGuidedLesson(lesson, denied.board, 1, { type: "play", point: 61 });
+  assert.ok(threat.correct);
+  assert.equal(threat.board.turn, black);
+  assert.deepEqual(libertiesAt(threat.board, 62), new Set([71]));
+  const defense = answerGuidedLesson(lesson, threat.board, 2, { type: "play", point: 71 });
+  assert.ok(defense.correct);
+  assert.deepEqual(libertiesAt(defense.board, 62), new Set([70, 80]));
+  const finish = answerGuidedLesson(lesson, defense.board, 3, recapture);
+  assert.ok(finish.correct);
+  assert.equal(finish.board.board[20], white);
+  assert.equal(finish.board.board[29], 0);
+  assert.equal(finish.board.captured[white], 1);
+  assert.match(applyAction(structuredClone(finish.board), { type: "play", point: 29 }) ?? "", /劫/);
+  assert.deepEqual(lesson.setup(), start);
+});
+
+test("guided pass uses the table's actual two-pass transition and can restart from the original board", () => {
+  const lesson = lessons[5];
+  const start = lesson.setup();
+  const pass = { type: "pass" } as const;
+  const first = answerGuidedLesson(lesson, start, 0, pass);
+  assert.ok(first.correct);
+  assert.equal(first.board.phase, "play");
+  assert.equal(first.board.turn, white);
+  assert.equal(first.board.passes, 1);
+  const wrong = answerGuidedLesson(lesson, first.board, 1, { type: "play", point: 0 });
+  assert.equal(wrong.correct, false);
+  assert.equal(wrong.board, first.board);
+  const second = answerGuidedLesson(lesson, first.board, 1, pass);
+  assert.ok(second.correct);
+  assert.equal(second.board.phase, "review");
+  assert.deepEqual(second.board.board, start.board);
+  assert.match(second.feedback, /进入死子确认/);
+  assert.deepEqual(lesson.setup(), start);
 });

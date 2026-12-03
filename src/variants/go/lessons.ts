@@ -15,7 +15,7 @@ function position(blackPoints: number[], whitePoints: number[], player: Color = 
   return game;
 }
 
-export const lessons = [
+const pointLessons = [
   {
     title: "找最后一口气",
     explanation: "紧贴棋子的上下左右空点叫做气。斜角的空点不算。",
@@ -54,9 +54,82 @@ export const lessons = [
   },
 ] as const;
 
+export type LessonMove = { type: "play"; point: number } | { type: "pass" };
+
+interface GuidedStep {
+  move: LessonMove;
+  prompt: string;
+  feedback: string;
+  expect?: "ko" | "capture" | "review";
+}
+
+interface GuidedLesson {
+  title: string;
+  explanation: string;
+  setup(): Game;
+  steps: readonly GuidedStep[];
+}
+
+function koPosition() {
+  const game = position([19, 11, 21, 62, 0], [20, 28, 30, 38, 53]);
+  const error = applyAction(game, { type: "play", point: 29 });
+  if (error) throw new Error(error);
+  return game;
+}
+
+const koLesson = {
+  title: "打劫与回提",
+  explanation: "本桌采用情境超级劫。落子后，盘面和下一手方若与本局任何历史局面相同，这一手就不能下。",
+  setup: koPosition,
+  steps: [
+    {
+      move: { type: "play", point: 20 },
+      prompt: "黑棋刚打劫。你执白，先试着在 C7 立即回提。",
+      feedback: "立即回提被禁止。盘面会回到黑棋提劫前，且仍轮到黑方。",
+      expect: "ko",
+    },
+    {
+      move: { type: "play", point: 61 },
+      prompt: "白方在 H3 找劫材，让右下角 J3 的黑子只剩一口气。",
+      feedback: "白棋在别处制造了威胁，轮到黑方。",
+    },
+    {
+      move: { type: "play", point: 71 },
+      prompt: "换你代黑方应劫。在 J2 接住右边的黑棋。",
+      feedback: "黑棋应劫，右下角的盘面已改变。",
+    },
+    {
+      move: { type: "play", point: 20 },
+      prompt: "轮到白方。现在再试 C7 回提。",
+      feedback: "回提成功。这条变化的盘面和下一手方组合未在历史中出现，白棋提掉了 C6 的黑子。",
+      expect: "capture",
+    },
+  ],
+} as const satisfies GuidedLesson;
+
+const passLesson = {
+  title: "停着与死子确认",
+  explanation: "连续两手停着会暂停落子，进入死子确认。若中间有人落子，就重新计算连续停着次数。",
+  setup: () => position([40], [30]),
+  steps: [
+    {
+      move: { type: "pass" },
+      prompt: "轮到黑方。点击棋盘下的「停着」。",
+      feedback: "黑方停着，棋子保持原样。现在轮到白方。",
+    },
+    {
+      move: { type: "pass" },
+      prompt: "轮到白方。再点击一次「停着」。",
+      feedback: "双方连续停着，已进入死子确认。实战中可标记死子，双方确认后数子，有争议可以恢复对弈。",
+      expect: "review",
+    },
+  ],
+} as const satisfies GuidedLesson;
+
+export const lessons = [...pointLessons, koLesson, passLesson] as const;
 export type Lesson = typeof lessons[number];
 
-export function answerLesson(lesson: Lesson, game: Game, point: number) {
+export function answerLesson(lesson: typeof pointLessons[number], game: Game, point: number) {
   function answer(correct: boolean, board = game, feedback: string = correct ? lesson.success : lesson.retry) {
     return { correct, board: correct ? board : game, feedback };
   }
@@ -76,4 +149,22 @@ export function answerLesson(lesson: Lesson, game: Game, point: number) {
     case "false-eye":
       return answer(point === 0 && next.board[1] === 0 && next.captured[white] > game.captured[white], next);
   }
+}
+
+export function answerGuidedLesson(lesson: GuidedLesson, game: Game, index: number, move: LessonMove) {
+  const step = lesson.steps[index]!;
+  if (step.move.type !== move.type ||
+      (step.move.type === "play" && move.type === "play" && step.move.point !== move.point)) {
+    return { correct: false, board: game, feedback: step.prompt };
+  }
+  const next = structuredClone(game);
+  const error = applyAction(next, move);
+  const expected = step.expect === "ko" ? !!error?.includes("违反劫规则") :
+    !error && (step.expect !== "capture" || next.captured[game.turn] > game.captured[game.turn]) &&
+    (step.expect !== "review" || next.phase === "review");
+  return {
+    correct: expected,
+    board: expected && !error ? next : game,
+    feedback: expected ? step.feedback : error ?? step.prompt,
+  };
 }

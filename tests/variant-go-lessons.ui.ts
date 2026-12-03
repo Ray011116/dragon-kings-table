@@ -61,6 +61,50 @@ export async function verifyGoLessons(browser: Browser) {
   await point(teach, 0);
   assert.match(await text("[data-go-lesson-feedback]") ?? "", /假眼/);
 
+  const prompt = () => text("[data-go-lesson-prompt]");
+  const feedback = () => text("[data-go-lesson-feedback]");
+  const stone = (i: number, color: number) =>
+    count(`${teach} [data-go-point="${i}"] .go-stone.go-c${color}`);
+  await command(teach, "next-lesson");
+  assert.equal(await text("[data-go-lesson-title]"), "打劫与回提");
+  assert.match(await prompt() ?? "", /C7.*立即回提/);
+  await point(teach, 80);
+  assert.equal(await count('[data-go-lesson-feedback][data-solved="false"]'), 1);
+  assert.equal(await stone(80, 2), 0);
+  await point(teach, 20);
+  assert.match(await feedback() ?? "", /立即回提被禁止/);
+  assert.equal(await stone(29, 1), 1);
+  assert.equal(await stone(20, 2), 0);
+  assert.match(await prompt() ?? "", /H3.*劫材/);
+  await command(teach, "retry-lesson");
+  assert.match(await prompt() ?? "", /C7.*立即回提/);
+  assert.equal(await feedback(), "");
+  await point(teach, 20);
+  await point(teach, 61);
+  assert.equal(await stone(61, 2), 1);
+  await point(teach, 71);
+  assert.equal(await stone(71, 1), 1);
+  await point(teach, 20);
+  assert.match(await feedback() ?? "", /回提成功/);
+  assert.equal(await stone(29, 1), 0);
+  assert.equal(await stone(20, 2), 1);
+  assert.equal(await count('[data-go-lesson-feedback][data-solved="true"]'), 1);
+
+  await command(teach, "next-lesson");
+  assert.equal(await text("[data-go-lesson-title]"), "停着与死子确认");
+  await command(teach, "pass-lesson");
+  assert.match(await prompt() ?? "", /白方.*停着/);
+  await point(teach, 0);
+  assert.equal(await count('[data-go-lesson-feedback][data-solved="false"]'), 1);
+  assert.equal(await stone(0, 2), 0);
+  await command(teach, "pass-lesson");
+  assert.match(await feedback() ?? "", /已进入死子确认/);
+  assert.equal(await count(`${teach} [data-go-point]:disabled`), 81);
+  assert.equal(await stone(40, 1), 1);
+  assert.equal(await stone(30, 2), 1);
+  await command(teach, "retry-lesson");
+  assert.match(await prompt() ?? "", /黑方.*停着/);
+
   await command(teach, "leave-lessons");
   assert.equal(await count(teach), 0);
   assert.equal(await slot(), before);
