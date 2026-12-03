@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { countNotExistingPieces } from "tsshogi";
 import { commitMove, createGame, findLegalMove, positionOf } from "../src/game";
-import { BLACK, WHITE, afterMove, handTypes, legalMoves, readPosition, type Position } from "../src/shogi";
+import { BLACK, WHITE, InitialPositionSFEN, Square, afterMove, handTypes, legalMoves, readPosition, type Position } from "../src/shogi";
 import { endgames, lessons, puzzles, rules } from "../src/training-content";
 import { analyzeMate, analyzePuzzleReply } from "../src/tsume";
 
@@ -56,6 +56,29 @@ test("the thirty puzzles have the exact advertised mate lengths under every lega
     assert.equal(root.sfen, puzzle.initial);
   }
   assert(alternative, "the bank must also accept more than one legal solution where available");
+});
+
+test("Mino castle lesson starts from a legal opening and assembles the king, silver and golds", () => {
+  const lesson = lessons.find(item => item.id === "opening-mino")!;
+  let position = readPosition(InitialPositionSFEN.STANDARD);
+  const play = (usi: string) => {
+    const move = findLegalMove(position, usi);
+    assert(move, usi);
+    position = afterMove(position, move);
+  };
+  ["7g7f", "3c3d", "6g6f", "8c8d", "2h6h", "8d8e", "5i4h", "6a5b", "4h3h", "5a4b"].forEach(play);
+  assert.deepEqual(lesson.steps.map(step => step.accepted), [["3h2h"], ["3i3h"], ["6i5h"]]);
+  for (const step of lesson.steps) {
+    assert.equal(position.color, BLACK);
+    assert.equal(position.sfen, step.initial);
+    play(step.accepted[0]!);
+    if (step.reply) play(step.reply);
+  }
+  for (const [file, rank, type] of [[2, 8, "king"], [3, 8, "silver"], [4, 9, "gold"], [5, 8, "gold"], [6, 8, "rook"]] as const) {
+    const piece = position.board.at(new Square(file, rank));
+    assert.equal(piece?.color, BLACK);
+    assert.equal(piece?.type, type);
+  }
 });
 
 test("mate search limit is distinguishable from a wrong move", () => {
