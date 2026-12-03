@@ -64,7 +64,7 @@ const archiveView: ArchiveView = { busy: false };
 let historyRequest = 0;
 let history: HistoryView = { entries: [], offset: 0, more: false, busy: false, error: "" };
 const kifuImport: KifuImportView = { busy: false, pasteOpen: false, draft: "", error: "" };
-const training = new Training(draw, () => ++request);
+const training = new Training(root, draw, () => ++request);
 let dailyView: { date: string; controller: AbortController; challenges?: DailyChallenge[]; error: string } | undefined;
 
 const isMode = (value: Route): value is Mode => value === "local" || value === "cpu";
@@ -854,6 +854,7 @@ root.addEventListener("click", event => {
     case "daily-start": startDaily(button.dataset.date, button.dataset.id); break;
     case "training-back": void navigate(route); break;
     case "training-hint": clearSelection(); training.hint(); break;
+    case "training-retry-move": clearSelection(); training.retryPuzzleMove(); break;
     case "training-answer": clearSelection(); training.showAnswer(); break;
     case "training-answer-close": training.closeAnswer(); break;
     case "training-seek": training.seekAnswer(Number(button.dataset.ply)); break;
@@ -909,6 +910,7 @@ function refreshClock() {
 window.setInterval(refreshClock, 100);
 window.setInterval(refreshDaily, 1000);
 function settleBoardMotion() {
+  training.settleMotion();
   if (pending?.presentation) pending.presentation.visual = undefined;
   if (moveMotion) moveLanded(moveMotion.game, moveMotion.presentation);
 }

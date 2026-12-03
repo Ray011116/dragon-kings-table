@@ -4,7 +4,7 @@ import { countNotExistingPieces } from "tsshogi";
 import { commitMove, createGame, findLegalMove, positionOf } from "../src/game";
 import { BLACK, WHITE, afterMove, handTypes, legalMoves, readPosition, type Position } from "../src/shogi";
 import { endgames, lessons, puzzles, rules } from "../src/training-content";
-import { analyzeMate } from "../src/tsume";
+import { analyzeMate, analyzePuzzleReply } from "../src/tsume";
 
 // Comparing the extremes bounds every interpretation between all legal blocks
 // and no blocks from hand. Sound solution trees in this bank need no pruning.
@@ -62,6 +62,30 @@ test("mate search limit is distinguishable from a wrong move", () => {
   const position = readPosition(puzzles[0]!.initial);
   assert.deepEqual(analyzeMate(position, BLACK, 1, { nodeLimit: 0 }), { status: "limit" });
   assert.deepEqual(analyzeMate(position, BLACK, 0), { status: "no-mate" });
+});
+
+test("a wrong check gets a refuting defense even when another reply would allow mate", () => {
+  const initial = readPosition(puzzles.find(puzzle => puzzle.id === "tsume-3-01")!.initial);
+  const checked = afterMove(initial, findLegalMove(initial, "1d1c")!);
+  const cooperative = findLegalMove(checked, "2b2a")!;
+  assert.equal(analyzeMate(afterMove(checked, cooperative), BLACK, 1).status, "mate");
+  const answer = analyzePuzzleReply(checked, BLACK, 2);
+  assert(answer.status === "no-mate" && answer.refutation);
+  const defense = findLegalMove(checked, answer.refutation);
+  assert(defense);
+  assert.equal(analyzeMate(afterMove(checked, defense), BLACK, 1).status, "no-mate");
+});
+
+test("the defender makes a legal reply after a non-check and at the move limit", () => {
+  const initial = readPosition(puzzles.find(puzzle => puzzle.id === "tsume-3-01")!.initial);
+  const nonCheck = [...legalMoves(initial)].find(move => !afterMove(initial, move).checked)!;
+  const nonCheckingPosition = afterMove(initial, nonCheck);
+  const checked = afterMove(initial, findLegalMove(initial, "1d1c")!);
+  for (const [position, remaining] of [[nonCheckingPosition, 2], [checked, 0]] as const) {
+    const answer = analyzePuzzleReply(position, BLACK, remaining);
+    assert(answer.status === "no-mate" && answer.refutation);
+    assert(findLegalMove(position, answer.refutation));
+  }
 });
 
 test("every lesson action and scripted reply is legal in its own position", () => {

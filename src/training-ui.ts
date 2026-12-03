@@ -85,13 +85,15 @@ export function trainingHTML(training: Training, route: TrainingRoute | "daily",
   let controls = "";
   let detail = "";
   let message = current.message;
+  let attemptReason = "";
   let showTargets = true;
   let displayedMoves = targets;
 
   if (current.kind === "tsume") {
-    const answer = current.answer;
+    const { answer, attempt } = current;
     instruction = answer ? "解答 · 第 " + answer.index + " / " + (answer.frames.length - 1) + " 手" :
-      dailyPuzzleLabels[current.content.plies] + " · 已走 " + current.used + " / " + current.content.plies + " 手";
+      dailyPuzzleLabels[current.content.plies] + (attempt ? " · 试走至第 " + current.used + " 手" :
+        " · 已走 " + current.used + " / " + current.content.plies + " 手");
     showTargets = training.guide;
     if (showTargets) displayedMoves = targets.filter(move => afterMove(frame.position, move).checked);
     if (answer) {
@@ -103,8 +105,10 @@ export function trainingHTML(training: Training, route: TrainingRoute | "daily",
         </ol></section>`;
       controls = button("training-answer-close", "返回练习", { primary: true });
     } else {
-      if (training.busy) message = "正在验证将死路线…";
-      controls = button("training-hint", "提示", { disabled: !training.playable }) +
+      attemptReason = attempt?.reason ?? "";
+      if (training.busy && !message) message = training.movingTo !== undefined ? "落子中…" : "正在验证将死路线…";
+      controls = (attempt ? button("training-retry-move", "回到错着前", { primary: true, disabled: training.busy }) :
+        button("training-hint", "提示", { disabled: !training.playable })) +
         button("training-answer", "查看解答", { disabled: training.busy }) +
         `<button class="button" type="button" data-action="training-guide" aria-pressed="${training.guide}">走法指引 · ${training.guide ? "开" : "关"}</button>`;
       if (current.complete && !current.daily) {
@@ -138,13 +142,14 @@ export function trainingHTML(training: Training, route: TrainingRoute | "daily",
   ${button("training-back", daily ? "返回每日诘将棋" : "返回列表", { disabled: training.savingDaily })}</header>
   <div class="layout"><section class="board-zone" aria-label="练习棋盘">
     ${boardHTML({ position: frame.position, bottom: current.bottom, selected, moves: displayedMoves, last: frame.last,
-      hint: current.kind === "tsume" ? current.hint : undefined, locked: !training.playable, showTargets })}
+      hint: current.kind === "tsume" ? current.hint : undefined, movingTo: training.movingTo, locked: !training.playable, showTargets })}
   </section><aside><section class="panel training-detail">
     <h2>${escapeHTML(instruction)}</h2>
     ${daily ? `<p><time datetime="${escapeHTML(daily.date)}">${escapeHTML(daily.date)}</time> · 每日诘将棋</p>` : ""}
     ${current.kind === "lesson" ? `<p>${escapeHTML(current.content.intro)}</p>` : ""}
     ${current.kind === "tsume" && current.hint && current.used === 0 ? `<p>${escapeHTML(current.content.theme)}</p>` : ""}
     ${(daily ? daily.solved : training.completed(current.content)) ? '<p class="training-complete">已完成</p>' : ""}
+    ${attemptReason ? `<p>${escapeHTML(attemptReason)}</p>` : ""}
     ${message ? `<p role="status">${escapeHTML(message)}</p>` : ""}
     <div class="actions">${controls}${button("training-retry", "重新开始", { disabled: Boolean(daily && training.busy) })}${button("training-flip", "翻转棋盘")}</div>
     ${daily ? externalDailySource(daily) : ""}

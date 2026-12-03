@@ -1,9 +1,10 @@
 import { type Color, type Move, type Position, legalMoves } from "./shogi";
+import { adviseMove } from "./engine";
 
 interface MateLine { line: string[] }
 const NO_MATE = null;
 const searchLimit = Symbol("mate search limit");
-export type MateAnswer = { status: "mate"; line: string[] } | { status: "no-mate" | "limit" };
+export type MateAnswer = { status: "mate"; line: string[] } | { status: "no-mate"; refutation?: string } | { status: "limit" };
 
 export function solveMate(position: Position, attacker: Color, plies: number): string[] | null {
   const answer = analyzeMate(position, attacker, plies);
@@ -18,6 +19,7 @@ export function analyzeMate(
 ): MateAnswer {
   const cache = new Map<string, MateLine | null>();
   let nodes = 0;
+  let refutation: string | undefined;
   const limit = options.nodeLimit ?? 120_000;
 
   function search(remaining: number): MateLine | null {
@@ -57,7 +59,10 @@ export function analyzeMate(
       if (options.omitDefenderDrops && typeof move.from === "string") continue;
       if (remaining <= 0) return NO_MATE;
       const line = tryMove(move, remaining, false);
-      if (!line) return NO_MATE;
+      if (!line) {
+        if (remaining === plies) refutation = move.usi;
+        return NO_MATE;
+      }
       if (line.line.length > longest.line.length) longest = line;
     }
     return longest;
@@ -65,9 +70,19 @@ export function analyzeMate(
 
   try {
     const answer = search(plies);
-    return answer ? { status: "mate", line: answer.line } : { status: "no-mate" };
+    if (answer) return { status: "mate", line: answer.line };
+    return refutation ? { status: "no-mate", refutation } : { status: "no-mate" };
   } catch (error) {
     if (error === searchLimit) return { status: "limit" };
     throw error;
   }
+}
+
+export function analyzePuzzleReply(position: Position, attacker: Color, remaining: number): MateAnswer {
+  const answer = analyzeMate(position, attacker, remaining);
+  if (answer.status !== "no-mate" || answer.refutation) return answer;
+  // After a non-check or when no plies remain, any legal defense refutes the attempt.
+  // Use the engine to choose a tactical reply in those positions.
+  const reply = adviseMove(position, 280);
+  return reply ? { status: "no-mate", refutation: reply.usi } : answer;
 }
