@@ -2,6 +2,36 @@
 
 基线提交 `158a29d`。阶段 1 已于 2026-12-03 在 Windows x64 实测，待统筹验收。后续顺序和跨玩法接口见[总计划](README.md)。
 
+## 阶段 2 · 棋谱导入与回看
+
+从「中国象棋 → 本桌棋谱」打开已保存对局，或粘贴 ICCS 坐标步并导入。回看从初始局面开始，可用首局面、上一手、下一手、末局面或点击着法跳转。操作区支持左右方向键、Home 和 End。棋盘显示轮到的一方、上一着和将军提示，着法用本桌生成的中文记谱。未结束的快照回到最后一手仍显示待行棋方。第四次重复在对应一手显示「和棋 · 四次重复」。
+
+导入从标准开局、红方先行。坐标以红方底线为第 0 横线，从左到右为 `a` 至 `i`。着法以空白分隔，可写成 `b2b9` 或 `b2-b9`，大小写均可。首个格式错误、非法走子或终局后的多余着法均报告准确手数。当前导入范围为单局坐标主线，PGN 标签、FEN 起局、回合编号、结果标记、注释、变化和 XQF 留待后续。
+
+最小样例先红炮吃马，再黑车回吃，回看显示「炮八进七」「车1平2」。
+
+```text
+b2b9 a9b9
+```
+
+重复终局样例在第 9 手后是第三次同局面，第 13 手后判和。
+
+```text
+a3a4 b9c7 b0c2 c7b9 c2b0 b9c7 b0c2 c7b9 c2b0 b9c7 b0c2 c7b9 c2b0
+```
+
+本玩法继续使用版本 1 的着法序列作为存档与棋谱。宿主通过 `describeRecord` 校验快照并取得标题、手数与终局信息，通过 `mountReplay` 挂载只读棋盘。实战终局用 `slot.write(value, true)` 通知宿主归档。回看凭快照重建局面及重复裁定，进入或离开回看均无需写回对局槽。
+
+**实际验证（Windows x64）**。25 项象棋测试全通过，包括 Chrome 用 Vite 生产构建载入模块的界面测试。验证了红黑各一手、两次吃子、首末及前后步、重复终局、只读棋盘、宿主槽终局标记，以及 304 像素内容宽度无横向溢出。该界面测试用测试槽验证模块接口。共享 SQLite 入库、旧存档迁移及归档重试由统筹验收。未运行原生 Tauri WebView、Mac 或 Android。
+
+```powershell
+$env:XIANGQI_REPLAY_BROWSER = 'C:/Program Files/Google/Chrome/Application/chrome.exe'
+pnpm exec tsx --test tests/variant-xiangqi*.test.ts
+pnpm exec tsc --noEmit
+```
+
+在 Mac 或其他主机重跑可将 `XIANGQI_REPLAY_BROWSER` 指向本机 Chromium 或 Chrome 可执行文件。未设置时仅跳过浏览器测试。
+
 ## 官方引擎与权重
 
 使用官方 `Pikafish-2026-09-06` 发行版，UCI 握手返回 `Pikafish 2026-09-06`。源码固定至 `4c17cee11f888ae1d48a9494f2e2239f019f0a1f`。同一压缩包内含 Windows x86-64 和 macOS 双架构可执行文件、配套 `pikafish.nnue`、许可和使用说明。取发行包内的匹配权重，滚动更新的 `master-net` 适用于随 master 更新的构建。[官方发行页](https://github.com/official-pikafish/Pikafish/releases/tag/Pikafish-2026-09-06) · [官方源码](https://github.com/official-pikafish/Pikafish/tree/4c17cee11f888ae1d48a9494f2e2239f019f0a1f) · [权重版本说明](https://github.com/official-pikafish/Pikafish/issues/130)

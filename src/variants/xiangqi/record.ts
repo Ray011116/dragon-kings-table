@@ -1,0 +1,55 @@
+import { XiangqiGame, afterLegalMove, opening, restore, type Move, type Result, type Side } from "./rules";
+
+export const importLabel = "ICCS 坐标步";
+export const sideText = (side: Side) => side === "red" ? "红方" : "黑方";
+
+export function resultText(result: Result | null): string {
+  switch (result?.reason) {
+    case "repetition": return "和棋 · 四次重复";
+    case "mate": return sideText(result.winner) + "胜 · 将死";
+    case "stalemate": return sideText(result.winner) + "胜 · 困毙";
+    case "perpetual": return sideText(result.winner) + "胜 · 单方长将";
+    default: return "未结束";
+  }
+}
+
+function readRecord(raw: string): XiangqiGame {
+  const game = restore(raw);
+  if (!game) throw new Error("中国象棋棋谱无效或版本不受支持。");
+  return game;
+}
+
+export function describeRecord(raw: string): { title: string; moves: number; result: string; finished: boolean } {
+  const { result, history } = readRecord(raw);
+  return { title: "中国象棋", moves: history.length, result: resultText(result), finished: result !== null };
+}
+
+export function replayRecord(raw: string) {
+  const { history, result } = readRecord(raw);
+  const positions = [opening()];
+  for (const ply of history) positions.push(afterLegalMove(positions.at(-1)!, ply.move));
+  return { history, result, positions };
+}
+
+function parseIccs(token: string): Move | null {
+  const match = /^([a-i][0-9])-?([a-i][0-9])$/i.exec(token);
+  if (!match) return null;
+  const point = (square: string) => (9 - Number(square[1])) * 9 + square.toLowerCase().charCodeAt(0) - 97;
+  return [point(match[1]!), point(match[2]!)];
+}
+
+export function importRecord(text: string): string {
+  const data = text.trim();
+  if (!data) throw new Error("请输入至少一手 ICCS 坐标步，例如 b2b9 a9b9。");
+  const game = new XiangqiGame();
+  for (const [index, token] of data.split(/\s+/).entries()) {
+    const hand = "第 " + (index + 1) + " 手";
+    if (game.result) throw new Error(hand + "无法导入：第 " + index + " 手后已终局。");
+    const move = parseIccs(token);
+    if (!move) throw new Error(hand + "的坐标格式无效，请使用 b2b9 或 b2-b9。");
+    if (!game.play(...move)) {
+      throw new Error(hand + " (" + sideText(game.position.turn) + " " + token + ") 不是合法着法。");
+    }
+  }
+  return game.serialize();
+}

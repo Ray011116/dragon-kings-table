@@ -1,21 +1,12 @@
-import { XiangqiGame, inCheck, legalMoves, nameOf, opposing, restore, type Side } from "./rules";
+import { boardMarkup, createPoints, drawPoints } from "./board";
+import { resultText, sideText } from "./record";
+import { XiangqiGame, inCheck, legalMoves, nameOf, opposing, restore } from "./rules";
 import "./style.css";
 
-interface Slot { read(): string | null; write(value: string): void }
-const sideText = (side: Side) => side === "red" ? "红方" : "黑方";
+export { describeRecord, importLabel, importRecord } from "./record";
+export { mountReplay } from "./replay";
 
-function gridLines(): string {
-  return Array.from({ length: 72 }, (_, i) => {
-    const x = i % 8, y = Math.floor(i / 8);
-    const diagonal = (x === 3 || x === 4) && (y <= 1 || y >= 7);
-    const slope = diagonal ? ((y === 0 || y === 7) === (x === 3) ? " xq-down" : " xq-up") : "";
-    return '<i class="xq-tile' + slope + (y === 4 ? " xq-river-tile" : "") + '"></i>';
-  }).join("");
-}
-
-function fileLabels(labels: string): string {
-  return [...labels].map(n => "<span>" + n + "</span>").join("");
-}
+interface Slot { read(): string | null; write(value: string, finished?: boolean): void }
 
 export function mount(root: HTMLElement, slot: Slot): () => void {
   const view = document.createElement("section");
@@ -28,15 +19,7 @@ export function mount(root: HTMLElement, slot: Slot): () => void {
     <div class="xq-layout">
       <div class="xq-status" role="status"><span class="xq-seal" aria-hidden="true"></span>
         <div><small class="xq-round"></small><h2></h2></div></div>
-      <div class="xq-frame">
-        <div class="xq-files" aria-hidden="true">${fileLabels("123456789")}</div>
-        <div class="xq-board" role="group" aria-label="中国象棋棋盘，红方在下，方向键选择交点">
-          <div class="xq-lines" aria-hidden="true">${gridLines()}</div>
-          <div class="xq-river" aria-hidden="true"><span>楚 河</span><span>汉 界</span></div>
-          <div class="xq-points"></div>
-        </div>
-        <div class="xq-files" aria-hidden="true">${fileLabels("九八七六五四三二一")}</div>
-      </div>
+      ${boardMarkup(true)}
       <aside class="xq-info">
         <p class="xq-hint" aria-live="polite"></p>
         <section class="xq-record"><h3>最近着法</h3><ol></ol><p>尚未走子</p></section>
@@ -53,15 +36,7 @@ export function mount(root: HTMLElement, slot: Slot): () => void {
   root.replaceChildren(view);
   const find = <T extends HTMLElement>(selector: string) => view.querySelector<T>(selector)!;
   const points = find(".xq-points");
-  const cells = Array.from({ length: 90 }, (_, i) => {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "xq-point";
-    button.dataset.xqPoint = String(i);
-    button.append(document.createElement("span"));
-    points.append(button);
-    return button;
-  });
+  const cells = createPoints(points);
   const dialog = find<HTMLDialogElement>(".xq-dialog");
   const notice = find(".xq-notice");
   const record = find<HTMLOListElement>(".xq-record ol");
@@ -73,7 +48,7 @@ export function mount(root: HTMLElement, slot: Slot): () => void {
 
   function save(next: XiangqiGame): boolean {
     try {
-      slot.write(next.serialize());
+      slot.write(next.serialize(), next.result !== null);
       problem = null;
       return true;
     } catch {
@@ -118,30 +93,14 @@ export function mount(root: HTMLElement, slot: Slot): () => void {
     seal.textContent = result?.reason === "repetition" ? "和" : nameOf[sealSide].general;
     find(".xq-round").textContent = result ? "对局结束 · 共 " + history.length + " 手" :
       "第 " + (Math.floor(history.length / 2) + 1) + " 回合";
-    const reason = result?.reason;
-    let status = sideText(turn) + (checked ? "应将" : "行棋");
-    if (result?.winner) {
-      status = sideText(result.winner) + "胜 · " + (reason === "perpetual" ? "单方长将" : reason === "mate" ? "将死" : "困毙");
-    } else if (result) status = "和棋 · 四次重复";
+    const status = result ? resultText(result) : sideText(turn) + (checked ? "应将" : "行棋");
     find(".xq-status h2").textContent = problem === "invalid" ? "存档无法恢复" : blocked ? "等待读取存档" : status;
     const piece = selected === null ? null : board[selected];
     find(".xq-hint").textContent = blocked ? "可在上方处理本局存档。" :
       feedback || (result ? (result.winner ? sideText(opposing(result.winner)) + "负。" : "相同局面已出现四次。") :
         piece ? (targets.size ? "已选" + sideText(turn) + nameOf[turn][piece.kind] + "，点标记处落子。" : "此子无合法着法，请另选棋子。") :
         checked ? "将军！请选择能够解围的着法。" : "点选" + sideText(turn) + "棋子查看可走位置。");
-    cells.forEach((button, i) => {
-      const occupant = board[i];
-      const target = targets.has(i);
-      button.className = ["xq-point", occupant ? "xq-" + occupant.side : "", target ? "xq-target" : "",
-        selected === i ? "xq-selected" : "", last?.includes(i) ? "xq-last" : "",
-        checked && occupant?.side === turn && occupant.kind === "general" ? "xq-check" : ""].filter(Boolean).join(" ");
-      button.firstElementChild!.textContent = occupant ? nameOf[occupant.side][occupant.kind] : "";
-      button.tabIndex = cursor === i ? 0 : -1;
-      button.disabled = blocked || Boolean(result);
-      button.setAttribute("aria-pressed", String(selected === i));
-      button.setAttribute("aria-label", "左起第" + (i % 9 + 1) + "列，上起第" + (Math.floor(i / 9) + 1) + "行，" +
-        (occupant ? sideText(occupant.side) + nameOf[occupant.side][occupant.kind] : "空位") + (target ? "，可落子" : ""));
-    });
+    drawPoints(cells, position, { checked, last, selection: { point: selected, targets }, cursor: blocked || result ? undefined : cursor });
     const recent = history.slice(-6);
     record.replaceChildren(...recent.map((ply, i) => {
       const li = document.createElement("li");

@@ -1,10 +1,12 @@
 #[cfg(all(target_os = "android", feature = "android-usi"))]
 mod android_engine;
 mod archive;
+mod chess_review;
 mod daily;
 mod games;
 pub mod p0;
 mod record_file;
+mod table_records;
 mod usi;
 
 pub fn run(ui_check: Option<std::path::PathBuf>) {
@@ -54,7 +56,12 @@ pub fn run_with_data(ui_check: Option<std::path::PathBuf>, test_data: Option<std
             archive::export_archive,
             archive::preview_archive,
             archive::import_archive,
+            chess_review::chess_review_search,
             record_file::encode_shift_jis,
+            table_records::store_table_record,
+            table_records::list_table_records,
+            table_records::read_table_record,
+            table_records::delete_table_record,
             usi::cpu_native_enabled,
             usi::cpu_search,
             usi::cpu_cancel

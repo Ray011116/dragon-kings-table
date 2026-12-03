@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { closeWindow, connectToApp, openPort, spawnPreview, wait } from "./windows-app-test";
 
-// Two launches share an isolated WebView profile. Drive all moves through the home cards.
+// Relaunch against the same isolated SQLite database and WebView profile.
 const exe = process.argv[2];
 assert(exe, "Pass the path to the Windows executable");
 const profile = await mkdtemp(join(tmpdir(), "dkt-variants-"));
@@ -73,6 +73,8 @@ await launch(async w => {
         break;
       }
     }
+    await w.click('[data-record-tool="save"]');
+    await wait(async () => (await w.text(".table-record-feedback"))?.includes("已保存"), id + " save snapshot");
     await home(w);
     saved.set(id, await wait(() => snapshot(w, id), id + " saved"));
   }
@@ -119,4 +121,67 @@ await launch(async w => {
     await home(w);
   }
 });
-console.log("Four tables passed offline play, route switching, restart recovery and settlement.", profile);
+async function openLibrary(w: Client, count: number) {
+  await w.click('[data-record-tool="library"]');
+  await wait(async () => await w.count("[data-table-open]") === count, "library row count " + count);
+}
+
+await launch(async w => {
+  for (const id of ids) {
+    await open(w, id);
+    const live = await snapshot(w, id);
+    await openLibrary(w, 2); // manual in-progress snapshot and auto-archived result
+    await w.evaluate(`(() => {const f=document.querySelector("[data-record-filter]");f.value="yes";f.dispatchEvent(new Event("change"));})()`);
+    await wait(async () => await w.count("[data-table-open]") === 1, "finished filter");
+    await w.click("[data-table-open]");
+    if (id === "mahjong") {
+      await w.click('[data-mj-replay="reveal"]');
+      await w.click('[data-mj-replay="next"]');
+    } else {
+      const next = id === "go" ? '[data-go-cmd="next"]' : id === "xiangqi" ? '[data-xq-seek="next"]' : '[data-chess-cmd="next"]';
+      await w.click(next);
+    }
+    assert.equal(await snapshot(w, id), live, id + " archived replay preserved active slot");
+    await openLibrary(w, 2);
+    if (id !== "mahjong") {
+      const input = {chess:"1. d4 d5 2. c4 *",go:"(;GM[1]FF[4]SZ[9]KM[7.5];B[dd];W[ee])",xiangqi:"b2b9 a9b9"}[id];
+      if (id === "go") {
+        await w.evaluate(`(() => {
+          const chooser = document.querySelector("[data-record-file]");
+          const files = new DataTransfer();
+          files.items.add(new File([${JSON.stringify(input)}], "example.sgf"));
+          chooser.files = files.files;
+          chooser.dispatchEvent(new Event("change"));
+        })()`);
+        await wait(() => w.evaluate(`document.querySelector(".table-import textarea").value === ${JSON.stringify(input)}`), "SGF file read");
+      } else await w.evaluate(`document.querySelector(".table-import textarea").value=${JSON.stringify(input)}`);
+      await w.click('.table-import [type="submit"]');
+      await wait(() => w.count('[data-record-tool="library"]'), "imported " + id);
+      if (id === "chess" && process.argv.includes("--stockfish")) {
+        await w.click('[data-chess-cmd="analyze"]');
+        await wait(() => w.count(".ch-analysis-result"), "real Stockfish evaluation", 26_000);
+        await w.click('[data-chess-cmd="analysis-line"]');
+        await w.click('[data-chess-cmd="mainline"]');
+      }
+      assert.equal(await snapshot(w, id), live, id + " import preserved active slot");
+      await openLibrary(w, 3);
+      await w.click("[data-table-remove]");
+      await w.click("[data-keep-record]");
+      assert.equal(await w.count("[data-table-open]"), 3);
+      await w.click("[data-table-remove]");
+      await w.click("[data-confirm-remove]");
+      await wait(async () => await w.count("[data-table-open]") === 2, "removed only the imported record");
+    }
+    await home(w);
+  }
+  // Seed a previous-version Go slot. Opening it twice must keep its contents and add just one row.
+  const legacy = JSON.stringify({version:1,size:13,actions:[{type:"play",point:45}]});
+  await w.evaluate(`localStorage.setItem("dragon-kings-table.variant.go",${JSON.stringify(legacy)});localStorage.removeItem("dragon-kings-table.variant.go.library-v1")`);
+  for (let visit = 0; visit < 2; visit++) {
+    await open(w, "go");
+    await openLibrary(w, 3);
+    assert.equal(await snapshot(w, "go"), legacy);
+    await home(w);
+  }
+});
+console.log("Offline play, restart recovery, four libraries, imports, read-only replay and legacy migration passed.", profile);

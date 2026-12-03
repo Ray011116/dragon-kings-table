@@ -77,7 +77,7 @@ fn read_engine_line(reader: &mut impl BufRead, buffer: &mut Vec<u8>) -> std::io:
 }
 
 impl Engine {
-    fn open(path: &Path, eval_directory: Option<&Path>, cancelled: &impl Fn() -> bool) -> Result<Self, String> {
+    fn spawn(path: &Path) -> Result<Self, String> {
         let directory = path.parent().ok_or("找不到引擎资源目录")?;
         let mut command = Command::new(path);
         command.current_dir(directory).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
@@ -100,6 +100,11 @@ impl Engine {
                 }
             }
         });
+        Ok(engine)
+    }
+
+    fn open(path: &Path, eval_directory: Option<&Path>, cancelled: &impl Fn() -> bool) -> Result<Self, String> {
+        let mut engine = Self::spawn(path)?;
         let deadline = Instant::now() + Duration::from_secs(10);
         engine.write("usi")?;
         engine.hello = read_until(&engine.output, deadline, cancelled, |line| line == "usiok")?;
@@ -158,6 +163,28 @@ impl Engine {
         read_until(&self.output, Instant::now() + Duration::from_millis(250), &|| false,
             |line| line.starts_with("bestmove ")).map(|_| ())
     }
+}
+
+pub(crate) fn stockfish_search(path: &Path, position: &str) -> Result<Vec<String>, String> {
+    let mut engine = Engine::spawn(path)?;
+    let deadline = Instant::now() + Duration::from_secs(12);
+    engine.write("uci")?;
+    engine.hello = read_until(&engine.output, deadline, &|| false, |line| line == "uciok")?;
+    if !engine.hello.iter().any(|line| line.starts_with("id name Stockfish")) {
+        return Err("此程序未报告 Stockfish 引擎标识".into());
+    }
+    for (name, value) in [("Threads", "1"), ("Hash", "16"), ("MultiPV", "1")] {
+        engine.option(name, value)?;
+    }
+    engine.write("ucinewgame")?;
+    engine.write("isready")?;
+    read_until(&engine.output, deadline, &|| false, |line| line == "readyok")?;
+    engine.write(position)?;
+    engine.write("go nodes 30000")?;
+    let mut lines = read_until(&engine.output, Instant::now() + Duration::from_secs(12),
+        &|| false, |line| line.starts_with("bestmove "))?;
+    lines.retain(|line| line.starts_with("bestmove ") || (line.starts_with("info ") && line.contains(" score ")));
+    Ok(lines)
 }
 
 pub fn bundled_search(path: &Path) -> Result<String, String> {

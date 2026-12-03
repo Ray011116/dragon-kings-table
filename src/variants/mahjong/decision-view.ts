@@ -19,12 +19,7 @@ export type HandEvent =
   | { qipai: Deal } | { zimo: DrawTile } | { gangzimo: DrawTile }
   | { dapai: Discard } | { fulou: Meld } | { gang: Meld } | { kaigang: { baopai: string } };
 
-export interface DecisionView {
-  readonly version: 1;
-  readonly rules: typeof decisionRules;
-  readonly index: number;
-  readonly seat: Seat;
-  readonly kind: 'draw' | 'afterCall' | 'replyDiscard' | 'replyKan';
+export interface SeatBoard {
   readonly liveTiles: number;
   readonly scores: readonly number[];
   readonly deposit: number;
@@ -32,8 +27,23 @@ export interface DecisionView {
   readonly rivers: readonly (readonly string[])[];
   readonly melds: readonly (readonly string[])[];
   readonly doraIndicators: readonly string[];
+}
+
+export interface DecisionView extends SeatBoard {
+  readonly version: 1;
+  readonly rules: typeof decisionRules;
+  readonly index: number;
+  readonly seat: Seat;
+  readonly kind: 'draw' | 'afterCall' | 'replyDiscard' | 'replyKan';
   readonly history: readonly HandEvent[];
   readonly legal: readonly Move[];
+}
+
+export interface ReplayDecision extends DecisionRecord {
+  readonly after: SeatBoard;
+  readonly events: readonly HandEvent[];
+  readonly nextDrawHidden: boolean;
+  readonly settles: boolean;
 }
 
 export interface DecisionRecord {

@@ -117,6 +117,8 @@ export interface ReviewAnalysis {
   candidates: ReviewCandidate[];
 }
 
+export const reviewSearchBudgetMs = 850;
+
 export function readNativeCandidates(lines: string[], position: Position): ReviewCandidate[] {
   const best = chooseEngineReply(lines, false);
   const rounds: { depth: number; candidates: { evaluation: Evaluation; pv: string[] }[] }[] = [];
@@ -156,7 +158,7 @@ export function readNativeCandidates(lines: string[], position: Position): Revie
 }
 
 export async function analyzeReview(line: EngineLine, position: Position, request: number, signal: AbortSignal): Promise<ReviewAnalysis> {
-  const budget = 850;
+  const budget = reviewSearchBudgetMs;
   try {
     const output = await searchNative(line, "review", budget, request, signal);
     signal.throwIfAborted();

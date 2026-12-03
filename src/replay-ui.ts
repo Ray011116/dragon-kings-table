@@ -3,6 +3,8 @@ import type { ReviewAnalysis } from "./cpu";
 import { levels, modeNames, type Game, type Mode } from "./game";
 import { exportFormats, maxRecordBytes, type RecordExportFormat } from "./record-io";
 import { button, evaluationLabel, heading, movePanelHTML } from "./match-ui";
+import type { ReviewGameAnalysis } from "./replay-game-analysis";
+import { replayGameHTML } from "./replay-game-ui";
 import type { FinishedGame, Replay } from "./replay";
 import { BLACK, legalMoves, moveLabel, resultLabel, sideName, type Color, type Move } from "./shogi";
 
@@ -116,7 +118,7 @@ function reviewAnalysisHTML(view: ReviewAnalysisView, color: Color, canTry: bool
 
 export function reviewHTML(replay: Replay, selected: Source | undefined, moves: Move[], movesExpanded: boolean,
   exporting: boolean, format: RecordExportFormat, editing: boolean, canContinue: boolean,
-  analysis?: ReviewAnalysisView): string {
+  analysis?: ReviewAnalysisView, gameAnalysis?: ReviewGameAnalysis): string {
   const { record, current, first, last, index, variationId } = replay;
   const trying = variationId !== undefined;
   const canTry = !legalMoves(current.position).next().done;
@@ -169,7 +171,8 @@ export function reviewHTML(replay: Replay, selected: Source | undefined, moves: 
       <div class="actions">${!trying ? button("review-try", "从此处试走", { primary: true, disabled: !canTry }) : ""}
         ${button("review-continue", "从此局面续弈", { disabled: !canTry || !canContinue })}
         ${button("review-flip", "翻转棋盘")}${analysis ? button("review-analyze", analysis.enabled ? "停止分析" : "分析当前局面",
-          { disabled: !canTry && !analysis.enabled, pressed: analysis.enabled }) : ""}</div>
+          { disabled: gameAnalysis?.status === "running" || (!canTry && !analysis.enabled), pressed: analysis.enabled }) : ""}</div>
     </section>${analysis ? reviewAnalysisHTML(analysis, current.position.color, canTry) : ""}
+    ${gameAnalysis ? replayGameHTML(gameAnalysis) : ""}
     ${movePanelHTML("着法", moveList, movesExpanded)}</aside></div><dialog id="choice" aria-labelledby="choice-title"></dialog>`;
 }

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Round, concealed, cpuMove, seats, type Move } from '../src/variants/mahjong/round';
 import { evaluateEfficiency } from '../src/variants/mahjong/efficiency';
+import { describeRecord, replayHtml } from '../src/variants/mahjong/replay';
 import { fixtureSave, fixtureWall, wall } from '../scripts/analysis/mahjong/fixture';
 
 function act(r: Round, options: Record<number, Move> = {}) {
@@ -326,4 +327,94 @@ test('kan evaluation leaves replacement tile unknown and hides an opponent’s r
   const history = r.decisionView(0)!.history;
   assert.deepEqual(history.find(e => 'gangzimo' in e), {gangzimo:{l:2,p:''}});
   assert.ok(history.some(e => 'kaigang' in e && e.kaigang.baopai === 'z2'));
+});
+
+test('replay and archive accept old saves and count submitted East decisions', () => {
+  const raw = fixtureSave();
+  assert.deepEqual(describeRecord(raw), {title:'东一局', moves:3, result:'未结算', finished:false});
+  const replay = Round.replayFromSave(raw)!;
+  assert.equal(replay.decisions.length, 3);
+  assert.deepEqual(replay.decisions.map(d => d.before.kind), ['draw','replyDiscard','afterCall']);
+  assert.deepEqual(replay.decisions[0]!.before.rivers[0], []);
+  assert.deepEqual(replay.decisions[0]!.after.rivers[0], ['z7_']);
+  assert.deepEqual(replay.decisions[1]!.before.rivers[3], ['m3_']);
+  assert.deepEqual(replay.decisions[1]!.after.rivers[3], ['m3_-']);
+  assert.deepEqual(replay.decisions[1]!.after.melds[0], ['m123-']);
+  assert.equal(Round.restore(raw)!.serialize(), raw);
+  assert.throws(() => describeRecord(raw.replace('"version":1','"version":9')), /无效/);
+  const opened = new Round(fixtureWall()).serialize();
+  assert.equal(describeRecord(opened).moves, 0);
+  assert.match(replayHtml(Round.replayFromSave(opened)!, {index:0,revealed:false}), /存档停在这里/);
+});
+
+test('the replay markup reveals actual actions only in that decision’s after view', () => {
+  const replay = Round.replayFromSave(fixtureSave())!;
+  const before = replayHtml(replay, {index:1,revealed:false});
+  assert.match(before, /决策前/);
+  assert.match(before, /北家打出三万/);
+  assert.match(before, /听牌 · 有效 6 张/);
+  assert.doesNotMatch(before, /mj-replay-selected|aria-label="本步实走"|mj-taken|class="mj-meld"/);
+  const after = replayHtml(replay, {index:1,revealed:true});
+  assert.match(after, /实走 · 吃 一万 二万 三万/);
+  assert.match(after, /mj-replay-selected|mj-taken|class="mj-meld"/);
+  assert.doesNotMatch(after, /实走 · 打出 一筒/);
+  const next = replayHtml(replay, {index:2,revealed:false});
+  assert.match(next, /鸣牌后/);
+  assert.doesNotMatch(next, /mj-replay-selected|aria-label="本步实走"/);
+});
+
+test('a passed call cannot reveal the next East draw until its own decision', () => {
+  const layout = wall(['m12p12345s123z555'], 'z7m9p9m3z6', 219, {4:'p6'});
+  const round = new Round(layout);
+  for (let i=0; i<4; i++) { discardDrawn(round); act(round) }
+  const pending = Round.replayFromSave(round.serialize())!;
+  assert.equal(pending.decisions.length, 2);
+  assert.match(pending.pending!.ownHand, /z6$/);
+  discardDrawn(round);
+  const replay = Round.replayFromSave(round.serialize())!;
+  const pass = replay.decisions[1]!;
+  assert.equal(pass.actual, 'pass');
+  assert.equal(pass.nextDrawHidden, true);
+  assert.deepEqual(pass.events, [{zimo:{l:0,p:''}}]);
+  assert.doesNotMatch(pass.after.ownHand, /z6$/);
+  const after = replayHtml(replay, {index:1,revealed:true});
+  assert.match(after, /牌面隐藏/);
+  assert.doesNotMatch(after, /title="发（摸牌）"/);
+  assert.match(replayHtml(replay, {index:2,revealed:false}), /title="发（摸牌）"/);
+});
+
+test('replay records a declined-by-priority call as the player’s response and shows the actual caller', () => {
+  const r = new Round(wall(['m12p12345s123z555','m33'], 'z7m9p9m3'));
+  for (let i=0; i<3; i++) { discardDrawn(r); act(r) }
+  discardDrawn(r);
+  act(r, {0:'call:m123-',1:'call:m333='});
+  const replay = Round.replayFromSave(r.serialize())!;
+  const step = replay.decisions[1]!;
+  assert.equal(step.actual,'call:m123-');
+  assert.deepEqual(step.after.melds[0], []);
+  assert.deepEqual(step.events, [{fulou:{l:1,m:'m333='}}]);
+  assert.match(replayHtml(replay,{index:1,revealed:true}), /本次鸣牌未生效。.*南家碰 三万 三万 三万/);
+});
+
+test('terminal score, revealed hand and ura are gated on the settlement frame', () => {
+  const r = new Round(wall([readyEast], 'z7m9p9s9s2', 219, {9:'z7'}));
+  act(r, {0:'riichi:z7_'});
+  act(r);
+  for (let i=0; i<3; i++) { discardDrawn(r); act(r) }
+  act(r, {0:'win'});
+  const raw = r.serialize();
+  assert.deepEqual(describeRecord(raw), {title:'东一局', moves:2, result:'东家自摸', finished:true});
+  const replay = Round.replayFromSave(raw)!;
+  const win = replay.decisions[1]!;
+  assert.deepEqual(win.after.scores, [24000,25000,25000,25000]);
+  assert.equal(win.after.deposit, 1000);
+  assert.notDeepEqual(replay.last.scores, win.after.scores);
+  const actual = replayHtml(replay, {index:1,revealed:true});
+  assert.match(actual, /实走 · 自摸/);
+  assert.match(actual, /本步进入结算/);
+  assert.doesNotMatch(actual, /里宝指示牌|mj-balances|class="mj-reveal"/);
+  const settled = replayHtml(replay, {index:2,revealed:false});
+  assert.match(settled, /东家自摸/);
+  assert.match(settled, /里宝指示牌/);
+  assert.match(settled, /mj-balances/);
 });

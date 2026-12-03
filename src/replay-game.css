@@ -1,0 +1,8 @@
+.review-game { margin-bottom: 12px; }
+.review-game h3 { margin: 12px 0 6px; font-size: 13px; }
+.review-game p { line-height: 1.45; }
+.review-game progress { display: block; width: 100%; margin-bottom: 10px; accent-color: var(--gold); }
+.review-game-rows { list-style: none; display: grid; gap: 5px; max-height: 270px; overflow: auto; margin: 8px 0 0; padding: 2px; }
+.review-game-rows .button { display: grid; gap: 4px; text-align: left; width: 100%; }
+.review-game-rows span { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.review-game .button[aria-current="step"] { color: var(--gold); border-color: var(--gold); }

@@ -72,6 +72,9 @@
 .go-table .go-dialog { color: #eee5d5; background: #302921; border: 1px solid #755f45; border-radius: 8px; max-width: min(360px, 88vw); padding: 20px; }
 .go-table .go-dialog::backdrop { background: #140f0bb5; }
 .go-table .go-dialog .go-actions { margin-top: 15px; }
+.go-table .go-btn:disabled { opacity: .55; }
+.go-table .go-timeline { display: grid; gap: 6px; margin-block: 12px 16px; color: #c2b4a3; font-size: 13px; }
+.go-table .go-timeline input { width: 100%; margin: 0; }
 @container (max-width: 650px) {
   .go-table .go-layout { grid-template-columns: minmax(0, 1fr); gap: 10px; }
   .go-table .go-heading { margin-bottom: 12px; }

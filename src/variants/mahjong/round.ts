@@ -1,5 +1,5 @@
-import { Game, Shan, rule, xiangting, tingpai, type Hand, type Reply, type LogEvent } from './vendor/core.js';
-import { decisionRules, type DecisionRecord, type DecisionView, type HandEvent, type Move, type Seat } from './decision-view';
+import { Game, Shan, rule, xiangting, tingpai, type Hand, type Reply, type LogEvent, type Win, type Draw } from './vendor/core.js';
+import { decisionRules, type DecisionRecord, type DecisionView, type HandEvent, type Move, type ReplayDecision, type Seat, type SeatBoard } from './decision-view';
 export type { Move } from './decision-view';
 
 export const seats = [0, 1, 2, 3] as const;
@@ -10,7 +10,13 @@ export const eastOneRules = () => rule({
 
 type Save = { version: 1; wall: string[]; turns: Move[][] };
 
-function playerHistory(log: readonly LogEvent[], seat: Seat): HandEvent[] {
+export interface Settlement {
+  readonly result: {hule?: Win; pingju?: Draw};
+  readonly scores: readonly number[];
+  readonly deposit: number;
+}
+
+function playerHistory(log: readonly LogEvent[], seat: Seat, revealOwnDraw = true): HandEvent[] {
   const history: HandEvent[] = [];
   for (const event of log) {
     if ('qipai' in event) {
@@ -20,8 +26,8 @@ function playerHistory(log: readonly LogEvent[], seat: Seat): HandEvent[] {
         defen: [...q.defen], baopai: q.baopai, shoupai: seats.map(s => s === seat ? q.shoupai[s]! : ''),
       }});
     }
-    else if ('zimo' in event) history.push({zimo: {l: event.zimo.l, p: event.zimo.l === seat ? event.zimo.p : ''}});
-    else if ('gangzimo' in event) history.push({gangzimo: {l: event.gangzimo.l, p: event.gangzimo.l === seat ? event.gangzimo.p : ''}});
+    else if ('zimo' in event) history.push({zimo: {l: event.zimo.l, p: revealOwnDraw && event.zimo.l === seat ? event.zimo.p : ''}});
+    else if ('gangzimo' in event) history.push({gangzimo: {l: event.gangzimo.l, p: revealOwnDraw && event.gangzimo.l === seat ? event.gangzimo.p : ''}});
     else if ('dapai' in event) history.push({dapai: {l: event.dapai.l, p: event.dapai.p}});
     else if ('fulou' in event) history.push({fulou: {l: event.fulou.l, m: event.fulou.m}});
     else if ('gang' in event) history.push({gang: {l: event.gang.l, m: event.gang.m}});
@@ -70,6 +76,7 @@ export class Round {
   private readonly engine: Game;
   private readonly save: Save;
   private options: Move[][] = [];
+  private eastDecisionCount = 0;
 
   constructor(initialWall?: string[]) {
     const tableRules = eastOneRules();
@@ -94,6 +101,7 @@ export class Round {
   get ended() { return this.phase === 'hule' || this.phase === 'pingju' }
   get lastTile() { return this.engine._dapai?.slice(0, 2) }
   get kan() { return this.engine._gang }
+  get eastDecisions() { return this.eastDecisionCount }
   get result() {
     const event = this.ended ? this.engine._paipu.log[0]!.at(-1) : undefined;
     if (event && 'hule' in event) return {hule: event.hule};
@@ -105,21 +113,39 @@ export class Round {
     const delta = this.result?.hule?.fenpei ?? this.result?.pingju?.fenpei;
     return this.board.defen.map((score, seat) => score + (delta?.[seat] ?? 0));
   }
+  get settlement(): Settlement | undefined {
+    const result = this.result;
+    if (result) return {result, scores: this.scores, deposit: this.pot};
+  }
   furiten(seat: number) { return !this.engine._neng_rong[seat] }
   moves(seat: number): readonly Move[] { return this.options[seat] ?? [] }
   serialize() { return JSON.stringify(this.save) }
 
+  tableView(seat: Seat, stage: 'current' | 'beforeSettlement' = 'current', hideDraw = false): SeatBoard {
+    const hand = this.board.shoupai[seat]!;
+    const ownHand = hideDraw ? hand.clone().dapai(hand._zimo!).toString() : hand.toString();
+    return {
+      liveTiles: this.board.shan.paishu,
+      scores: stage === 'current' ? this.scores : [...this.board.defen],
+      deposit: stage === 'current' ? this.pot : this.board.lizhibang * 1000,
+      ownHand, doraIndicators: [...this.board.shan.baopai],
+      rivers: this.board.he.map(h => [...h._pai]), melds: this.board.shoupai.map(h => [...h._fulou]),
+    };
+  }
+
+  private hasDecision(seat: Seat) {
+    const moves = this.moves(seat);
+    return moves.length > 0 && !(moves.length === 1 && moves[0] === 'pass');
+  }
+
   decisionView(seat: Seat): DecisionView | null {
-    const legal = this.moves(seat);
-    if (!legal.length || (legal.length === 1 && legal[0] === 'pass')) return null;
+    if (!this.hasDecision(seat)) return null;
     const kind = this.phase === 'dapai' ? 'replyDiscard' : this.phase === 'gang' ? 'replyKan' :
       this.phase === 'fulou' ? 'afterCall' : 'draw';
     return {
+      ...this.tableView(seat),
       version: 1, rules: decisionRules, index: this.save.turns.length, seat, kind,
-      liveTiles: this.board.shan.paishu, scores: this.scores, deposit: this.pot,
-      ownHand: this.board.shoupai[seat]!.toString(), doraIndicators: [...this.board.shan.baopai],
-      rivers: this.board.he.map(h => [...h._pai]), melds: this.board.shoupai.map(h => [...h._fulou]),
-      history: playerHistory(this.engine._paipu.log[0]!, seat), legal: [...legal],
+      history: playerHistory(this.engine._paipu.log[0]!, seat), legal: [...this.moves(seat)],
     };
   }
 
@@ -157,6 +183,7 @@ export class Round {
     if (this.ended || moves.length !== 4 || !seats.every(s => this.moves(s).includes(moves[s]!))) {
       throw new Error('无效的对局操作');
     }
+    if (this.hasDecision(0)) this.eastDecisionCount++;
     for (const s of seats) this.engine.reply(s, reply(moves[s]!));
     this.engine.next();
     this.save.turns.push([...moves]);
@@ -176,7 +203,25 @@ export class Round {
     return round ? records : null;
   }
 
-  private static playSaved(value: string, observe?: (round: Round, moves: Move[]) => void): Round | null {
+  static replayFromSave(value: string) {
+    const decisions: ReplayDecision[] = [];
+    const round = Round.playSaved(value, (round, moves) => {
+      const before = round.decisionView(0);
+      if (!before) return;
+      const actual = moves[0]!;
+      const eventIndex = round.engine._paipu.log[0]!.length;
+      return () => {
+        const events = playerHistory(round.engine._paipu.log[0]!.slice(eventIndex), 0, false);
+        const nextDrawHidden = events.some(e => ('zimo' in e && e.zimo.l === 0) || ('gangzimo' in e && e.gangzimo.l === 0));
+        decisions.push({before, actual, events, nextDrawHidden, settles: round.ended,
+          after: round.tableView(0, 'beforeSettlement', nextDrawHidden)});
+      };
+    });
+    if (!round) return null;
+    return {decisions, last: round.tableView(0), pending: round.decisionView(0), settlement: round.settlement};
+  }
+
+  private static playSaved(value: string, observe?: (round: Round, moves: Move[]) => void | (() => void)): Round | null {
     if (value.length > 32_768) return null;
     try {
       const data = JSON.parse(value);
@@ -184,8 +229,9 @@ export class Round {
       const round = new Round(data.wall);
       for (const turn of data.turns) {
         if (!Array.isArray(turn)) return null;
-        observe?.(round, turn);
+        const after = observe?.(round, turn);
         round.step(turn);
+        after?.();
       }
       return round;
     } catch { return null }

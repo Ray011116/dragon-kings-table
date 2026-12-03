@@ -1,0 +1,48 @@
+import { seats, type Settlement } from './round';
+import type { SeatBoard } from './decision-view';
+import { label, meldTiles, revealHand, smallTile } from './tiles';
+
+export const names = ['东家', '南家', '西家', '北家'];
+const fmt = (n: number) => n.toLocaleString('zh-CN');
+const signed = (n: number) => (n > 0 ? '+' : '') + fmt(n);
+
+export function boardPanel(board: SeatBoard, activeSeat?: number, highlightDiscard = false) {
+  const panels = seats.map(seat => {
+    const river = board.rivers[seat]!, melds = board.melds[seat]!;
+    const active = activeSeat === seat;
+    const discarded = river.map((p, i) => smallTile(p, [
+      p.includes('*') ? 'mj-declaration' : '', /[+=-]$/.test(p) ? 'mj-taken' : '',
+      active && highlightDiscard && i === river.length - 1 ? 'mj-last' : '',
+    ].join(' '))).join('');
+    return `<section class="mj-seat mj-seat-${seat}${active ? ' mj-active' : ''}" aria-label="${names[seat]}牌河">
+      <div class="mj-seat-head"><b>${names[seat]}</b><span>${seat === 0 ? '你' : '电脑'}</span>${river.some(p => p.includes('*')) ? '<em>立直</em>' : ''}<strong>${fmt(board.scores[seat]!)}</strong></div>
+      <div class="mj-river">${discarded || '<span class="mj-faint">尚未打牌</span>'}</div>
+      ${melds.length ? `<div class="mj-melds">${melds.map(meldTiles).join('')}</div>` : ''}
+    </section>`;
+  }).join('');
+  return `<div class="mj-board"><div class="mj-center"><span>牌山余牌</span><b>${board.liveTiles}</b>
+    <div class="mj-indicators">宝牌指示 ${board.doraIndicators.map(p => smallTile(p)).join('')}</div>
+    <span>立直供托　${fmt(board.deposit)} 点</span></div>${panels}</div>`;
+}
+
+export function resultLabel(settlement: Settlement | undefined) {
+  const win = settlement?.result.hule, draw = settlement?.result.pingju;
+  if (win) return names[win.l] + (win.baojia === null ? '自摸' : '荣和');
+  return draw ? label(draw.name) : '未结算';
+}
+
+export function resultPanel(settlement: Settlement | undefined) {
+  if (!settlement) return '';
+  const {result: {hule: win, pingju: draw}, scores, deposit} = settlement;
+  const subtitle = win ? [
+    win.baojia !== null ? names[win.baojia] + '放铳' : '三家支付',
+    win.damanguan ? (win.damanguan === 1 ? '役满' : win.damanguan + '倍役满') : [win.fanshu + '番', win.fu && win.fu + '符'].filter(Boolean).join(' '),
+    fmt(win.defen) + ' 点',
+  ].join(' · ') : draw?.name === '荒牌平局' ? seats.map(s => names[s] + (draw.shoupai[s] ? '听牌' : '未听')).join(' · ') : '';
+  return `<section class="mj-result" aria-label="东一局结算"><h2>${resultLabel(settlement)}</h2><p>${subtitle}</p>
+    ${win ? `<div class="mj-reveal">${revealHand(win.shoupai)}</div><p>${win.hupai.map(y => label(y.name) + ' ' + (typeof y.fanshu === 'number' ? y.fanshu + '番' : y.fanshu.length === 1 ? '役满' : y.fanshu.length + '倍役满')).join(' · ')}</p>
+    ${win.fubaopai ? `<div class="mj-indicators">里宝指示牌 ${win.fubaopai.map(p => smallTile(p)).join('')}</div>` : ''}` : ''}
+    <div class="mj-balances">${seats.map(s => `<div><span>${names[s]}${s ? '' : ' · 你'}</span><b>${fmt(scores[s]!)}</b><small>${signed(scores[s]! - 25000)}</small></div>`).join('')}</div>
+    ${deposit ? `<p>桌上保留立直供托 ${fmt(deposit)} 点。</p>` : ''}
+  </section>`;
+}

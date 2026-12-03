@@ -1,0 +1,14 @@
+.table-record-tools, .table-filters { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+.table-record-tools { justify-content:flex-end; margin-bottom:12px; }
+.table-record-feedback { color:var(--gold); margin:0 0 12px; }
+.table-record-feedback:empty { display:none; }
+.table-filters { margin-bottom:16px; }
+.table-filters label { display:flex; align-items:center; gap:6px; color:var(--muted); }
+.table-filters input, .table-import textarea { color:var(--text); background:var(--surface); border:1px solid var(--line); border-radius:6px; padding:8px; font:inherit; }
+.table-import textarea { width:100%; resize:vertical; }
+.table-import input[type=file] { max-width:100%; }
+.table-records { list-style:none; margin:0; padding:0; }
+.table-records li { display:flex; align-items:center; gap:8px; border-top:1px solid var(--line); padding:12px 0; }
+.table-records li > div { flex:1; min-width:0; overflow-wrap:anywhere; }
+.table-records li p { margin:4px 0 0; }
+.table-remove-dialog { max-width:min(90vw,380px); color:var(--text); background:var(--surface); border:1px solid var(--line); border-radius:8px; }

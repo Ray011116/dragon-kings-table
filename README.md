@@ -6,6 +6,8 @@ See the [platform handoff](docs/handoff/README.md) for the latest verification r
 
 ## Other tables
 
+Use **保存本局棋谱** for an in-progress snapshot and **本桌棋谱** to replay local records. Completed games are archived automatically. The library accepts PGN for chess, a documented SGF mainline subset for Go, and ICCS coordinate moves for xiangqi. Riichi replays show the East player's information at each decision. Desktop chess replay can analyze a position with a local Stockfish executable. See the [library and review handoff](docs/handoff/roadmap/library-and-review.md) for setup, supported import formats, verification and macOS follow-up.
+
 Open **其他棋桌** on the home screen to play same-screen chess, Go or xiangqi, or take the East seat against three local computer players in a single East 1 mahjong hand. Chess includes move-by-move review. Go offers 9×9, 13×13 and 19×19 boards with area scoring and agreed dead stones. Xiangqi explains its simplified repetition ruling at the table. Each table saves its most recent game independently in the local WebView profile. The JSON archive in **本机档案** covers shogi.
 
 ## Current milestone · P6 data portability

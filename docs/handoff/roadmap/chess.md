@@ -56,3 +56,35 @@ CHESS_PROBE_STOCKFISH="$HOME/engines/stockfish/stockfish-macos-universal" pnpm e
 [进程层](../../../scripts/analysis/chess/uci.mjs)接收由玩法提供的 `position` 命令和坐标，处理 `uci/uciok`、`isready/readyok`、选项枚举、串行请求、同一搜索深度的候选、`bestmove` 和退出超时。它把 PV 坐标当作原始字符串，保留 `cp/mate`、正负号和界值。当前有限搜索超时会终止进程，正常关闭发 `quit`。应用并发队列、取消时的 `stop` 握手和进程复用策略留待宿主实现。
 
 皮卡鱼可复用进程生命周期和原始分数解析。中国象棋适配器负责 FEN、ICCS 坐标、桌规下的合法性、红方视角、`cp` 的单位解释，以及版本对应的 NNUE 路径。设备装好皮卡鱼后，先通过 `uci` 检查其选项，再验证小预算 `MultiPV`、`searchmoves` 和红黑分数。此处的真实运行结果来自 Stockfish。[Stockfish UCI 文档](https://github.com/official-stockfish/Stockfish/wiki/UCI-%26-Commands) · [Pikafish 官方源](https://github.com/official-pikafish/Pikafish)
+
+## 阶段 2 · 本桌棋谱、PGN 与试走
+
+在国际象棋棋桌点击「本桌棋谱」，打开一份归档，或将单局 PGN 粘贴到「导入 PGN」并点击「导入并复盘」。复盘默认展示棋谱的初始局面，可以点棋谱或用「开局／上手／下手／末手」逐手查看。在目标局面点击「从此处试走」，合法走法、吃过路兵、易位及升变沿用对局规则。「返回主线」恢复试走前的位置，原棋谱及当前对局保持原样。试走仅在页面停留期间存在。
+
+支持标准国际象棋的 SAN 主线与常用及附加 PGN 标签。自定义开局使用 `[SetUp "1"]` 和六字段 `[FEN "..."]`，保留轮到哪一方、回合编号、易位和吃过路兵信息。导入会检查起局的一致性、主线合法性及赛果与棋盘终局是否相符。起局校验覆盖王的位置、易位和吃过路兵权等基本约束。错误可定位的非法着会提示手数。注释、数字注解和 PGN 自带变化在导入时舍弃，历史合法到达证明与扩展 PGN 标签转义仍待覆盖。「查看 PGN → 全选 PGN」可以复制原主线文本，导出支持再次导入。归档会将旧版棋谱的复盘游标统一到末手再去重，保留原走法、赛果与 PGN 标签。[PGN 格式规范](https://www.saremba.de/chessgml/standards/pgn/pgn-complete.htm) · [模块入口](../../../src/variants/chess/index.ts)
+
+示例（也可直接粘贴至应用）：
+
+```pgn
+[Event "黑方升变练习"]
+[SetUp "1"]
+[FEN "7k/8/8/8/8/8/4p3/K7 b - - 0 23"]
+
+23... e1=N 1/2-1/2
+```
+
+### 分析当前局面
+
+归档与试走页均可按需点击「分析当前局面」。前端向桌面命令发送完整起始 FEN 及当前走法前缀，含分支已试走的着法。Stockfish 桥以单线程、最多 30,000 节点和 MultiPV 1 搜索。页面显示当前行棋方视角的 `cp` 或 `mate`、可能的分数界值、合法首选及最多六手变化。点击「试走推荐变化」会在试走分支播放该短线。切手或离开会丢弃旧结果，引擎找不到时显示桌面命令返回的放置路径。全谱评分、缓存和人机属于后续工作。
+
+原生验收可用 `[data-chess-cmd="analyze"]` 请求分析，用 `.ch-analysis-result`、`.ch-analysis-pv` 或 `.ch-analysis-error` 检查响应。推荐变化入口是 `[data-chess-cmd="analysis-line"]`，返回原局面用 `[data-chess-cmd="mainline"]`。
+
+### 本批验证
+
+```powershell
+pnpm exec tsx --test tests/variant-chess.test.ts tests/variant-chess-replay.test.ts
+```
+
+19 项规则与归档测试通过。Windows Chrome 对 Vite 生产构建的 320 像素宽界面检查通过，覆盖只读走谱、黑方 FEN 起局、试走升变、复制 PGN、返回主线以及当前对局隔离。分析界面的模拟桌面桥验证了请求前缀、评分显示、采用建议、缺引擎错误与过期响应丢弃。[归档与分析测试](../../../tests/variant-chess-replay.test.ts)
+
+2026-12-03，统筹在 Windows Debug、WebView2 和官方 Stockfish 19 中完成 PGN 导入、分析、采用整条推荐变化及返回主线，确认当前对局保持原样。同日 Windows Release 原生复测通过，Stockfish 从三手后的局面返回黑方 `mate +1`，首选 `Qh4#`。复测还覆盖缺引擎路径提示、SQLite 归档重开、重复导入去重、复制主线 PGN 及应用重启后保留当前对局。macOS 待实测。

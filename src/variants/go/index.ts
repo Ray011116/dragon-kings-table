@@ -1,11 +1,14 @@
 import "./go.css";
 import {
   applyAction, black, createGame, other, restoreGame, saveGame, score, sizes, white,
-  type Action, type Color, type Game, type Size,
+  type Action, type Game, type Size,
 } from "./rules";
+import { gameResult, isFinished, names, replayRecord } from "./record";
 
-interface Slot { read(): string | null; write(value: string): void }
-const names = { 1: "黑方", 2: "白方" };
+export { describeRecord } from "./record";
+export { importLabel, importRecord } from "./sgf";
+
+interface Slot { read(): string | null; write(value: string, finished?: boolean): void }
 const columns = "ABCDEFGHJKLMNOPQRST";
 const coord = (point: number, size: Size) => columns[point % size]! + (size - Math.floor(point / size));
 const button = (cmd: string, label: string, primary = false) =>
@@ -16,7 +19,7 @@ function sizeOptions(size: Size) {
     `<option value="${n}"${n === size ? " selected" : ""}>${n} 路</option>`).join("")}</select></label>`;
 }
 
-function boardHtml(game: Game, started: boolean, cursor: number, result?: ReturnType<typeof score>) {
+function boardHtml(game: Game, interactive: boolean, cursor: number | null, result?: ReturnType<typeof score>) {
   const { size } = game;
   const center = (size - 1) / 2;
   const low = size === 9 ? 2 : 3;
@@ -35,7 +38,7 @@ function boardHtml(game: Game, started: boolean, cursor: number, result?: Return
     const area = !cell && owner ? `<i class="go-area go-c${owner}"></i>` : "";
     return `<button type="button" class="${classes}" data-go-point="${point}" tabindex="${cursor === point ? 0 : -1}"
       aria-label="${coord(point, size)}，${name}${dead ? "，标记死子" : ""}${!cell && owner ? "，" + names[owner] + "地域" : ""}"
-      ${!started || game.phase === "scored" || game.phase === "resigned" ? "disabled" : ""}><span>${stone}${area}</span></button>`;
+      ${!interactive || isFinished(game) ? "disabled" : ""}><span>${stone}${area}</span></button>`;
   }).join("");
   const labels = [...columns.slice(0, size)].map(c => `<span>${c}</span>`).join("");
   const rows = Array.from({ length: size }, (_, y) => `<span>${size - y}</span>`).join("");
@@ -51,6 +54,15 @@ function counts(game: Game, result: ReturnType<typeof score>) {
     <thead><tr><th scope="col">执子</th><th scope="col">活子</th><th scope="col">围空</th><th scope="col">贴后</th></tr></thead>
     <tbody>${rows}</tbody></table>
     <p class="go-note">公点 ${result.neutral}，双方均分。黑贴 3¾ 子，归本数 ${game.board.length / 2}。</p>`;
+}
+
+const stats = (game: Game) =>
+  `<div class="go-stats"><span>已下 <b>${game.moves}</b> 手</span><span>黑提 <b>${game.captured[black]}</b></span><span>白提 <b>${game.captured[white]}</b></span></div>`;
+
+function toggleZoom(view: HTMLElement, target: HTMLButtonElement) {
+  const zoom = view.classList.toggle("go-zoom");
+  target.textContent = zoom ? "适应宽度" : "放大棋盘";
+  target.setAttribute("aria-pressed", String(zoom));
 }
 
 export function mount(root: HTMLElement, slot: Slot): () => void {
@@ -73,7 +85,6 @@ export function mount(root: HTMLElement, slot: Slot): () => void {
   }
   let selected = game?.size ?? 9;
   let cursor = Math.floor(selected * selected / 2);
-  let zoom = false;
   view.innerHTML = `<header class="go-heading"><h1>围棋</h1><p>同屏双人 · 中国数子法</p></header>
     <div class="go-layout"><div class="go-board-panel">
     <div class="go-board-head"><strong data-go-boardname></strong>${button("zoom", "放大棋盘")}</div>
@@ -125,7 +136,7 @@ export function mount(root: HTMLElement, slot: Slot): () => void {
     }
     controls.innerHTML = `<div class="go-status" role="status"><h2>${game?.phase === "play" ? `<i class="go-turn go-c${game.turn}"></i>` : ""}${heading}</h2>
       <p>${description}</p></div>
-      ${game ? `<div class="go-stats"><span>已下 <b>${game.moves}</b> 手</span><span>黑提 <b>${game.captured[black]}</b></span><span>白提 <b>${game.captured[white]}</b></span></div>` : ""}
+      ${game ? stats(game) : ""}
       ${result ? counts(state, result) : ""}
       <div class="go-actions">${actions}</div>${game ? button("new", "重新开局") : ""}`;
     feedback.textContent = message;
@@ -145,7 +156,7 @@ export function mount(root: HTMLElement, slot: Slot): () => void {
 
   function persist(next: Game): boolean {
     const value = saveGame(next);
-    try { slot.write(value); }
+    try { slot.write(value, isFinished(next)); }
     catch { showMessage("保存失败，本次操作未生效。请重试。"); return false; }
     stored = value;
     loadFailed = false;
@@ -190,12 +201,7 @@ export function mount(root: HTMLElement, slot: Slot): () => void {
       case "accept-resign": dialog.close(); act({ type: "resign" }); break;
       case "pass": case "resume": act({ type: target.dataset.goCmd }); break;
       case "agree-1": case "agree-2": act({ type: "confirm", color: target.dataset.goCmd === "agree-1" ? black : white }); break;
-      case "zoom":
-        zoom = !zoom;
-        view.classList.toggle("go-zoom", zoom);
-        target.textContent = zoom ? "适应宽度" : "放大棋盘";
-        target.setAttribute("aria-pressed", String(zoom));
-        break;
+      case "zoom": toggleZoom(view, target); break;
     }
   }
   function change(event: Event) {
@@ -233,6 +239,87 @@ export function mount(root: HTMLElement, slot: Slot): () => void {
     view.removeEventListener("change", change);
     view.removeEventListener("keydown", keydown);
     if (dialog.open) dialog.close();
+    view.remove();
+  };
+}
+
+function eventLabel(game: Game): string {
+  const action = game.actions.at(-1);
+  if (!action) return "空枰开局";
+  switch (action.type) {
+    case "play": return `第 ${game.moves} 手 · ${names[other(game.turn)]} ${coord(action.point, game.size)}`;
+    case "pass": return `第 ${game.moves} 手 · ${names[other(game.turn)]}停着`;
+    case "mark": return `${game.dead.has(action.point) ? "标记" : "取消标记"} ${coord(action.point, game.size)} 的棋串`;
+    case "confirm": return `${names[action.color]}确认死子`;
+    case "resume": return "恢复对弈";
+    case "resign": return `${names[game.turn]}认输`;
+  }
+}
+
+export function mountReplay(root: HTMLElement, raw: string): () => void {
+  const replay = replayRecord(raw);
+  const view = document.createElement("section");
+  view.className = "go-table go-replay";
+  view.innerHTML = `<header class="go-heading"><h1>围棋复盘</h1><p>只读棋谱</p></header>
+    <div class="go-layout"><div class="go-board-panel">
+    <div class="go-board-head"><strong>${replay.seek(0).size} 路棋盘</strong>${button("zoom", "放大棋盘")}</div>
+    <div class="go-scroll"><div data-go-board></div></div></div>
+    <aside class="go-panel"><div class="go-actions" aria-label="复盘操作">
+    ${button("first", "开局")}${button("previous", "上一步")}${button("next", "下一步", true)}${button("last", "末尾")}</div>
+    <label class="go-timeline"><span data-go-progress></span>
+    <input type="range" min="0" max="${replay.length}" value="0" aria-label="复盘进度"></label>
+    <div class="go-status" role="status"></div><div data-go-frame></div></aside></div>`;
+  const get = <T extends Element>(selector: string) => view.querySelector<T>(selector)!;
+  const slider = get<HTMLInputElement>("input");
+  const statusPanel = get<HTMLElement>(".go-status");
+  const frame = get<HTMLElement>("[data-go-frame]");
+  const progress = get<HTMLElement>("[data-go-progress]");
+  const board = get<HTMLElement>("[data-go-board]");
+  const first = get<HTMLButtonElement>('[data-go-cmd="first"]');
+  const previous = get<HTMLButtonElement>('[data-go-cmd="previous"]');
+  const next = get<HTMLButtonElement>('[data-go-cmd="next"]');
+  const last = get<HTMLButtonElement>('[data-go-cmd="last"]');
+  let step = 0;
+
+  function render(position: number) {
+    step = position;
+    const game = replay.seek(step);
+    const result = game.phase === "review" || game.phase === "scored" ? score(game) : undefined;
+    const label = eventLabel(game);
+    const status = game.phase === "play" ? `轮到${names[game.turn]}` : gameResult(game, result);
+    const confirmations = game.phase === "review" || game.phase === "scored" ?
+      `<p class="go-note">${([black, white] as const).map(color => `${names[color]}${game.confirmed.has(color) ? "已确认" : "待确认"}`).join(" · ")}</p>` : "";
+    progress.textContent = `操作 ${step} / ${replay.length}`;
+    slider.value = String(step);
+    slider.setAttribute("aria-valuetext", `${progress.textContent}，${label}`);
+    slider.disabled = replay.length === 0;
+    first.disabled = previous.disabled = step === 0;
+    next.disabled = last.disabled = step === replay.length;
+    statusPanel.innerHTML = `<h2>${label}</h2><p>${status}</p>${confirmations}`;
+    frame.innerHTML = stats(game) + (result ? counts(game, result) : "");
+    board.innerHTML = boardHtml(game, false, null, result);
+  }
+
+  function click(event: MouseEvent) {
+    if (!(event.target instanceof Element)) return;
+    const target = event.target.closest<HTMLButtonElement>("[data-go-cmd]");
+    if (!target || target.disabled) return;
+    switch (target.dataset.goCmd) {
+      case "first": render(0); break;
+      case "previous": render(step - 1); break;
+      case "next": render(step + 1); break;
+      case "last": render(replay.length); break;
+      case "zoom": toggleZoom(view, target); break;
+    }
+  }
+  const seek = () => render(slider.valueAsNumber);
+  view.addEventListener("click", click);
+  slider.addEventListener("input", seek);
+  render(0);
+  root.replaceChildren(view);
+  return () => {
+    view.removeEventListener("click", click);
+    slider.removeEventListener("input", seek);
     view.remove();
   };
 }

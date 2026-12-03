@@ -61,4 +61,31 @@ pnpm exec tsx --test tests/variant-go.test.ts tests/variant-go-analysis.test.ts
 
 先用 `brew install katago` 安装本机版并记录 `katago version`、`uname -m` 和实际后端。取得并核对同一权重后运行 `pnpm exec tsx scripts/analysis/go/probe.ts "$(command -v katago)" "$MODEL" 9 32`，其中 `MODEL` 为仓库外的模型路径。先核对 JSON、双方视角、补搜、启动耗时，再测 13/19 路。需要严格对照 CPU 时，从 v1.18.1 源码依官方说明构建 Eigen，Apple Silicon 保持原生 ARM64 且不启用 AVX2。当前实测设备为 Windows，Mac 实机与 Metal/Eigen 对照待测。[Homebrew](https://formulae.brew.sh/formula/katago) · [KataGo 编译说明](https://github.com/lightvector/KataGo/blob/v1.18.1/Compiling.md)
 
-产品接入前还需用更强权重及多档访问预算验证评分稳定性，测长局、内存和首手延迟，并核对让子、导入贴目、劫循环及死子争议后恢复对弈。当前探针限定自有短谱，SGF 导入、归属图、棋谱 UI、人机、队列取消与逐手评分缓存都留在后续阶段。
+产品接入前还需用更强权重及多档访问预算验证评分稳定性，测长局、内存和首手延迟，并核对让子、导入贴目、劫循环及死子争议后恢复对弈。当前分析探针限定自有短谱。归属图、人机、队列取消和逐手评分缓存留在后续阶段。
+
+## 阶段 2 · 本机逐手复盘与 SGF 导入
+
+从棋桌首页进入围棋，在「本桌棋谱」打开已保存记录，或粘贴 SGF 并导入复盘。复盘从空枰开始，可逐步前后、拖动进度、跳到开局或末尾。一步对应一次记录操作。落子和停着计入手数，标记和取消标记整串死子、双方确认、恢复对弈及认输各有独立位置。盘面、提子、劫历史与终局用实战的版本 1 操作日志通过同一桌规模块还原。模块在双确认数子或认输时以 `finished: true` 通知宿主归档。
+
+复盘由 `mountReplay(root, raw)` 从镜像读取，棋盘交叉点禁用，返回后由宿主重新挂载当前对局。`describeRecord` 校验完整操作日志，返回标题、落子与停着的手数、结果和终局标志。
+
+**SGF 首版范围**
+
+- 接受已解码的单局 FF[4] 围棋文本。缺少 `FF`、`GM`、`SZ` 时分别按本导入子集的 4、1、19 处理。支持 9、13、19 路方盘，黑先交替，坐标从左上角计。停着接受 `[]` 和 `[tt]`。[SGF FF[4] 格式](https://www.red-bean.com/sgf/sgf4.html) · [围棋坐标及停着](https://www.red-bean.com/sgf/go.html)
+- 每个分叉沿第一个子树走，旁支、注释、标记和玩家资料不收入导入记录。接受 `RU[Chinese]` 或省略规则，主线每手按本桌情境超级劫、禁自杀及提子规则校验。接受 `KM[7.5]` 或省略贴目并使用本桌贴目，其他规则或贴目报错。
+- 让子、摆子、强制劫、领地声明、数值胜负、超时及其他无法按桌规重建的结果报错。认输记录只在认输者确为当前行棋方且仍在对弈时还原。两次停着还原到「待确认死子」，SGF 导入会保留这个位置供只读回看。
+
+最小例子包括两手落子与两次停着。
+
+```sgf
+(;FF[4]GM[1]SZ[9]RU[Chinese]KM[7.5];B[aa];W[ii];B[];W[tt])
+```
+
+**已验证**　围棋相关 27 项自动化测试通过。新增 6 项覆盖逐操作状态、含提子和续弈的终局一致性、认输、SGF 坐标与停着和不兼容规则的错误。用 Windows Chromium、360 像素视口和生产前端构建通过界面用例，覆盖真实首页与棋谱库路由、终局触发归档、十九路旧谱逐步复盘、非法 SGF 提示、合法 SGF 导入以及十三路实战存档的逐字节一致性。该浏览器环境以测试替身执行 Tauri IPC，原生 SQLite、Windows WebView2 和 macOS 均待实测。
+
+从仓库根目录运行规则测试。Windows 有当前原生构建后，可用第二条命令在隔离的 WebView2 数据目录复跑界面用例。
+
+```powershell
+pnpm exec tsx --test tests/variant-go.test.ts tests/variant-go-analysis.test.ts tests/variant-go-replay.test.ts
+pnpm exec tsx tests/variant-go-replay.ui.ts <当前 Windows 可执行文件路径>
+```

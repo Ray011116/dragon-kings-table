@@ -1,8 +1,36 @@
 # 将棋开发交接
 
-阶段 1 的逐手评分探针已在 Windows 上通过真实 YaneuraOu 验证。产品 UI、已有 Tauri 命令、存档和公共配置保持现状。后续顺序见[总计划](README.md)。
+阶段 1 的逐手评分探针和第 2 批的桌面整局复盘都已在 Windows 上通过真实 YaneuraOu 验证。后续顺序见[总计划](README.md)。
 
-## 运行
+## 第 2 批 · 桌面整局复盘
+
+打开本机棋谱或导入 KIF、CSA，在复盘侧栏点「整局分析」里的「开始分析」。分析始终走正谱，保留当前棋盘位置与试走分支。分析时显示已完成与总手数，可取消并接着已完成的手数继续。逐手结果显示实走、首选、原行棋方评分和来源。点击任一结果或「候选转折手」，棋盘回到正谱的落子前局面。分析结果随本次打开的复盘保留，离开页面时清理。
+
+- 复用桌面单局面的 `cpu_search`、`cpu_cancel` 和离线 Worker。各次搜索使用现有 850 毫秒预算，YaneuraOu 最多三条候选，Worker 一条。分析正谱期间暂停单局面分析入口。失焦、隐藏或离开复盘时取消正在执行的搜索。
+- 实走在候选中时比较同一局面的评分。否则分析走后局面，反转 cp 或将杀胜方并补一手将杀距离，再复用该结果作为下一手的走前评分。已形成将死的实走可由规则层直接判定。走后评分标记为估算，两个来源不同的分数也不会参与相减。将杀显示胜方和手数，普通分差保留符号。候选转折手最多五个，优先同引擎的将杀转折，其次为 YaneuraOu 分差至少 100 cp 的位置。
+- 沿用 Windows 和 macOS 的复盘分析入口判断。标准 Android 及其引擎预览版仍使用原有的平台范围。本批没有新增原生命令或棋谱存储字段。
+
+### Windows 验证
+
+2026-12-03，在 Windows 11 x64 的隔离检出构建生产 EXE，以测试用数据库运行。基线为 `34ae80e`，叠加本批将棋文件。原生测试使用下表的 YaneuraOu V9.00Git 和 Suisho5，指纹已复核。另用同一 EXE 放在没有引擎目录的位置，验证真实的内置 Worker 回退。
+
+- 两种引擎都通过六手本机棋谱分析、从试走分支开始分析正谱、取消和继续、点击任意一手回到走前局面、保持原棋谱，以及 KIF 将杀样本。YaneuraOu 将杀样本实测首选一手将死、实走三手将死。
+- CSA 的转折手跳转和迟到结果回归使用受控 USI 回包，单独验证发出取消命令、继续保留已完成结果，及上一次任务的晚到评分被丢弃。
+- 原单局面复盘分析的 Windows 回归也通过，覆盖原生三候选、内置一候选、试走、快速切手和 KIF／CSA 导入。本批四项逻辑测试通过。隔离后总测试 132 项通过，一项外部 Stockfish 条件测试跳过。隔离的 Windows 生产构建通过。
+
+```powershell
+pnpm tauri build --no-bundle
+node --import tsx --test tests/shogi-game-analysis.test.ts
+node --import tsx scripts/shogi-game-analysis-windows-smoke.ts .\src-tauri\target\release\dragon-kings-table.exe
+# 内置引擎检查使用同一 EXE 的独立目录副本，目录中没有 engine 资源
+node --import tsx scripts/shogi-game-analysis-windows-smoke.ts <独立目录中的EXE> --worker
+```
+
+macOS 接手时先构建原生 Universal 应用，打开同一六手谱和自有将杀样本，复查分析、取消、跳转及退出复盘。Mac 整局 UI、ARM64 Android 实机回归、长谱性能和安装包仍待验收。Android 真机检查重点为确认入口按桌面平台限制隐藏，及旧复盘和对弈引擎流程的回归。
+
+## 阶段 1 · 命令行评分探针
+
+### 运行
 
 在仓库根目录运行。探针读取代码内的自有八手短谱和仓库已有的一手诘局面。输出 JSON 包含初始 SFEN、实走序列、各手走前 SFEN、手番、实走与最佳着、分数、合法候选变化、分差、引擎及权重的 SHA-256，以及请求预算和实际用时。JSON 可重定向到临时目录。
 
@@ -13,7 +41,7 @@ node --import tsx --test tests/shogi-per-ply.test.ts
 
 Windows 使用已备好的开发引擎及同目录 `eval/nn.bin`。权重另放时可传入 `--eval-dir`。预算接受 100 至 5000 毫秒。搜索为单线程、32 MiB 哈希、MultiPV 1、关闭定跡及预测，依 YaneuraOu 的 `isready` 行为在每次搜索前清理置换表和历史。复用现有 USI 候选解析和将棋合法着法校验。 [探针](../../../scripts/analysis/shogi/probe.ts) · [评分逻辑](../../../scripts/analysis/shogi/score.ts) · [YaneuraOu USI 源码](https://github.com/yaneurao/YaneuraOu/blob/V9.00/source/usi.cpp)
 
-## Windows 真引擎实测
+### Windows 真引擎实测
 
 2026-12-03，Windows 11 x64 版本 10.0.26200，AMD Ryzen 9 9950X3D，Node v24.22.3。引擎自报 `YaneuraOu NNUE V9.00Git 64SSE42 TOURNAMENT`，评估权重为原 Windows 开发环境的 Suisho5。在同一台机器以 350 ms 和 850 ms 各运行一次。两次均输出八手短谱和一手诘样本的全部九手结果。初始化约 465 ms，两组逐手搜索分别约 7.6 s 和 13.9 s。每手可触发多次搜索。
 
@@ -35,7 +63,7 @@ Windows 使用已备好的开发引擎及同目录 `eval/nn.bin`。权重另放�
 
 引擎来自 YaneuraOu V9.00 发布线，对应源码受 GPL-3.0 约束。Mac 构建脚本固定源码提交 `a5ee2786c0030edc7d4a1cdfe94b04dffec55493`。Suisho5 沿用既有本机开发权重，随应用分发的条款仍待核对。本轮交付为源码、测试与测量记录。 [官方发布](https://github.com/yaneurao/YaneuraOu/releases/tag/V9.00) · [引擎许可](https://github.com/yaneurao/YaneuraOu) · [Suisho5 发布入口](https://github.com/yaneurao/YaneuraOu/releases/tag/suisho5)
 
-## Mac 接手与余项
+### Mac 接手与余项
 
 先在 Mac 用现有脚本构建 Universal MaterialLv1 版，再对同一份短谱检查 JSON 结构、合法着法、先后手、将杀变化和耗时。MaterialLv1 使用棋子价值，比较结果时记录其引擎指纹和评估方式。 [Mac 验收交接](../macos.md)
 

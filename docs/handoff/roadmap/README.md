@@ -1,5 +1,7 @@
 # 五款棋桌的引擎、棋谱与训练路线图
 
+第二批已交付[本机棋谱库与应用内复盘](library-and-review.md)。该页汇总五桌入口、原生验收、换机步骤和下一批顺序。
+
 更新于 2026-12-03。玩法基线为 `158a29d`。本文件记录开发顺序；每线的执行证据放在同目录对应的交接文件，原生平台结果归入 [平台交接](../README.md)。当前四款扩展玩法已经过 Windows 离线操作、重启续局和终局检查。[首版验收](../multi-game-baseline.md)
 
 ## 交付顺序
@@ -65,7 +67,7 @@ Mac 先还原交接提交，按仓库 README 准备 Node、pnpm、Rust、Xcode�
 
 每次换机可在已提交且通过验收的版本运行 `git bundle create dragon-kings-table.bundle HEAD refs/heads/main`。把生成的文件复制到 Mac，在新目录执行 `git clone --branch main /path/to/dragon-kings-table.bundle dragon-kings-table`，进入目录后用 `git rev-parse HEAD` 与交接提交比对。这样可以携带尚在本地的提交和完整历史。如需在新电脑继续使用项目原有的 GitHub 远端，再运行 `git remote set-url origin git@github.com:Ray011116/dragon-kings-table.git`。引擎权重按各玩法文档另取并校验哈希。
 
-**当前派工**（阶段 1；以各线实测交接为准）
+**第一批派工记录**（阶段 1；实测结论见下表）
 
 - [将棋交接](shogi.md)　利用已有 YaneuraOu，先做可重复运行的一局逐手评分试验：从仓库自有短棋谱输出每手实际着、最佳着、行棋方视角差值、将杀分支和所用引擎/预算；固定已有接口，不改主 UI。把真实运行与未验证项留档。
 - [国际象棋交接](chess.md)　用官方 Stockfish 与合法短 PGN 做桌面 UCI 离线评分原型，产出可在另一台电脑指定本地引擎路径运行的探针与实测摘要，覆盖实际着不在首选、cp/mate、合法候选。优先真实 Windows 引擎；明确后续供皮卡鱼复用的协议边界。

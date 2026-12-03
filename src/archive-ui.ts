@@ -21,7 +21,7 @@ export function archiveHTML(view: ArchiveView): string {
   const list = conflicts.slice(0, 10).map(item => `<li>${modeNames[item.mode]} · ${escapeHTML(item.id.slice(0, 8))} · ${
     item.reason === "slot" ? "本机已有同模式未完对局" : "本机有同编号的不同记录"}</li>`).join("");
   return heading("本机档案") + fileNoticeHTML(view.notice) + `<div class="archive-panel">
-    <section class="panel"><h2>将棋跨设备备份</h2><p>把将棋的历史棋谱和收藏、未完对局、练习进度及每日题存成一个 JSON 文件。其他四款玩法各自在本机保存最近一局。</p>
+    <section class="panel"><h2>将棋跨设备备份</h2><p>把将棋的历史棋谱和收藏、未完对局、练习进度及每日题存成一个 JSON 文件。其他玩法的本机记录可在各棋桌的「本桌棋谱」查看。</p>
     <div class="actions">${button("archive-export", "导出档案", { disabled: view.busy })}
     ${button("archive-select", "选择档案导入", { disabled: view.busy })}</div></section>
     ${preview ? `<section class="panel"><h2>导入预览</h2>

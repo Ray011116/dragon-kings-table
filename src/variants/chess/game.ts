@@ -29,12 +29,18 @@ export function drawClaim(fen: string, occurrences: number): Claim | null {
 }
 
 export class ChessMatch {
-  readonly position = new Chess();
+  readonly position: Chess;
   readonly moves: Move[] = [];
-  private readonly counts = new Map([[positionKey(DEFAULT_POSITION), 1]]);
+  private readonly counts: Map<string, number>;
   private decision: Decision | null = null;
-  outcome: Outcome | null = null;
+  outcome: Outcome | null;
   cursor = 0;
+
+  constructor(readonly initialFen = DEFAULT_POSITION) {
+    this.position = new Chess(initialFen);
+    this.counts = new Map([[positionKey(this.position.fen()), 1]]);
+    this.outcome = forcedOutcome(this.position, 1);
+  }
 
   get live() {
     return this.cursor === this.moves.length;
@@ -42,7 +48,15 @@ export class ChessMatch {
 
   view(): Chess {
     if (this.live) return this.position;
-    return new Chess(this.moves[this.cursor - 1]?.after ?? DEFAULT_POSITION);
+    return new Chess(this.moves[this.cursor - 1]?.after ?? this.initialFen);
+  }
+
+  canTryMoves(): boolean {
+    return !this.live || !this.outcome || this.decision !== null;
+  }
+
+  fork(): ChessMatch {
+    return replayLine(this.initialFen, this.moves.slice(0, this.cursor).map(move => move.lan));
   }
 
   seek(ply: number): boolean {
@@ -107,10 +121,7 @@ export class ChessMatch {
   static load(raw: string): ChessMatch {
     const data = JSON.parse(raw);
     if (data?.version !== 1 || !Array.isArray(data.moves)) throw new Error("无效的国际象棋存档");
-    const game = new ChessMatch();
-    for (const lan of data.moves) {
-      if (typeof lan !== "string" || !game.play(lan)) throw new Error("棋谱含有无效走法");
-    }
+    const game = replayLine(DEFAULT_POSITION, data.moves);
     if (data.decision !== null) {
       const d = data.decision;
       const valid = d?.kind === "agreement" ? game.agree()
@@ -120,4 +131,12 @@ export class ChessMatch {
     if (!game.seek(data.cursor)) throw new Error("无效的复盘位置");
     return game;
   }
+}
+
+export function replayLine(fen: string, moves: unknown[]): ChessMatch {
+  const game = new ChessMatch(fen);
+  for (const [index, lan] of moves.entries()) {
+    if (typeof lan !== "string" || !game.play(lan)) throw new Error(`棋谱第 ${index + 1} 手无效`);
+  }
+  return game;
 }
