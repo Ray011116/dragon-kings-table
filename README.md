@@ -10,6 +10,12 @@ Same-screen and CPU matches animate each move, including captures, promotions, a
 
 Completed games appear in local history and can be opened from the result screen. The replay board supports stepping, jumping to a move, and exploring multiple variations. Variations last for the current replay session and the original record stays intact. Databases created by 0.2.0 are readable in place.
 
+In local history, use the star beside a record to favorite it and combine the favorites filter with either match mode. The replay screen can also change the favorite marker. Use the row's **⋯** menu to delete a single finished game after confirmation. A local JSON archive includes favorites and can restore a deleted record when it contains a copy of that game.
+
+An in-place upgrade on an ARM64 Android phone preserved existing history, cached daily puzzles, and practice progress. The phone test also covered changing favorites from history and replay, rotating with a filter applied, restarting with favorites saved, and restoring a deleted test record and its favorite marker.
+
+On Windows, **分析当前局面** in replay shows the position score from the first player's perspective or a forced-mate result. YaneuraOu can return up to three candidate lines. The built-in engine gives one suggested move when YaneuraOu is unavailable. Select a line to try it in a separate variation. Analysis follows the current position until you stop it or leave replay. This works both on local records and on imported KIF or CSA records.
+
 Practice includes 30 original tsume puzzles, five CPU endgame positions, four interactive rules lessons, and three tactics lessons. Tsume practice verifies forced mates, offers hints and a move-by-move answer, and accepts valid alternative solutions. The app saves completion locally and upgrades existing match archives in place.
 
 **每日诘将棋** reads the seven daily puzzles published by shogigame.org, one for each odd mate length from one to thirteen plies. The date follows Japan Time. Downloaded puzzles are grouped newest first and remain playable offline. Missing puzzles can be retried when the network returns. Puzzle data and progress travel with the local backup. [Source](https://shogigame.org/puzzles/daily) · [License notice for previously saved Tanuki puzzles](src/licenses/tanuki-tsume-shogi.txt)

@@ -7,7 +7,7 @@ import { archiveHTML, fileNoticeHTML, type ArchiveView, type FileNotice } from "
 import { dailyPlies, isPublishedDaily, publishedDate, type DailyChallenge } from "./daily";
 import { fetchDailyChallenges } from "./online-daily";
 import { clockText, escapeHTML, type Source } from "./board-ui";
-import { analyzePosition, searchCpu, type MatchAdvice } from "./cpu";
+import { analyzePosition, analyzeReview, searchCpu, type MatchAdvice } from "./cpu";
 import {
   commitMove, createGame, endGame, findLegalMove, positionOf, timeLeft, timedOut, turnTime,
   type Difficulty, type Game, type GameOptions, type Mode,
@@ -15,14 +15,15 @@ import {
 import { exportFormats, exportOriginalCsa, exportOriginalKifu, importRecord, type ImportedRecord, type RecordExportFormat } from "./record-io";
 import { confirmHTML, landingHTML, matchHTML, promotionHTML, setupHTML, shellHTML, type Route } from "./match-ui";
 import { animateMove, captureMoveVisual, cpuReplyGap, waitForCpuReply, type MoveVisual } from "./move-animation";
-import { mobile } from "./platform";
+import { mobile, windows } from "./platform";
 import { Replay } from "./replay";
-import { historyHTML, historyPageSize, reviewHTML, type HistoryEntry, type HistoryView, type KifuImportView } from "./replay-ui";
+import { historyDeleteHTML, historyHTML, historyPageSize, reviewHTML,
+  type HistoryEntry, type HistoryView, type KifuImportView, type ReviewAnalysisView } from "./replay-ui";
 import { Training } from "./training";
 import { isTrainingRoute } from "./training-content";
 import { dailyHTML, trainingHTML } from "./training-ui";
 import {
-  BLACK, WHITE, Square, canAgreeImpasse, declare, enteringKing, handTypes, movesFrom, readPosition, reverseColor,
+  BLACK, WHITE, Square, canAgreeImpasse, declare, enteringKing, handTypes, legalMoves, movesFrom, readPosition, reverseColor,
   settleImpasse, sideName, type Color, type Move, type Position,
 } from "./shogi";
 import "./style.css";
@@ -56,13 +57,16 @@ let saveError = "";
 let writing: Promise<boolean> | undefined;
 let pending: { next: Game; expectedRevision: number; resume: boolean; presentation?: MovePresentation } | undefined;
 let replay: Replay | undefined;
+let reviewAnalysis: ReviewAnalysisView & { position?: Position; task?: AbortController } = { enabled: false };
 let movesExpanded = false;
 let exportBusy = false;
 let exportFormat: RecordExportFormat = "kifu";
 let exportNotice: FileNotice | undefined;
 const archiveView: ArchiveView = { busy: false };
 let historyRequest = 0;
-let history: HistoryView = { entries: [], offset: 0, more: false, busy: false, error: "" };
+let history: HistoryView = { entries: [], favoritesOnly: false, offset: 0, more: false, busy: false, error: "" };
+let recordEditing = false;
+let recordNotice: FileNotice | undefined;
 const kifuImport: KifuImportView = { busy: false, pasteOpen: false, draft: "", error: "" };
 const training = new Training(root, draw, () => ++request);
 let dailyView: { date: string; controller: AbortController; challenges?: DailyChallenge[]; error: string } | undefined;
@@ -105,6 +109,38 @@ function syncMatchAdvice() {
   });
 }
 
+function resetReviewAnalysis(enabled = false) {
+  reviewAnalysis.task?.abort();
+  reviewAnalysis = { enabled };
+}
+
+function syncReviewAnalysis() {
+  const current = replay;
+  if (!windows || !current || !reviewAnalysis.enabled) return;
+  const position = current.current.position;
+  if (reviewAnalysis.position !== position) {
+    resetReviewAnalysis(true);
+    reviewAnalysis.position = position;
+  }
+  const view = reviewAnalysis;
+  if (view.task || view.result || view.failed || document.hidden || legalMoves(position).next().done) return;
+  const task = new AbortController();
+  view.task = task;
+  const timer = window.setTimeout(() => {
+    const { id, initial } = current.record;
+    void analyzeReview({ id, initial, moves: current.movesThroughCurrent }, position, ++request, task.signal).then(result => {
+      if (!task.signal.aborted) view.result = result;
+    }).catch(() => {
+      if (!task.signal.aborted) view.failed = true;
+    }).finally(() => {
+      if (reviewAnalysis !== view || view.task !== task) return;
+      view.task = undefined;
+      drawAfterChoice();
+    });
+  }, 150);
+  task.signal.addEventListener("abort", () => window.clearTimeout(timer), { once: true });
+}
+
 function drawAfterChoice() {
   const dialog = root.querySelector<HTMLDialogElement>("dialog[open]");
   if (dialog) {
@@ -114,6 +150,7 @@ function drawAfterChoice() {
 
 function draw() {
   syncMatchAdvice();
+  syncReviewAnalysis();
   const focus = document.activeElement instanceof HTMLButtonElement ? document.activeElement.dataset : undefined;
   const boardIndex = focus?.action === "square" ? focus.index : undefined;
   const notice = loading ? '<p class="notice" role="status">正在读取本地存档…</p>'
@@ -123,9 +160,10 @@ function draw() {
     <button class="button" type="button" data-action="training-save">重试</button></div>` : "";
   let content: string;
   if (replay) {
-    content = fileNoticeHTML(exportNotice) + reviewHTML(replay, selection, targets, movesExpanded, exportBusy, exportFormat);
+    content = fileNoticeHTML(recordNotice) + fileNoticeHTML(exportNotice) +
+      reviewHTML(replay, selection, targets, movesExpanded, exportBusy, exportFormat, recordEditing, windows ? reviewAnalysis : undefined);
   } else if (route === "history") {
-    content = historyHTML(history, kifuImport);
+    content = fileNoticeHTML(recordNotice) + historyHTML(history, kifuImport, recordEditing);
   } else if (route === "archive") {
     content = archiveHTML(archiveView);
   } else if (route === "daily") {
@@ -404,14 +442,16 @@ async function loadActive() {
 }
 
 async function navigate(target: Route) {
-  if (archiveView.busy || exportBusy || kifuImport.busy || training.savingDaily || !(await pause()) || pending) return;
-  if (training.savingDaily) return;
+  if (archiveView.busy || exportBusy || kifuImport.busy || recordEditing || training.savingDaily || !(await pause()) || pending) return;
+  if (training.savingDaily || recordEditing) return;
   training.leave();
   dailyView?.controller.abort();
   dailyView = undefined;
   historyRequest++;
   replay = undefined;
+  resetReviewAnalysis();
   exportNotice = undefined;
+  recordNotice = undefined;
   archiveView.incoming = undefined;
   archiveView.notice = undefined;
   kifuImport.pasteOpen = false;
@@ -478,15 +518,21 @@ function startDaily(date: string | undefined, id: string | undefined) {
   }
 }
 
-async function loadHistory(mode: Mode | undefined, offset: number) {
-  if (kifuImport.busy) return;
+async function loadHistory(mode: Mode | undefined, offset: number, favoritesOnly = history.favoritesOnly) {
+  if (kifuImport.busy || recordEditing) return;
   const request = ++historyRequest;
-  history = { entries: [], mode, offset, more: false, busy: true, error: "" };
+  history = { entries: [], mode, favoritesOnly, offset, more: false, busy: true, error: "" };
   draw();
   const stillCurrent = () => request === historyRequest && route === "history" && !replay;
   try {
-    const rows = await invoke<string[]>("finished_games", { mode: mode ?? null, offset });
+    const loadPage = () => invoke<string[]>("finished_games", { mode: mode ?? null, offset, favoritesOnly });
+    let rows = await loadPage();
+    while (stillCurrent() && offset && !rows.length) {
+      offset = Math.max(0, offset - historyPageSize);
+      rows = await loadPage();
+    }
     if (stillCurrent()) {
+      history.offset = offset;
       history.entries = rows.slice(0, historyPageSize).map(json => JSON.parse(json) as HistoryEntry);
       history.more = rows.length > historyPageSize;
     }
@@ -500,10 +546,12 @@ async function loadHistory(mode: Mode | undefined, offset: number) {
   }
 }
 
-function showReplay(record: Game | ImportedRecord, atEnd: boolean) {
-  replay = new Replay(record, atEnd);
+function showReplay(record: Game | ImportedRecord, atEnd: boolean, favorite = false) {
+  replay = new Replay(record, atEnd, favorite);
+  resetReviewAnalysis();
   exportFormat = !("rulesVersion" in record) && record.kifText === undefined ? "csa" : "kifu";
   exportNotice = undefined;
+  recordNotice = undefined;
   movesExpanded = false;
   clearSelection();
   game = undefined;
@@ -537,7 +585,7 @@ async function exportReplay(destination: "file" | "clipboard") {
 }
 
 async function openImportedRecord(pasted?: string) {
-  if (route !== "history" || replay || history.busy || kifuImport.busy) return;
+  if (route !== "history" || replay || history.busy || kifuImport.busy || recordEditing) return;
   kifuImport.error = "";
   kifuImport.busy = true;
   if (pasted === undefined) draw();
@@ -578,7 +626,8 @@ async function transferArchive(action: "archive-export" | "archive-select" | "ar
       if (!incoming) { archiveView.notice = undefined; return; }
       const imported = await invoke<ArchivePreview>("import_archive", { ...incoming });
       archiveView.incoming = undefined;
-      archiveView.notice = { text: `已导入 ${imported.finished + imported.active} 局对局、${imported.progress} 条练习进度和 ${imported.daily} 道每日题。` };
+      archiveView.notice = { text: `已导入 ${imported.finished + imported.active} 局对局、${imported.progress} 条练习进度和 ${imported.daily} 道每日题。` +
+        (imported.favorites ? `已恢复 ${imported.favorites} 个棋谱收藏。` : "") };
       await loadActive();
       await training.loadProgress();
     }
@@ -592,21 +641,60 @@ async function transferArchive(action: "archive-export" | "archive-select" | "ar
 }
 
 async function openRecord(id: string) {
-  if (kifuImport.busy) return;
+  if (kifuImport.busy || history.busy || recordEditing || replay) return;
   const request = ++historyRequest;
   history.busy = true;
   history.error = "";
   draw();
   const stillCurrent = () => request === historyRequest && route === "history";
   try {
-    const row = await invoke<string>("read_finished_game", { id });
-    if (stillCurrent()) showReplay(JSON.parse(row) as Game, false);
+    const row = await invoke<string>("read_finished_game", { id, includeFavorite: true });
+    if (stillCurrent()) {
+      const { favorite, ...record } = JSON.parse(row) as Game & { favorite: boolean };
+      showReplay(record, false, favorite);
+    }
   } catch (error) {
     if (stillCurrent()) history.error = "无法打开这份棋谱。 " + String(error);
   } finally {
     if (stillCurrent()) {
       history.busy = false;
       draw();
+    }
+  }
+}
+
+async function changeRecord(id: string, favorite?: boolean) {
+  const current = replay;
+  const entry = history.entries.find(record => record.id === id);
+  if (route !== "history" || recordEditing || history.busy || kifuImport.busy ||
+      (current ? favorite === undefined || current.favorite === undefined || current.record.id !== id : !entry)) return;
+  recordEditing = true;
+  recordNotice = undefined;
+  draw();
+  let refresh = false;
+  try {
+    if (favorite === undefined) {
+      await invoke("delete_finished_game", { id });
+      recordNotice = { text: "棋谱已删除。" };
+      refresh = true;
+    } else {
+      await invoke("set_finished_game_favorite", { id, favorite });
+      if (current) current.favorite = favorite;
+      else if (history.favoritesOnly && !favorite) refresh = true;
+      else if (entry) entry.favorite = favorite;
+    }
+  } catch (error) {
+    recordNotice = { text: (favorite === undefined ? "删除棋谱失败，请重试。" : "更新收藏失败，请重试。") + String(error), error: true };
+  } finally {
+    recordEditing = false;
+    if (refresh) await loadHistory(history.mode, history.offset);
+    else draw();
+    if (route === "history" && current === replay) {
+      const rowId = CSS.escape(id);
+      const control = current ? '[data-action="review-favorite"]'
+        : favorite === undefined ? `summary[data-id="${rowId}"]` : `[data-action="history-favorite"][data-id="${rowId}"]`;
+      (root.querySelector<HTMLElement>(control) ??
+        root.querySelector<HTMLElement>('[data-action="open-record"], [data-action="history-favorites-only"]'))?.focus({ preventScroll: true });
     }
   }
 }
@@ -705,7 +793,11 @@ root.addEventListener("change", event => {
 });
 
 root.addEventListener("click", event => {
-  const button = (event.target as HTMLElement).closest<HTMLButtonElement>("button[data-action]");
+  const clicked = event.target as HTMLElement;
+  for (const menu of root.querySelectorAll(".record-menu[open]")) {
+    if (!menu.contains(clicked)) menu.removeAttribute("open");
+  }
+  const button = clicked.closest<HTMLButtonElement>("button[data-action]");
   if (!button || button.disabled) return;
   const { action, index, route: target } = button.dataset;
   switch (action) {
@@ -797,7 +889,31 @@ root.addEventListener("click", event => {
       if (route === "history" && button.dataset.id) void openRecord(button.dataset.id);
       break;
     case "history-filter":
+      recordNotice = undefined;
       void loadHistory(button.dataset.mode === "local" || button.dataset.mode === "cpu" ? button.dataset.mode : undefined, 0);
+      break;
+    case "history-favorites-only":
+      recordNotice = undefined;
+      void loadHistory(history.mode, 0, !history.favoritesOnly);
+      break;
+    case "history-favorite":
+      if (button.dataset.id) void changeRecord(button.dataset.id, button.getAttribute("aria-pressed") !== "true");
+      break;
+    case "history-delete": {
+      const record = !recordEditing && history.entries.find(item => item.id === button.dataset.id);
+      if (record) {
+        const menu = button.closest("details");
+        menu?.removeAttribute("open");
+        menu?.querySelector("summary")?.focus({ preventScroll: true });
+        showChoice(historyDeleteHTML(record));
+      }
+      break;
+    }
+    case "history-delete-confirm":
+      if (button.dataset.id && button.closest("dialog")?.open) {
+        dismissChoice();
+        void changeRecord(button.dataset.id);
+      }
       break;
     case "history-refresh": void loadHistory(history.mode, history.offset); break;
     case "history-prev": void loadHistory(history.mode, Math.max(0, history.offset - historyPageSize)); break;
@@ -811,8 +927,27 @@ root.addEventListener("click", event => {
       else root.querySelector<HTMLButtonElement>('[data-action="kifu-paste"]')?.focus();
       break;
     case "review-back": void navigate("history"); break;
+    case "review-favorite":
+      if (replay?.favorite !== undefined) void changeRecord(replay.record.id, !replay.favorite);
+      break;
     case "review-export": void exportReplay("file"); break;
     case "review-copy": void exportReplay("clipboard"); break;
+    case "review-analyze":
+    case "review-analyze-retry":
+      if (windows && replay) {
+        resetReviewAnalysis(action === "review-analyze-retry" || !reviewAnalysis.enabled);
+        draw();
+      }
+      break;
+    case "review-candidate": {
+      const candidate = reviewAnalysis.result?.candidates[Number(button.dataset.candidate)];
+      if (candidate && replay?.current.position === reviewAnalysis.position && replay?.tryLine(candidate.moves)) {
+        clearSelection();
+        draw();
+        root.querySelector<HTMLElement>('[data-action="review-seek"][aria-current="step"]')?.focus({ preventScroll: true });
+      }
+      break;
+    }
     case "archive-export":
     case "archive-select":
     case "archive-import": void transferArchive(action); break;
@@ -882,6 +1017,13 @@ root.addEventListener("click", event => {
 });
 
 root.addEventListener("keydown", event => {
+  if (event.key === "Escape") {
+    const menu = root.querySelector(".record-menu[open]");
+    if (menu) {
+      menu.removeAttribute("open");
+      menu.querySelector("summary")?.focus({ preventScroll: true });
+    }
+  }
   if (!replay || event.altKey || event.ctrlKey || event.metaKey || root.querySelector("dialog[open]")) return;
   const targets: Record<string, number> = {
     ArrowLeft: replay.index - 1, ArrowRight: replay.index + 1, Home: replay.first, End: replay.last,
@@ -917,6 +1059,8 @@ function settleBoardMotion() {
 window.addEventListener("resize", settleBoardMotion);
 window.addEventListener("scroll", settleBoardMotion);
 function suspend() {
+  reviewAnalysis.task?.abort();
+  reviewAnalysis.task = undefined;
   training.suspend();
   void pause();
 }
@@ -924,16 +1068,20 @@ document.addEventListener("visibilitychange", () => {
   if (document.hidden) suspend();
   else {
     refreshDaily();
-    if (game) drawAfterChoice();
+    if (game || replay) drawAfterChoice();
   }
 });
-window.addEventListener("focus", refreshDaily);
+window.addEventListener("focus", () => {
+  refreshDaily();
+  if (reviewAnalysis.enabled) drawAfterChoice();
+});
 if (mobile) {
   // A rotation can change focus while the WebView stays visible and the match stays active.
   window.addEventListener("pagehide", suspend);
 } else {
   window.addEventListener("blur", suspend);
   void getCurrentWindow().onCloseRequested(async event => {
+    resetReviewAnalysis();
     training.suspend();
     const gameSaved = await pause();
     const progressSaved = await training.saveProgress();

@@ -176,7 +176,7 @@ try {
   await closeWindow(app);
   client.ws.close();
   const after = databaseSnapshot(dbFile);
-  assert.equal(after.version, 3);
+  assert.equal(after.version, 6);
   assert.deepEqual(after.games, original?.games ?? []);
   const report = { puzzlesSolved: puzzles.length, alternativeSolution: true, lessonSteps: 18, coursesCompleted: 7,
     endgamesPlayed: 5, endgamesWon: 1, nativeEndgameResponses: 4, persistedCompletions: marks.length,

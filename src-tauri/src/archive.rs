@@ -1,5 +1,5 @@
 use crate::daily::{self, Challenge};
-use crate::games::{db_error, open, path, valid_practice};
+use crate::games::{db_error, open, path, set_favorite, valid_game_id, valid_practice};
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -10,6 +10,7 @@ const BASE_VERSION: u32 = 1;
 const DAILY_VERSION: u32 = 2;
 const PUBLISHED_DAILY_VERSION: u32 = 3;
 const FULL_DAILY_SET_VERSION: u32 = 4;
+const FAVORITES_VERSION: u32 = 5;
 const MAX_BYTES: usize = 32 * 1024 * 1024;
 
 fn needs_full_daily_set_format(challenge: &Challenge) -> bool {
@@ -22,6 +23,8 @@ struct Archive {
     version: u32,
     games: Vec<Value>,
     progress: Vec<Completion>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    favorites: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     daily: Vec<Challenge>,
 }
@@ -40,6 +43,8 @@ pub struct Preview {
     finished: usize,
     active: usize,
     progress: usize,
+    #[serde(default)]
+    favorites: usize,
     daily: usize,
     daily_conflicts: Vec<String>,
     duplicates: usize,
@@ -60,16 +65,13 @@ enum ConflictReason { Record, Slot }
 struct Plan<'a> {
     preview: Preview,
     games: Vec<&'a Value>,
+    favorites: Vec<&'a str>,
     progress: Vec<&'a Completion>,
     daily: Vec<&'a Challenge>,
 }
 
 fn game_fields(game: &Value) -> Result<(&str, &str, i64, bool), String> {
-    let id = game["id"].as_str().filter(|id| {
-        id.len() == 36 && id.bytes().enumerate().all(|(index, byte)| {
-            if matches!(index, 8 | 13 | 18 | 23) { byte == b'-' } else { byte.is_ascii_hexdigit() }
-        })
-    }).ok_or("对局编号无效")?;
+    let id = game["id"].as_str().filter(|id| valid_game_id(id)).ok_or("对局编号无效")?;
     let mode = game["mode"].as_str().filter(|mode| matches!(*mode, "local" | "cpu"))
         .ok_or("对弈模式无效")?;
     let revision = game["revision"].as_i64().filter(|revision| *revision >= 0 && *revision < i64::MAX)
@@ -86,17 +88,23 @@ fn game_fields(game: &Value) -> Result<(&str, &str, i64, bool), String> {
 fn parse_archive(text: &str) -> Result<Archive, String> {
     if text.len() > MAX_BYTES { return Err("档案超过 32 MiB".into()); }
     let archive: Archive = serde_json::from_str(text).map_err(|_| "文件不是有效的竜王の卓档案")?;
-    if archive.format != FORMAT || !(BASE_VERSION..=FULL_DAILY_SET_VERSION).contains(&archive.version)
-        || (archive.version == BASE_VERSION && !archive.daily.is_empty()) {
+    if archive.format != FORMAT || !(BASE_VERSION..=FAVORITES_VERSION).contains(&archive.version)
+        || (archive.version == BASE_VERSION && !archive.daily.is_empty())
+        || (archive.version < FAVORITES_VERSION && !archive.favorites.is_empty()) {
         return Err("不支持此档案格式或版本".into());
     }
     let mut ids = HashSet::new();
     let mut slots = HashSet::new();
+    let mut finished_ids = HashSet::new();
     for game in &archive.games {
         let (id, mode, _, finished) = game_fields(game)?;
         if !ids.insert(id) || (!finished && !slots.insert(mode)) {
             return Err("档案内有重复对局或未完对局槽".into());
         }
+        if finished { finished_ids.insert(id); }
+    }
+    for id in &archive.favorites {
+        if !finished_ids.remove(id.as_str()) { return Err("档案内有无效或重复的棋谱收藏".into()); }
     }
     let mut keys = HashSet::new();
     for item in &archive.progress {
@@ -133,14 +141,22 @@ fn export(conn: &mut Connection) -> Result<String, String> {
             .map_err(db_error)?;
         rows.collect::<rusqlite::Result<Vec<_>>>().map_err(db_error)?
     };
+    let favorites = {
+        let mut query = tx.prepare("SELECT id FROM shogi_game WHERE finished = 1 AND favorite = 1 ORDER BY id")
+            .map_err(db_error)?;
+        let rows = query.query_map([], |row| row.get(0)).map_err(db_error)?;
+        rows.collect::<rusqlite::Result<Vec<String>>>().map_err(db_error)?
+    };
     let daily = daily::list(&tx)?;
     let mut dates = HashSet::new();
-    let version = if daily.iter().any(needs_full_daily_set_format) {
+    let version = if !favorites.is_empty() {
+        FAVORITES_VERSION
+    } else if daily.iter().any(needs_full_daily_set_format) {
         FULL_DAILY_SET_VERSION
     } else if daily.iter().any(|item| item.published() || item.puzzle.plies > 5 || !dates.insert(&item.date)) {
         PUBLISHED_DAILY_VERSION
     } else if daily.is_empty() { BASE_VERSION } else { DAILY_VERSION };
-    let data = serde_json::to_string(&Archive { format: FORMAT.into(), version, games, progress, daily })
+    let data = serde_json::to_string(&Archive { format: FORMAT.into(), version, games, progress, favorites, daily })
         .map_err(|error| error.to_string())?;
     if data.len() > MAX_BYTES { return Err("本机档案超过 32 MiB".into()); }
     tx.commit().map_err(db_error)?;
@@ -148,17 +164,21 @@ fn export(conn: &mut Connection) -> Result<String, String> {
 }
 
 fn plan<'a>(conn: &Connection, archive: &'a Archive) -> Result<Plan<'a>, String> {
-    let mut plan = Plan { preview: Preview::default(), games: Vec::new(), progress: Vec::new(), daily: Vec::new() };
-    let mut game_by_id = conn.prepare("SELECT snapshot FROM shogi_game WHERE id = ?1").map_err(db_error)?;
+    let mut plan = Plan { preview: Preview::default(), games: Vec::new(), favorites: Vec::new(), progress: Vec::new(), daily: Vec::new() };
+    let favorites: HashSet<&str> = archive.favorites.iter().map(String::as_str).collect();
+    let mut game_by_id = conn.prepare("SELECT snapshot, favorite FROM shogi_game WHERE id = ?1").map_err(db_error)?;
     let mut active_by_mode = conn.prepare("SELECT 1 FROM shogi_game WHERE mode = ?1 AND finished = 0").map_err(db_error)?;
     let mut practice = conn.prepare("SELECT 1 FROM practice_completion WHERE content_id = ?1 AND content_version = ?2")
         .map_err(db_error)?;
     for game in &archive.games {
         let (id, mode, _, finished) = game_fields(game)?;
-        let current = game_by_id.query_row([id], |row| row.get::<_, String>(0)).optional().map_err(db_error)?;
-        if let Some(current) = current {
+        let current = game_by_id.query_row([id], |row| Ok((row.get::<_, String>(0)?, row.get::<_, bool>(1)?)))
+            .optional().map_err(db_error)?;
+        let incoming_favorite = favorites.contains(id);
+        if let Some((current, local_favorite)) = current {
             if serde_json::from_str::<Value>(&current).map_err(|error| error.to_string())? == *game {
-                plan.preview.duplicates += 1;
+                if incoming_favorite && !local_favorite { plan.favorites.push(id); }
+                else { plan.preview.duplicates += 1; }
             } else {
                 plan.preview.conflicts.push(Conflict { id: id.into(), mode: mode.into(), reason: ConflictReason::Record });
             }
@@ -167,8 +187,10 @@ fn plan<'a>(conn: &Connection, archive: &'a Archive) -> Result<Plan<'a>, String>
         } else {
             plan.games.push(game);
             if finished { plan.preview.finished += 1; } else { plan.preview.active += 1; }
+            if incoming_favorite { plan.favorites.push(id); }
         }
     }
+    plan.preview.favorites = plan.favorites.len();
     for item in &archive.progress {
         if practice.exists(params![item.id, item.version]).map_err(db_error)? {
             plan.preview.duplicates += 1;
@@ -205,9 +227,10 @@ fn apply(conn: &mut Connection, archive: &Archive, expected: &Preview) -> Result
     if &plan.preview != expected { return Err("本机存档已变化，请重新预览导入".into()); }
     for game in plan.games {
         let (id, mode, revision, finished) = game_fields(game)?;
-        tx.execute("INSERT INTO shogi_game VALUES (?1, ?2, ?3, ?4, ?5)",
+        tx.execute("INSERT INTO shogi_game (id, mode, revision, finished, snapshot) VALUES (?1, ?2, ?3, ?4, ?5)",
             params![id, mode, revision, finished, game.to_string()]).map_err(db_error)?;
     }
+    for id in plan.favorites { set_favorite(&tx, id, true)?; }
     for item in plan.progress {
         tx.execute("INSERT INTO practice_completion VALUES (?1, ?2, ?3)",
             params![item.id, item.version, item.completed_at]).map_err(db_error)?;
@@ -282,6 +305,41 @@ mod tests {
         assert_eq!(restored.progress[0].completed_at, 1500);
         let retry = plan(&conn, &incoming).unwrap().preview;
         assert_eq!((retry.finished, retry.active, retry.progress, retry.duplicates), (0, 0, 0, 2));
+    }
+
+    #[test]
+    fn favorites_restore_with_new_or_identical_finished_records_only() {
+        let mut source = open(Path::new(":memory:")).unwrap();
+        let local = parse(vec![game(ACTIVE, 2, false), game(HISTORY, 1, true)]);
+        let preview = plan(&source, &local).unwrap().preview;
+        apply(&mut source, &local, &preview).unwrap();
+        set_favorite(&source, HISTORY, true).unwrap();
+        let backup = parse_archive(&export(&mut source).unwrap()).unwrap();
+        assert_eq!(backup.version, FAVORITES_VERSION);
+        assert_eq!(backup.favorites, [HISTORY]);
+        assert_eq!(backup.games, local.games);
+
+        let mut target = open(Path::new(":memory:")).unwrap();
+        let fresh = plan(&target, &backup).unwrap().preview;
+        assert_eq!((fresh.finished, fresh.favorites), (1, 1));
+        apply(&mut target, &backup, &fresh).unwrap();
+        let latest = plan(&target, &local).unwrap().preview;
+        apply(&mut target, &local, &latest).unwrap();
+        assert_eq!(parse_archive(&export(&mut target).unwrap()).unwrap().favorites, [HISTORY]);
+
+        set_favorite(&target, HISTORY, false).unwrap();
+        let merged = plan(&target, &backup).unwrap().preview;
+        assert_eq!((merged.finished, merged.favorites), (0, 1));
+        apply(&mut target, &backup, &merged).unwrap();
+        assert_eq!(plan(&target, &backup).unwrap().preview.favorites, 0);
+
+        let mut conflict = backup;
+        conflict.games.iter_mut().find(|game| game["id"] == HISTORY).unwrap()["revision"] = json!(3);
+        let preview = plan(&target, &conflict).unwrap().preview;
+        assert_eq!(preview.conflicts[0].reason, ConflictReason::Record);
+        assert_eq!(preview.favorites, 0);
+        conflict.favorites = vec![ACTIVE.into()];
+        assert!(parse_archive(&serde_json::to_string(&conflict).unwrap()).is_err());
     }
 
     #[test]

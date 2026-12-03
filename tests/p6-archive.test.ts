@@ -39,3 +39,13 @@ test("archive validation accepts previous match snapshots and rejects inconsiste
   const changed = { ...active, moves: [{ ...active.moves[0], position: active.initial }] };
   assert.throws(() => validateArchive(JSON.stringify({ ...contents, games: [changed] })), /局面与棋谱不一致/);
 });
+
+test("archive favorites reference only unique finished games and may omit daily puzzles", () => {
+  const active = game();
+  const finished = { ...endGame(active, { reason: "timeout", winner: WHITE }, 0), id: crypto.randomUUID() };
+  const contents = { format: "dragon-kings-table.archive", version: 5, games: [active, finished], progress: [] };
+  assert.doesNotThrow(() => validateArchive(JSON.stringify({ ...contents, favorites: [finished.id] })));
+  for (const favorites of [[active.id], [crypto.randomUUID()], [finished.id, finished.id]]) {
+    assert.throws(() => validateArchive(JSON.stringify({ ...contents, favorites })), /棋谱收藏/);
+  }
+});

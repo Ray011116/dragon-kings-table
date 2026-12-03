@@ -8,6 +8,7 @@ export interface ArchivePreview {
   finished: number;
   active: number;
   progress: number;
+  favorites: number;
   daily: number;
   dailyConflicts: string[];
   duplicates: number;
@@ -52,15 +53,22 @@ export function validateArchive(text: string) {
   let archive: unknown;
   try { archive = JSON.parse(text); } catch { throw new Error("文件不是有效的竜王の卓档案"); }
   if (!object(archive) || archive.format !== "dragon-kings-table.archive" ||
-      (archive.version !== 1 && archive.version !== 2 && archive.version !== 3 && archive.version !== 4) ||
+      (archive.version !== 1 && archive.version !== 2 && archive.version !== 3 && archive.version !== 4 && archive.version !== 5) ||
       !Array.isArray(archive.games) || !Array.isArray(archive.progress) ||
-      (archive.version !== 1 && !Array.isArray(archive.daily)) ||
+      (archive.version !== 1 && (archive.version !== 5 || archive.daily !== undefined) && !Array.isArray(archive.daily)) ||
       (archive.version === 1 && archive.daily !== undefined)) {
     throw new Error("不支持此档案格式或版本");
   }
   for (const [index, game] of archive.games.entries()) {
     try { validateGame(game); } catch (error) {
       throw new Error(`第 ${index + 1} 局：${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+  if (archive.favorites !== undefined) {
+    const finished = new Set(archive.games.filter(game => game.result != null).map(game => game.id));
+    if (!Array.isArray(archive.favorites) || (archive.version < 5 && archive.favorites.length !== 0) ||
+        !archive.favorites.every(id => typeof id === "string" && finished.delete(id))) {
+      throw new Error("档案内有无效或重复的棋谱收藏");
     }
   }
   if (Array.isArray(archive.daily)) {

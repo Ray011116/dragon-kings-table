@@ -25,11 +25,13 @@ export class Replay {
   private originalCursor = 0;
   private nextId = 1;
   bottom: Game["bottom"];
+  favorite?: boolean;
 
-  constructor(game: Game | ImportedRecord, atEnd = false) {
+  constructor(game: Game | ImportedRecord, atEnd = false, favorite = false) {
     if ("rulesVersion" in game) {
       if (game.rulesVersion !== 1 || !game.result) throw new Error("不支持这份棋谱");
       this.record = { ...game, result: game.result };
+      this.favorite = favorite;
     } else {
       this.record = game;
     }
@@ -74,6 +76,11 @@ export class Replay {
     return this.frames[this.index - this.first]!;
   }
 
+  get movesThroughCurrent(): Ply[] {
+    return [...this.record.moves.slice(0, this.first),
+      ...this.frames.slice(1, this.index - this.first + 1).map(frame => frame.ply!)];
+  }
+
   seek(index: number) {
     if (!Number.isInteger(index)) return;
     const next = Math.max(this.first, Math.min(this.last, index));
@@ -92,6 +99,25 @@ export class Replay {
 
   startVariation() {
     if (!this.active) this.fork(this.index, [this.current], this.index);
+  }
+
+  tryLine(line: readonly Move[]): boolean {
+    if (!line.length) return false;
+    const { current, index } = this;
+    const first = this.active?.first ?? index;
+    const frames = this.active ? this.active.frames.slice(0, index - first + 1) : [current];
+    let position = current.position;
+    for (const step of line) {
+      const move = findLegalMove(position, step.usi);
+      if (!move) return false;
+      position = afterMove(position, move);
+      frames.push({ position, move, ply: makePly(move, position) });
+    }
+    if (this.active?.frames.length === 1) {
+      this.active.frames = frames;
+      this.active.cursor = index + 1;
+    } else this.fork(first, frames, index + 1);
+    return true;
   }
 
   play(usi: string): boolean {

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { commitMove, createGame, endGame, findLegalMove, positionOf, type Game } from "../src/game";
 import { Replay } from "../src/replay";
-import { BLACK, WHITE } from "../src/shogi";
+import { BLACK, WHITE, afterMove } from "../src/shogi";
 
 function finished(moves: string[], initial?: string): Game {
   let game = createGame({ mode: "local", human: BLACK, timed: false, level: "normal" }, initial);
@@ -75,4 +75,29 @@ test("zero-move records open and an invalid archived move reports its number", (
   const injured = finished(["7g7f"]);
   injured.moves[0]!.usi = "7g7c";
   assert.throws(() => new Replay(injured), /第 1 手/);
+});
+
+test("trying a candidate from a branch preserves its played history and the source line", () => {
+  const replay = new Replay(finished(["7g7f", "3c3d", "2g2f"]));
+  replay.seek(1);
+  const position = replay.current.position;
+  const first = findLegalMove(position, "8c8d")!;
+  const second = findLegalMove(afterMove(position, first), "5g5f")!;
+  assert.equal(replay.tryLine([first, first]), false);
+  assert.equal(replay.variations.length, 0);
+  assert.equal(replay.tryLine([first, second]), true);
+  const originalBranch = replay.variationId!;
+  assert.deepEqual(replay.movesThroughCurrent.map(move => move.usi), ["7g7f", "8c8d"]);
+  assert.equal(replay.last, 3);
+
+  const other = findLegalMove(replay.current.position, "2g2f")!;
+  assert.equal(replay.tryLine([other]), true);
+  assert.notEqual(replay.variationId, originalBranch);
+  assert.deepEqual(replay.movesThroughCurrent.map(move => move.usi), ["7g7f", "8c8d", "2g2f"]);
+  replay.selectLine(originalBranch);
+  replay.seek(3);
+  assert.equal(replay.current.move?.usi, "5g5f");
+  replay.selectLine();
+  replay.seek(3);
+  assert.deepEqual(replay.movesThroughCurrent.map(move => move.usi), ["7g7f", "3c3d", "2g2f"]);
 });

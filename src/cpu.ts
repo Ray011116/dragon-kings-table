@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import type { EngineAdvice, Evaluation } from "./engine";
 import { findLegalMove, type Game } from "./game";
 import { android, mobile } from "./platform";
-import type { Position } from "./shogi";
+import { afterMove, type Move, type Position } from "./shogi";
 import { engineWorker } from "./worker-client";
 
 export interface CpuReply {
@@ -18,7 +18,9 @@ function nativeEnabled(): boolean | Promise<boolean> {
   return androidNative ??= invoke<boolean>("cpu_native_enabled").catch(() => false);
 }
 
-function searchNative(game: Game, level: string, budgetMs: number, request: number, signal: AbortSignal) {
+type EngineLine = Pick<Game, "id" | "initial" | "moves">;
+
+function searchNative(game: EngineLine, level: string, budgetMs: number, request: number, signal: AbortSignal) {
   signal.throwIfAborted();
   const cancel = () => void invoke("cpu_cancel", { request }).catch(() => {});
   signal.addEventListener("abort", cancel, { once: true });
@@ -80,6 +82,15 @@ export interface MatchAdvice extends EngineAdvice {
   source: "native" | "worker";
 }
 
+function readEvaluation(line: string): Evaluation | undefined {
+  const [, kind, value] = line.match(/\bscore (cp|mate) ([+-]?\d+|[+-])(?=\s|$)/) ?? [];
+  if (!value) return;
+  const score = Number(value);
+  if (kind === "cp" && Number.isFinite(score)) return { kind, value: score };
+  if (kind === "mate") return { kind, winner: value.startsWith("-") ? "opponent" : "turn",
+    plies: Number.isFinite(score) ? Math.abs(score) : undefined };
+}
+
 export function readNativeAdvice(lines: string[]): EngineAdvice {
   const usi = chooseEngineReply(lines, false);
   let rootEvaluation: Evaluation | undefined;
@@ -88,19 +99,78 @@ export function readNativeAdvice(lines: string[]): EngineAdvice {
         Number(line.match(/\bmultipv (\d+)/)?.[1] ?? 1) !== 1) continue;
     const first = line.match(/\bpv (\S+)/)?.[1];
     if (!first) continue;
-    const [, kind, value] = line.match(/\bscore (cp|mate) ([+-]?\d+|[+-])(?=\s|$)/) ?? [];
-    let evaluation: Evaluation | undefined;
-    if (kind === "cp" && Number.isFinite(Number(value))) evaluation = { kind, value: Number(value) };
-    if (kind === "mate" && value) {
-      const distance = Number(value);
-      evaluation = { kind, winner: value.startsWith("-") ? "opponent" : "turn",
-        plies: Number.isFinite(distance) ? Math.abs(distance) : undefined };
-    }
+    const evaluation = readEvaluation(line);
     if (!evaluation) continue;
     if (first === usi) return { usi, evaluation };
     rootEvaluation ??= evaluation;
   }
   return { usi, evaluation: rootEvaluation };
+}
+
+export interface ReviewCandidate {
+  evaluation: Evaluation;
+  moves: Move[];
+}
+
+export interface ReviewAnalysis {
+  source: MatchAdvice["source"];
+  candidates: ReviewCandidate[];
+}
+
+export function readNativeCandidates(lines: string[], position: Position): ReviewCandidate[] {
+  const best = chooseEngineReply(lines, false);
+  const rounds: { depth: number; candidates: { evaluation: Evaluation; pv: string[] }[] }[] = [];
+  for (const line of lines) {
+    if (!line.startsWith("info ") || /\b(?:upperbound|lowerbound)\b/.test(line)) continue;
+    const evaluation = readEvaluation(line);
+    const depth = Number(line.match(/\bdepth (\d+)/)?.[1] ?? 0);
+    const rank = Number(line.match(/\bmultipv (\d+)/)?.[1] ?? 1);
+    const pv = line.match(/\bpv\s+(.+)$/)?.[1]?.trim().split(/\s+/, 12);
+    if (!evaluation || !pv?.[0]) continue;
+    if (rank === 1) rounds.push({ depth, candidates: [{ evaluation, pv }] });
+    else {
+      const round = rounds.at(-1);
+      if (round && depth === round.depth && rank === round.candidates.length + 1 && rank <= 3) {
+        round.candidates.push({ evaluation, pv });
+      }
+    }
+  }
+  // Prefer a complete set with the returned best move. A deeper set may be interrupted mid-iteration.
+  const chosen = rounds.reverse().filter(round => round.candidates[0]?.pv[0] === best)
+    .sort((a, b) => b.candidates.length - a.candidates.length)[0];
+  if (!chosen || !findLegalMove(position, best)) return [];
+  const roots = new Set<string>();
+  return chosen.candidates.flatMap(({ evaluation, pv }) => {
+    if (roots.has(pv[0]!)) return [];
+    roots.add(pv[0]!);
+    let at = position;
+    const moves: Move[] = [];
+    for (const notation of pv) {
+      const move = findLegalMove(at, notation);
+      if (!move) break;
+      moves.push(move);
+      at = afterMove(at, move);
+    }
+    return moves.length ? [{ evaluation, moves }] : [];
+  });
+}
+
+export async function analyzeReview(line: EngineLine, position: Position, request: number, signal: AbortSignal): Promise<ReviewAnalysis> {
+  const budget = 850;
+  try {
+    const output = await searchNative(line, "review", budget, request, signal);
+    signal.throwIfAborted();
+    const candidates = readNativeCandidates(output, position);
+    if (candidates.length) return { source: "native", candidates };
+  } catch {
+    signal.throwIfAborted();
+  }
+  const advice = await engineWorker<EngineAdvice | null>(
+    { kind: "advice", sfen: position.sfen, budget }, signal, "局面分析超时",
+  );
+  const move = advice && findLegalMove(position, advice.usi);
+  if (!move || !advice?.evaluation) throw new Error("引擎未返回可走的着法");
+  return { source: "worker", candidates: [{ evaluation: advice.evaluation, moves: [move] }] };
 }
 
 export async function analyzePosition(game: Game, position: Position, request: number, signal: AbortSignal): Promise<MatchAdvice> {

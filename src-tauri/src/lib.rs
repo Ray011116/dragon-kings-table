@@ -42,6 +42,8 @@ pub fn run_with_data(ui_check: Option<std::path::PathBuf>, test_data: Option<std
             games::active_games,
             games::finished_games,
             games::read_finished_game,
+            games::set_finished_game_favorite,
+            games::delete_finished_game,
             games::save_game,
             games::practice_progress,
             games::save_practice_completion,

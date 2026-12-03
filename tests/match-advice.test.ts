@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { readNativeAdvice } from "../src/cpu";
+import { readNativeAdvice, readNativeCandidates } from "../src/cpu";
 import { adviseMove } from "../src/engine";
 import { findLegalMove } from "../src/game";
 import { evaluationLabel } from "../src/match-ui";
-import { BLACK, WHITE, readPosition } from "../src/shogi";
+import { BLACK, InitialPositionSFEN, WHITE, afterMove, readPosition } from "../src/shogi";
 
 test("live analysis uses the exact score of the engine's best move", () => {
   assert.deepEqual(readNativeAdvice([
@@ -36,4 +36,23 @@ test("the offline worker advises a legal forced mate without changing the positi
   assert(findLegalMove(position, advice.usi));
   assert.deepEqual(advice.evaluation, { kind: "mate", winner: "turn", plies: 1 });
   assert.equal(position.sfen, initial);
+});
+
+test("replay analysis keeps a complete scored set and only exposes legal candidate moves", () => {
+  const start = readPosition(InitialPositionSFEN.STANDARD);
+  const position = afterMove(start, findLegalMove(start, "7g7f")!);
+  const original = position.sfen;
+  const candidates = readNativeCandidates([
+    "info depth 11 multipv 1 score cp -20 pv 8c8d 2g2f",
+    "info depth 11 multipv 2 score cp -50 pv 3c3d 7g7f",
+    "info depth 11 multipv 3 score mate -7 pv 4a3b 2g2f",
+    "info depth 12 multipv 1 score cp 99 upperbound pv 4a3b",
+    "info depth 13 multipv 1 score cp -45 pv 8c8d",
+    "bestmove 8c8d ponder 2g2f",
+  ], position);
+  assert.deepEqual(candidates.map((line) => line.moves.map(move => move.usi)), [["8c8d", "2g2f"], ["3c3d"], ["4a3b", "2g2f"]]);
+  assert.equal(evaluationLabel(candidates[0]!.evaluation, position.color), "形势分（先手视角） +20");
+  assert.equal(evaluationLabel(candidates[2]!.evaluation, position.color), "先手可在 7 手内将死");
+  assert.equal(position.sfen, original);
+  assert.deepEqual(readNativeCandidates(["info score cp 30 pv 7g7f", "bestmove 7g7f"], position), []);
 });

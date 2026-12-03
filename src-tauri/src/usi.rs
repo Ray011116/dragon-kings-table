@@ -213,12 +213,13 @@ pub async fn cpu_search(
     level: String,
     budget_ms: u64,
 ) -> Result<Vec<String>, String> {
-    let advisory = level == "analysis";
+    let advisory = matches!(level.as_str(), "analysis" | "review");
     let (time_ms, depth, candidates) = match level.as_str() {
         "easy" => (110, 3, 6),
         "normal" => (350, 7, 1),
         "hard" => (1500, 0, 1),
         "analysis" => (280, 0, 1),
+        "review" => (850, 0, 3),
         _ => return Err("引擎难度无效".into()),
     };
     if initial.len() > 256 || !initial.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"/+- ".contains(&byte))
