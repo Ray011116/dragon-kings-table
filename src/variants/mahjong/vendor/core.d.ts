@@ -1,4 +1,5 @@
 // Local declarations for the portion of @kobalab/majiang-core 1.4.1 used by this table.
+import type { HandEvent } from '../decision-view';
 export type Rule = Record<string, unknown>;
 export function rule(options: Rule): Rule;
 export interface Hand {
@@ -12,6 +13,7 @@ export interface Hand {
   get_dapai(): string[];
   toString(): string;
 }
+export const Shoupai: { fromString(text: string): Hand };
 export function xiangting(hand: Hand): number;
 export function tingpai(hand: Hand): string[] | null;
 export class Shan {
@@ -36,6 +38,7 @@ export interface Win {
   fenpei: number[];
 }
 export interface Draw { name: string; shoupai: string[]; fenpei: number[] }
+export type LogEvent = HandEvent | {hule: Win} | {pingju: Draw};
 export type Phase = 'zimo' | 'gangzimo' | 'dapai' | 'fulou' | 'gang' | 'hule' | 'pingju';
 export interface Board {
   lunban: number;
@@ -53,7 +56,7 @@ export class Game {
   _gang: string | null;
   _dapai: string;
   _neng_rong: boolean[];
-  _paipu: {log: {hule?: Win; pingju?: Draw}[][]};
+  _paipu: {log: LogEvent[][]};
   readonly model: Board;
   kaiju(dealer: number): void;
   qipai(wall: Shan): void;

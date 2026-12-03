@@ -1,7 +1,60 @@
-# 日本麻将开发交接
+# 日本麻将阶段 1 交接
 
-基线提交 `158a29d`。阶段 1 任务已排入本轮，统筹验收前状态为待验证。
+2026-12-03，基线 `158a29d`。本轮交付东一局的按席决策记录、离线牌效基线，以及两个真实引擎的 Windows CPU 探针。对局界面、存档 v1 和公共配置沿用首版。产品推进顺序见[总计划](README.md)。
 
-为东一局构建可测试的玩家视角决策记录与成熟引擎可行性试验：核实 Mortal / mjai-reviewer、akochan 的权重、模式、输出语义和真实可运行条件；制作本局打一手/鸣牌的可见信息样例和防偷看回归用例。优先验证可运行的成熟适配；缺匹配模型时如实标记并提供可用的向听/有效牌数基线。
+## 决策记录与牌效
 
-后续顺序和跨玩法接口见[总计划](README.md)。本文件持续记录实现入口、证据、平台差异及下一步。
+- `Round.decisionView(seat)` 读取当前合法选择，`Round.decisionsFromSave(save, seat)` 校验后重放 v1 存档。每条记录把当前动作之前的 `before` 和该席提交的 `actual` 分开。鸣牌响应记录提交动作，即使随后被更高优先级抢先。只允许自动跳过的等待帧省略，强制摸切仍可记录。[实现](../../../src/variants/mahjong/round.ts)
+- `before` 含规则 ID `dk-east1-v1`、席位、决策索引、手牌、公开牌河和副露、剩余牌数、指示牌、供托、分数、该席合法动作与截至当前的事件。对手发牌和通常／岭上摸牌藏起牌面，公开打牌时才携带牌面。牌山、对手选择、里宝牌、随后的事件和结算都留在引擎边界之外。`--mjai` 输出同一视角的 NDJSON 前缀，供引擎接收当前决策，完整牌谱导出留待后续。[契约](../../../src/variants/mahjong/decision-view.ts) · [探针](../../../scripts/analysis/mahjong/probe.ts)
+- `evaluateEfficiency(before)` 对普通和立直打牌、过与吃碰给出向听、减少向听的牌种及各牌未见张数。吃碰先遍历符合食替限制的后续打牌，保留按向听、有效张数排序的并列首选。未见张数按自己手牌、牌河、副露与指示牌扣除，已鸣牌仅计一次。它是可见牌余量上界，对手手牌和死牌仍可能占用。杠标为等待未知岭上牌，和牌与中途流局单列。此基线衡量牌效，未估役、振听、防守或顺位价值。[基线实现](../../../src/variants/mahjong/efficiency.ts)
+
+## 固定样例实测
+
+Windows x64、Node 24.22.3。两个引擎均从同一张东家观察生成输入，未提供实走。全部外部资源留在临时目录。本表的耗时是一次探针记录，majiang-ai 统计事件重放及动作选择，akochan 包含进程启动和该前缀的所有响应，单进程 15 秒上限、`OMP_NUM_THREADS=1`。两者均未测峰值内存或整局时延。
+
+| 决策 | 样例实走与离线牌效 | majiang-ai 1.3.0 | akochan 发行包默认策略 |
+| --- | --- | --- | --- |
+| 东家首打 | 摸切红中，1 向听，28 张 | 摸切红中，约 17 ms，内部评估 1683.178 | 摸切红中，约 1.52 s，`pt_exp_total` 12.759 |
+| 北家打三万 | 吃一二三万，可打出 0 向听、6 张。跳过为 1 向听、27 张 | 跳过，约 13 ms。跳过 1294.172，吃 1258.475 | 吃后打五筒，约 4.72 s。吃后打五筒 10.623，跳过 9.679，样例实走吃后打一筒 5.497 |
+| 吃后打牌 | 打一筒，0 向听，6 张 | 打五筒，0 向听，6 张。打一筒 880.932、打五筒 1258.475 | 该探针从鸣牌候选返回连带打牌，`pipe_detailed` 没有单独发送吃后决策 |
+
+**majiang-ai。** 使用 npm 官方 MIT 包 `@kobalab/majiang-ai@1.3.0` 与 `majiang-core@1.4.1`，无需模型文件。用与游戏相同的东一局规则生成 Player 消息，选招后与牌桌合法动作核对。近听时内部 `ev` 从手牌打点、假设进张及权重递归估算，远手用带权有效进张。候选详情会剪枝，打牌行按牌面合并，实际动作另保留摸切及立直。这个分值适合查阅该版本为什么挑出某一候选，牌桌暂无对用户展示的统一分尺。[majiang-ai 源码与许可](https://github.com/kobalab/majiang-ai) · [作者算法说明](https://blog.kobalab.net/entry/2025/02/20/010020)
+
+**akochan。** 实跑作者组发布的 `akochan-reviewer-v0.7.1-windows-x86_64.zip` 内 `system.exe pipe_detailed`。套件自带 `ai.dll`、OpenMP 运行库和 709 个 `params/` 文件（合计 86,405 字节），另有 `tactics.json`。归档中的复盘器自报 v0.6.0、提交 `d62c6d6`，本次只验证其版本识别，实际候选由原生后端返回。另核对 akochan 源码 `53188a0b926fbab38177f88c3cd87d554cf412af`，发行包未标注其内部 akochan 的精确提交。akochan 自定义许可允许非公开研究，对再分发、输出出版和商用有限制，复盘器另为 Apache-2.0。[官方发行归档](https://github.com/Equim-chan/mjai-reviewer/releases) · [akochan 源码](https://github.com/critter-mj/akochan/tree/53188a0b926fbab38177f88c3cd87d554cf412af) · [akochan 许可](https://github.com/critter-mj/akochan/blob/53188a0b926fbab38177f88c3cd87d554cf412af/LICENSE)
+
+**akochan 评分口径。** 探针发送 `aka_flag=false`，`kyoku_first=0` 在关联复盘器源码中表示半庄（东风为 4）。默认 `jun_pt=[90,45,0,-135]`，`pt_exp_total` 是计入当前放铳风险后的配置顺位效用期望，`pt_exp_after` 是不在当前打牌放铳条件下的分支效用。`pipe_detailed` 能把同一次鸣牌配合不同的后续打牌分别评分。另以临时副本把 `tactics.jun_est` 改成 `instant`，相同两个样例仍返回合法首选，数值变为 22.047、52.447。该模式按各结算情形的即时名次估值，桌规、名次权重和其他统计模型仍来自这套策略。项目东一局只有点数结算，尚无与这两套效用对应的产品评分。[顺位计算](https://github.com/critter-mj/akochan/blob/53188a0b926fbab38177f88c3cd87d554cf412af/ai_src/jun_calc.cpp) · [候选效用与放铳风险](https://github.com/critter-mj/akochan/blob/53188a0b926fbab38177f88c3cd87d554cf412af/ai_src/selector.cpp)
+
+**Mortal / mjai-reviewer。** 核对 Mortal 源码 `0cff2b52982be5b1163aa9a62fb01f03ce91e0d2`，引擎代码 AGPL-3.0-or-later。普通本地模式用 Rust `libriichi`、Python/PyTorch、主 checkpoint 的 `mortal` 与 `current_dqn`。进程以 CPU 加载，按席接收 mjai，动作可含 `meta` 中的模型输出和合法掩码。复盘模式设 `MORTAL_REVIEW_MODE=1`，另加载匹配的 GRP checkpoint 并在输入末尾计算整场顺位矩阵。`MORTAL_CFG` 可指向用户提供的配置文件。官方 Docker 无参数文件，作者公布的资料未提供可下载的匹配权重，线上 Mortal 限四人半庄。本轮只验证离线准备条件和输出语义，无 Mortal 推理数值，无线上上传。新版 mjai-reviewer 是 Apache-2.0 的复盘前端，支持外置引擎，本轮未跑其完整报告。Mortal Q 的训练目标是相邻两局之间的预期整场顺位效用变化，softmax 是模型偏好。和牌概率、东一局收入与完整半庄排名是不同指标。[Mortal 源码](https://github.com/Equim-chan/Mortal/tree/0cff2b52982be5b1163aa9a62fb01f03ce91e0d2) · [CPU 构建](https://mortal.ekyu.moe/user/build.html) · [本地 mjai](https://mortal.ekyu.moe/user/docker.html) · [作者权重说明](https://gist.github.com/Equim-chan/cf3f01735d5d98f1e7be02e94b288c56) · [在线范围](https://mjai.ekyu.moe/) · [复盘工具与评分 FAQ](https://github.com/Equim-chan/mjai-reviewer/blob/master/faq.md)
+
+## 复跑命令与校验
+
+在仓库根目录执行。直接运行探针会生成开局打牌、响应鸣牌、吃后打牌三条 JSON 结果，`--mjai` 则输出到第二条决策为止的脱敏 NDJSON。
+
+```sh
+pnpm exec tsx --test tests/variant-mahjong.test.ts
+pnpm exec tsx scripts/analysis/mahjong/probe.ts
+pnpm exec tsx scripts/analysis/mahjong/probe.ts --mjai
+pnpm test
+pnpm build
+```
+
+majiang-ai 依赖安装到仓库外，再给探针传入绝对路径。实测官方 tarball SHA-256 分别为 `de331e43270649fb4c781589a86a5bd61f683444c0b5fecba861f01e39810baa` 和 `f9dfbbb151a1351a8e2b54889a6f31d3c47cf5578e08c126f3a029a4a684934e`。[majiang-ai 1.3.0](https://registry.npmjs.org/@kobalab/majiang-ai/-/majiang-ai-1.3.0.tgz) · [majiang-core 1.4.1](https://registry.npmjs.org/@kobalab/majiang-core/-/majiang-core-1.4.1.tgz)
+
+```sh
+work="$(mktemp -d)"
+npm install --prefix "$work" --ignore-scripts --save-exact @kobalab/majiang-ai@1.3.0 @kobalab/majiang-core@1.4.1
+pnpm exec tsx scripts/analysis/mahjong/probe.ts --ai "$work/node_modules/@kobalab/majiang-ai/lib/index.js"
+```
+
+Windows 使用官方归档，核对 SHA-256 `5a5b93d5c48851cde107dbb115691d86f82599cab55f7c37743a17cd1bbfd4e9`。实测 `system.exe` 为 `ea5ebb6904026430835666ef8cf51e11876922bee1769cb717d54c0d5ce32700`，`ai.dll` 为 `fae30b1415bec0901a43b2902921e71ad5557c88d9b1dee92ba72eba19a87adf`，`tactics.json` 为 `fbb4262a6234e74a0a580575fe6fbdb93a7b8a78d7d7b8d8c63e57ded8a539da`。直链超时可读取 GitHub REST 的 `releases/tags/v0.7.1`，再按该条目的资产 API 用 `Accept: application/octet-stream` 下载。[发行包](https://github.com/Equim-chan/mjai-reviewer/releases/download/v0.7.1/akochan-reviewer-v0.7.1-windows-x86_64.zip) · [发行信息 API](https://api.github.com/repos/Equim-chan/mjai-reviewer/releases/tags/v0.7.1)
+
+```powershell
+$ako = 'C:\path\to\unpacked-akochan-reviewer'
+pnpm exec tsx scripts/analysis/mahjong/probe.ts --akochan "$ako\akochan\system.exe" --tactics "$ako\tactics.json"
+```
+
+## 验收与换到 Mac
+
+- 麻将专项 21 项通过。改变对手三席暗手、未来活牌、里宝指示牌和岭上牌后，东家的观测和牌效结果完全相同。另验证改变实走时决策前观测保持不变、对手摸牌遮蔽、已鸣牌不重计及固定 128 局全完成守恒。`pnpm build` 通过，`pnpm test` 128 项通过，依赖外部 Stockfish 的用例按条件跳过 1 项。[专项测试](../../../tests/variant-mahjong.test.ts)
+- Mac 第一项先按上述 npm 路径跑相同的专项测试及 majiang-ai 样例，核对决策索引、合法动作、有效张数和真实建议，再制作产品适配。后续如要继续 akochan，按当前 mjai-reviewer 的 macOS 构建说明准备 LLVM、OpenMP、Boost 和对应的策略文件，用同一探针传入原生程序路径。Apple Silicon 和 Intel 均待实测。Mortal 只有取得授权和桌规匹配的 checkpoint 后才进入运行验证。[mjai-reviewer 构建说明](https://github.com/Equim-chan/mjai-reviewer#build)
+- 现阶段没有引擎接入 UI、落盘的全局分析库、完整 mjai 导入或生产级跨桌规评分。后续优先用本地决策记录驱动复盘，majiang-ai 可作为与当前东一局规则一致的对照，保留离线牌效为可解释基线。

@@ -1,34 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Round, concealed, cpuMove, seats, type Move } from '../src/variants/mahjong/round';
-
-function tiles(hand: string) {
-  return (hand.match(/[mpsz]\d+/g) ?? []).flatMap(g => [...g.slice(1)].map(n => g[0] + n));
-}
-
-// Fixed positions follow Shan: the live wall draws from the tail and the four
-// replacement tiles sit at the head. Fill all unspecified tiles without duplicates.
-function wall(hands: string[] = [], draws = '', seed = 219, dead: Record<number, string> = {}) {
-  const pool: string[] = [];
-  for (const suit of 'mpsz') for (let n = 1; n <= (suit === 'z' ? 7 : 9); n++) {
-    pool.push(...Array(4).fill(suit + n));
-  }
-  const layout = new Array<string>(136);
-  function place(index: number, p: string) {
-    const i = pool.indexOf(p);
-    assert.ok(i >= 0 && !layout[index], 'invalid fixture tile ' + p);
-    layout[index] = p;
-    pool.splice(i, 1);
-  }
-  hands.forEach((h, seat) => tiles(h).forEach((p,i) => place(135 - seat * 13 - i, p)));
-  tiles(draws).forEach((p,i) => place(83 - i,p));
-  for (const [i,p] of Object.entries(dead)) place(+i,p);
-  for (let i = 0; i < 136; i++) if (!layout[i]) {
-    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-    layout[i] = pool.splice(Math.floor(seed / 2**32 * pool.length), 1)[0]!;
-  }
-  return layout;
-}
+import { evaluateEfficiency } from '../src/variants/mahjong/efficiency';
+import { fixtureSave, fixtureWall, wall } from '../scripts/analysis/mahjong/fixture';
 
 function act(r: Round, options: Record<number, Move> = {}) {
   r.step(seats.map(s => options[s] ?? 'pass'));
@@ -251,4 +225,105 @@ test('128 reproducible offline four-seat games terminate and conserve points', (
     outcomes.add(r.result!.hule?.baojia === null ? 'tsumo' : r.result!.hule ? 'ron' : 'draw');
   }
   assert.deepEqual([...outcomes].sort(), ['draw','ron','tsumo']);
+});
+
+test('decision history contains only past events and the chosen seat’s private draws', () => {
+  const save = fixtureSave();
+  const records = Round.decisionsFromSave(save, 0)!;
+  const [draw, call, afterCall] = records;
+  assert.deepEqual(records.map(({before,actual}) => [before.index,before.kind,actual]), [
+    [0,'draw','discard:z7_'], [7,'replyDiscard','call:m123-'], [8,'afterCall','discard:p1'],
+  ]);
+  assert.deepEqual(draw!.before.history, [
+    {qipai:{zhuangfeng:0,jushu:0,changbang:0,lizhibang:0,defen:[25000,25000,25000,25000],
+      baopai:'p6',shoupai:['m12p12345s123z555','','','']}},
+    {zimo:{l:0,p:'z7'}},
+  ]);
+  assert.deepEqual(call!.before.history.filter(e => 'zimo' in e).slice(1), [
+    {zimo:{l:1,p:''}}, {zimo:{l:2,p:''}}, {zimo:{l:3,p:''}},
+  ]);
+  assert.deepEqual(call!.before.history.at(-1), {dapai:{l:3,p:'m3_'}});
+  assert.deepEqual(call!.before.legal, ['pass','call:m123-']);
+  assert.equal(call!.before.melds[0]!.length, 0);
+  assert.deepEqual(afterCall!.before.history.at(-1), {fulou:{l:0,m:'m123-'}});
+  assert.equal('actual' in draw!.before, false);
+  assert.equal('wall' in draw!.before, false);
+  assert.equal('turns' in draw!.before, false);
+
+  const differentAction = new Round(fixtureWall());
+  act(differentAction, {0:'discard:m1'});
+  const alternate = Round.decisionsFromSave(differentAction.serialize(), 0)![0]!;
+  assert.deepEqual(alternate.before, draw!.before);
+  assert.notEqual(alternate.actual, draw!.actual);
+  const data = JSON.parse(save);
+  assert.equal(Round.decisionsFromSave(JSON.stringify({...data, turns:[...data.turns,['win','pass','pass','pass']]}), 0), null);
+});
+
+test('opponent hands, unseen dead wall and future live draws cannot change observations or evaluations', () => {
+  const layout = fixtureWall();
+  const altered = [...layout];
+  const swap = (i: number, j: number) => {
+    assert.notEqual(altered[i], altered[j], 'fixture must actually change a hidden tile');
+    [altered[i], altered[j]] = [altered[j]!, altered[i]!];
+  };
+  swap(9, 79);    // Ura indicator versus next live draw
+  swap(115, 78);  // South hand versus future live wall
+  swap(103, 77);  // West hand versus future live wall
+  swap(88, 0);    // North hand versus replacement draw
+  const original = Round.decisionsFromSave(fixtureSave(layout), 0)!;
+  const changed = Round.decisionsFromSave(fixtureSave(altered), 0)!;
+  assert.deepEqual(changed, original);
+  const evaluate = (records: typeof original) => records.map(({before}) => evaluateEfficiency(before));
+  assert.deepEqual(evaluate(changed), evaluate(original));
+  const southDeal = Round.restore(fixtureSave())!.board.shoupai[1]!.toString();
+  assert.notEqual(Round.restore(fixtureSave(altered))!.board.shoupai[1]!.toString(), southDeal);
+});
+
+test('efficiency counts public indicators and the offered tile, and simulates legal chi follow-ups', () => {
+  const [draw, call, afterCall] = Round.decisionsFromSave(fixtureSave(), 0)!;
+  const read = (view: typeof draw, move: Move) => {
+    const row = evaluateEfficiency(view!.before).find(candidate => candidate.move === move);
+    assert.ok(row?.kind === 'efficiency');
+    return row;
+  };
+  const opening = read(draw,'discard:z7_').value;
+  assert.equal(opening.shanten, 1);
+  assert.equal(opening.effectiveCopies, 28);
+  assert.deepEqual(opening.effectiveTiles.find(item => item.tile === 'p6'), {tile:'p6',unseen:3});
+  const pass = read(call,'pass').value;
+  assert.equal(pass.effectiveCopies, 27);
+  assert.deepEqual(pass.effectiveTiles.find(item => item.tile === 'm3'), {tile:'m3',unseen:3});
+  const chi = read(call,'call:m123-');
+  assert.equal(chi.value.shanten, 0);
+  assert.equal(chi.value.effectiveCopies, 6);
+  assert.deepEqual(chi.bestFollowUps, ['p1','p5','z5']);
+  assert.deepEqual(read(afterCall,'discard:p1').value, chi.value);
+});
+
+test('a tile moved from a river into a meld is visible only once', () => {
+  const layout = wall(['m1245p123s123z555'], 'z7m9p9m3', 219, {4:'p6'});
+  const afterCall = Round.decisionsFromSave(fixtureSave(layout), 0)!.at(-1)!.before;
+  assert.deepEqual(afterCall.rivers[3], ['m3_-']);
+  assert.deepEqual(afterCall.melds[0], ['m123-']);
+  const candidate = evaluateEfficiency(afterCall).find(c => c.move === 'discard:z5');
+  assert.ok(candidate?.kind === 'efficiency');
+  assert.deepEqual(candidate.value.effectiveTiles, [{tile:'m3',unseen:3},{tile:'m6',unseen:4}]);
+});
+
+test('kan evaluation leaves replacement tile unknown and hides an opponent’s replacement draw', () => {
+  const r = new Round(wall(['','','z777'], 'z7', 219, {0:'p9',4:'s3',5:'z2'}));
+  discardDrawn(r);
+  assert.deepEqual(evaluateEfficiency(r.decisionView(2)!).find(c => c.move === 'call:z7777='), {
+    move:'call:z7777=', kind:'replacementDraw',
+  });
+  act(r,{2:'call:z7777='});
+  act(r);
+  assert.deepEqual(r.decisionView(2)!.history.at(-2), {gangzimo:{l:2,p:'p9'}});
+  discardDrawn(r);
+  act(r);
+  discardDrawn(r);
+  act(r);
+  const history = r.decisionView(0)!.history;
+  assert.deepEqual(history.find(e => 'gangzimo' in e), {gangzimo:{l:2,p:''}});
+  assert.ok(history.some(e => 'kaigang' in e && e.kaigang.baopai === 'z2'));
 });

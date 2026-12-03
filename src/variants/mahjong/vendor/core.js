@@ -2267,9 +2267,11 @@ var { xiangting, tingpai } = import_xiangting.default;
 var export_Game = import_game.default;
 var export_Shan = import_shan.default;
 var export_rule = import_rule.default;
+var export_Shoupai = require_shoupai();
 export {
   export_Game as Game,
   export_Shan as Shan,
+  export_Shoupai as Shoupai,
   export_rule as rule,
   tingpai,
   xiangting
