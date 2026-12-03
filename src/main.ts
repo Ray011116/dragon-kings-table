@@ -1,3 +1,4 @@
+import { onBackButtonPress } from "@tauri-apps/api/app";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
@@ -13,9 +14,9 @@ import {
   type Difficulty, type Game, type GameOptions, type Mode,
 } from "./game";
 import { exportFormats, exportOriginalCsa, exportOriginalKifu, importRecord, type ImportedRecord, type RecordExportFormat } from "./record-io";
-import { confirmHTML, landingHTML, matchHTML, promotionHTML, reviewContinueHTML, setupHTML, shellHTML, type Route } from "./match-ui";
+import { confirmHTML, matchHTML, promotionHTML, reviewContinueHTML, setupHTML, type Route } from "./match-ui";
 import { animateMove, captureMoveVisual, cpuReplyGap, waitForCpuReply, type MoveVisual } from "./move-animation";
-import { desktopReviewAnalysis, mobile } from "./platform";
+import { android, desktopReviewAnalysis, mobile } from "./platform";
 import { Replay } from "./replay";
 import { ReviewGameAnalysis } from "./replay-game-analysis";
 import { historyDeleteHTML, historyHTML, historyPageSize, reviewHTML,
@@ -28,13 +29,28 @@ import {
   settleImpasse, sideName, type Color, type Move, type Position,
 } from "./shogi";
 import "./style.css";
-import { isTable, type TableId } from "./variants/catalog";
-import { openTable } from "./variants/host";
+
+import { deskIds, isDesk, isTable, type DeskId } from "./variants/catalog";
+import { hasUnfinishedGame, openTable } from "./variants/host";
+import { deskPickerHTML, isVariantPage, overviewHTML, settingsHTML, shellHTML, type ShellView } from "./table-shell";
+import { defaultPreferences, deskPlaque, preferencesKey, readPreferences, t, type Preferences } from "./table-preferences";
 
 const root = document.querySelector<HTMLDivElement>("#app")!;
 const active: Partial<Record<Mode, Game>> = {};
 let route: Route = "home";
-let table: { id: TableId; close: () => void } | undefined;
+
+let preferences = readPreferences({ getItem: key => localStorage.getItem(key) });
+let desk = preferences.defaultDesk;
+let table: ReturnType<typeof openTable> | undefined;
+let detailReplay = false;
+let navigationRequest = 0;
+let settingsReturn: Route = "home";
+let preferencesFailed = false;
+let deferredDraw = false;
+let practiceScroll = 0;
+let historyScroll = 0;
+let desktopTitle = "";
+const unfinished = new Set<DeskId>();
 let game: Game | undefined;
 let position: Position | undefined;
 let selection: Source | undefined;
@@ -170,21 +186,65 @@ function drawAfterChoice() {
   } else draw();
 }
 
+
+function shellView(): ShellView {
+  const detail = replay || detailReplay ? "detailReplay" : game || route === "variant-play" ? "detailMatch" : undefined;
+  return { desk, route, preferences, detail };
+}
+
+function updateTitle(view: ShellView) {
+  const title = deskPlaque(preferences.language, desk) +
+    (view.detail ? " · " + t(preferences.language, view.detail) : "");
+  if (desktopTitle === title) return;
+  desktopTitle = title;
+  document.title = title;
+  if (desktopReviewAnalysis) void getCurrentWindow().setTitle(title).catch(() => {});
+}
+
+function renderShell(content: string, notice = "") {
+  const view = shellView();
+  document.documentElement.lang = preferences.language;
+  const localized = route === "home" || route === "practice" || route === "settings";
+  const fallback = preferences.language !== "zh-CN" && !localized
+    ? `<p class="desk-language-note">${t(preferences.language, "fallbackPage")}</p>` : "";
+  root.innerHTML = shellHTML(view, content, fallback + notice);
+  updateTitle(view);
+  updateAndroidBack();
+}
+
+function setVariantReplay(open: boolean) {
+  detailReplay = open;
+  const shell = root.querySelector<HTMLElement>(".shell")!;
+  if (open) shell.dataset.detail = "detailReplay";
+  else delete shell.dataset.detail;
+  shell.querySelector(".topbar strong")!.textContent = t(preferences.language, open ? "detailReplay" : "records");
+  updateTitle(shellView());
+}
+
 function draw() {
   syncMatchAdvice();
   syncReviewAnalysis();
-  if (table && table.id === route) return;
-  table?.close();
-  table = undefined;
-  if (isTable(route)) {
-    root.innerHTML = shellHTML(route, '<div data-table-root><p role="status">正在打开棋桌…</p></div>', "");
-    table = { id: route, close: openTable(route, root.querySelector<HTMLElement>("[data-table-root]")!) };
+  if (table) return;
+  if (root.querySelector(".desk-picker[open]")) {
+    deferredDraw = true;
     return;
   }
+  if (isVariantPage(route) && isTable(desk)) {
+    const page = route;
+    renderShell(`<div data-table-root><p role="status">${t(preferences.language, "loading")}</p></div>`);
+    table = openTable(desk, root.querySelector<HTMLElement>("[data-table-root]")!, {
+      page, language: preferences.language, onReplay: setVariantReplay,
+      openPlay: () => void navigate("variant-play"),
+      openRecords: () => void navigate("variant-records"),
+      leavePractice: () => void navigate("practice"),
+    });
+    return;
+  }
+  const mainFocused = document.activeElement === root.querySelector(".main");
   const focus = document.activeElement instanceof HTMLButtonElement ? document.activeElement.dataset : undefined;
   const analysisScroll = root.querySelector(".review-game-rows")?.scrollTop;
   const boardIndex = focus?.action === "square" ? focus.index : undefined;
-  const notice = loading ? '<p class="notice" role="status">正在读取本地存档…</p>'
+  const notice = loading && desk === "shogi" ? `<p class="notice" role="status">${t(preferences.language, "loadingSaves")}</p>`
     : loadError || saveError ? `<div class="notice" role="alert">${escapeHTML(loadError || saveError)}
       <button class="button" type="button" data-action="${loadError ? "retry-load" : "retry"}">重试</button></div>` : "";
   const progressNotice = training.saveError ? `<div class="notice" role="alert">${escapeHTML(training.saveError)}
@@ -199,6 +259,8 @@ function draw() {
         canContinueReplay(), desktopReviewAnalysis ? reviewAnalysis : undefined, reviewGame) + "</div>";
   } else if (route === "history") {
     content = fileNoticeHTML(recordNotice) + historyHTML(history, kifuImport, recordEditing);
+  } else if (route === "settings") {
+    content = settingsHTML(preferences, preferencesFailed);
   } else if (route === "archive") {
     content = archiveHTML(archiveView);
   } else if (route === "daily") {
@@ -219,9 +281,12 @@ function draw() {
       canReturnToReplay: replayReturn?.gameId === game.id });
   } else {
     content = isMode(route) ? setupHTML(route, active[route], Boolean(loading || loadError || pending))
-      : landingHTML(active);
+      : overviewHTML(shellView(), active, unfinished.has(desk));
   }
-  root.innerHTML = shellHTML(route, content, notice + progressNotice + mistakeNotice);
+
+  const nativeContent = route === "home" || route === "practice" || route === "settings";
+  renderShell(nativeContent ? content : `<div lang="zh-CN">${content}</div>`, notice + progressNotice + mistakeNotice);
+  if (mainFocused) root.querySelector<HTMLElement>(".main")?.focus({ preventScroll: true });
   const moves = root.querySelector(".match-moves");
   if (moves) moves.scrollTop = moves.scrollHeight;
   if (boardIndex) root.querySelector<HTMLButtonElement>(`[data-action="square"][data-index="${boardIndex}"]`)?.focus({ preventScroll: true });
@@ -481,9 +546,25 @@ async function loadActive() {
   }
 }
 
-async function navigate(target: Route) {
-  if (archiveView.busy || exportBusy || kifuImport.busy || recordEditing || training.savingDaily || !(await pause()) || pending) return;
-  if (training.savingDaily || recordEditing) return;
+
+async function navigate(target: Route, nextDesk = desk): Promise<boolean> {
+  if (archiveView.busy || exportBusy || kifuImport.busy || recordEditing || training.savingDaily ||
+      root.querySelector("main dialog[open]") || table?.canLeave() === false) return false;
+  const token = ++navigationRequest;
+  if (!(await pause()) || token !== navigationRequest || pending || training.savingDaily || recordEditing) return false;
+
+  if (route === "practice") practiceScroll = window.scrollY;
+  if (target === "settings" && route !== "settings" && route !== "archive") {
+    settingsReturn = route === "variant-play" || isMode(route) ? "home" : route;
+  }
+  if (desk !== nextDesk) {
+    practiceScroll = 0;
+    replayReturn = undefined;
+  }
+  table?.close();
+  table = undefined;
+  detailReplay = false;
+  desk = nextDesk;
   training.leave();
   dailyView?.controller.abort();
   dailyView = undefined;
@@ -507,7 +588,104 @@ async function navigate(target: Route) {
   route = target;
   if (route === "history") void loadHistory(history.mode, history.offset);
   else if (route === "daily") void loadDaily();
+
   else draw();
+  if (route === "home") void updateDeskOverview(desk);
+  if (route !== "history") window.scrollTo(0, route === "practice" ? practiceScroll : 0);
+  root.querySelector<HTMLElement>(".main")?.focus({ preventScroll: true });
+  return true;
+}
+
+async function updateDeskOverview(id: DeskId) {
+  if (!isTable(id)) return;
+  const token = navigationRequest;
+  const saved = await hasUnfinishedGame(id);
+  if (token !== navigationRequest || desk !== id || route !== "home") return;
+  if (saved === unfinished.has(id)) return;
+  if (saved) unfinished.add(id); else unfinished.delete(id);
+  draw();
+}
+
+function openDeskPicker() {
+  const picker = root.querySelector<HTMLDialogElement>(".desk-picker")!;
+  if (picker.open) return;
+  if (active.cpu || active.local) unfinished.add("shogi"); else unfinished.delete("shogi");
+  picker.innerHTML = deskPickerHTML(shellView(), unfinished);
+  picker.addEventListener("close", () => {
+    if (!picker.isConnected) return;
+    if (deferredDraw) { deferredDraw = false; draw(); }
+    updateAndroidBack();
+  }, { once: true });
+  picker.showModal();
+  updateAndroidBack();
+  void Promise.all(deskIds.filter(isTable).map(async id => [id, await hasUnfinishedGame(id)] as const)).then(states => {
+    if (!picker.isConnected || !picker.open) return;
+    for (const [id, saved] of states) {
+      if (saved) unfinished.add(id); else unfinished.delete(id);
+      const option = picker.querySelector<HTMLButtonElement>(`[data-desk="${id}"]`);
+      const badge = option?.querySelector(".desk-unfinished");
+      if (!saved) badge?.remove();
+      else if (option && !badge) {
+        const label = document.createElement("small");
+        label.className = "desk-unfinished";
+        label.textContent = t(preferences.language, "unfinished");
+        option.insertBefore(label, option.children[2] ?? null);
+      }
+    }
+  });
+}
+
+function savePreferences(next: Preferences, focus?: string) {
+  try {
+    localStorage.setItem(preferencesKey, JSON.stringify(next));
+    preferences = next;
+    preferencesFailed = false;
+  } catch { preferencesFailed = true; }
+  draw();
+  if (focus) root.querySelector<HTMLElement>(focus)?.focus({ preventScroll: true });
+}
+
+function goBack(): boolean {
+  const dialog = root.querySelector<HTMLDialogElement>("dialog[open]");
+  if (dialog) {
+    if (dialog.id === "choice") dismissChoice(); else dialog.close();
+    return true;
+  }
+  const menu = root.querySelector<HTMLElement>(".record-menu[open], .desk-more[open]");
+  if (menu) {
+    menu.removeAttribute("open");
+    menu.querySelector("summary")?.focus();
+    return true;
+  }
+  if (table?.back()) return true;
+  if (replay?.variationId !== undefined) {
+    root.querySelector<HTMLButtonElement>('[data-action="review-line"][data-variation=""]')?.click();
+    return true;
+  }
+  if (route === "home") return false;
+  if (route === "settings") void navigate(settingsReturn);
+  else if (route === "archive") void navigate("settings");
+  else if (replay) void navigate("history");
+  else if (training.session || training.reviewingMistakes) {
+    root.querySelector<HTMLButtonElement>('[data-action="training-back"], [data-action="mistake-exit"]')?.click();
+  } else if (route === "variant-practice" || route === "variant-practice-extra" || route === "daily" || isTrainingRoute(route)) {
+    void navigate("practice");
+  } else void navigate("home");
+  return true;
+}
+
+let backListener: Awaited<ReturnType<typeof onBackButtonPress>> | undefined;
+let backRegistration = Promise.resolve();
+function updateAndroidBack() {
+  if (!android) return;
+  backRegistration = backRegistration.then(async () => {
+    const wantsBack = route !== "home" || Boolean(root.querySelector(".desk-picker[open]"));
+    if (wantsBack && !backListener) backListener = await onBackButtonPress(() => goBack());
+    else if (!wantsBack && backListener) {
+      await backListener.unregister();
+      backListener = undefined;
+    }
+  }).catch(error => console.error("Android back listener", error));
 }
 
 async function loadDaily(date = publishedDate()) {
@@ -584,11 +762,13 @@ async function loadHistory(mode: Mode | undefined, offset: number, favoritesOnly
     if (stillCurrent()) {
       history.busy = false;
       draw();
+      window.scrollTo(0, historyScroll);
     }
   }
 }
 
 function showReplay(record: Game | ImportedRecord, atEnd: boolean, favorite = false) {
+  if (!replay) historyScroll = window.scrollY;
   replay = new Replay(record, atEnd, favorite);
   resetReviewAnalysis();
   resetReviewGame();
@@ -912,7 +1092,17 @@ root.addEventListener("input", event => {
   if (event.target instanceof HTMLTextAreaElement && event.target.name === "kifu") kifuImport.draft = event.target.value;
 });
 
+
 root.addEventListener("change", event => {
+  if (event.target instanceof HTMLSelectElement && route === "settings" && event.target.hasAttribute("data-preference")) {
+    const { name, value } = event.target;
+    if (name === "language" && (value === "zh-CN" || value === "ja" || value === "en")) {
+      savePreferences({ ...preferences, language: value }, '[name="language"]');
+    } else if (name === "defaultDesk" && isDesk(value)) {
+      savePreferences({ ...preferences, defaultDesk: value }, '[name="defaultDesk"]');
+    }
+    return;
+  }
   if (event.target instanceof HTMLSelectElement && event.target.id === "record-export-format" &&
       Object.hasOwn(exportFormats, event.target.value)) exportFormat = event.target.value as RecordExportFormat;
 });
@@ -926,7 +1116,24 @@ root.addEventListener("click", event => {
   if (!button || button.disabled) return;
   const { action, index, route: target } = button.dataset;
   switch (action) {
+
     case "navigate": if (target) void navigate(target as Route); break;
+    case "desk-picker": openDeskPicker(); break;
+    case "close-desk-picker": root.querySelector<HTMLDialogElement>(".desk-picker")?.close(); break;
+    case "switch-desk": {
+      const id = button.dataset.desk;
+      root.querySelector<HTMLDialogElement>(".desk-picker")?.close();
+      if (id && isDesk(id) && (id !== desk || route !== "home")) void navigate("home", id);
+      break;
+    }
+    case "desk-resume":
+      if (target) void navigate(target as Route).then(opened => {
+        const saved = isMode(route) ? active[route] : undefined;
+        if (opened && saved && route === target) { showGame(saved, false); resume(); }
+      });
+      break;
+    case "shell-back": goBack(); break;
+    case "restore-preferences": savePreferences({ ...defaultPreferences }, '[data-action="restore-preferences"]'); break;
     case "open-save": {
       const saved = isMode(route) ? active[route] : undefined;
       if (saved && !pending) {
@@ -1199,12 +1406,9 @@ root.addEventListener("click", event => {
 });
 
 root.addEventListener("keydown", event => {
-  if (event.key === "Escape") {
-    const menu = root.querySelector(".record-menu[open]");
-    if (menu) {
-      menu.removeAttribute("open");
-      menu.querySelector("summary")?.focus({ preventScroll: true });
-    }
+  if (event.key === "Escape" && !root.querySelector("dialog[open]") && goBack()) {
+    event.preventDefault();
+    return;
   }
   if (!replay || event.altKey || event.ctrlKey || event.metaKey || root.querySelector("dialog[open]")) return;
   const targets: Record<string, number> = {
@@ -1271,7 +1475,7 @@ if (mobile) {
     const gameSaved = await pause();
     const progressSaved = await training.saveProgress();
     const dailySaved = await training.flushDaily();
-    if (!gameSaved || !progressSaved || !dailySaved) event.preventDefault();
+    if (!gameSaved || !progressSaved || !dailySaved || table?.canLeave() === false) event.preventDefault();
   }).catch(error => {
     gameNotice = "关闭前请手动暂停对局。 " + String(error);
     draw();
@@ -1279,6 +1483,7 @@ if (mobile) {
 }
 
 void loadActive().then(() => training.loadProgress());
+void updateDeskOverview(desk);
 void invoke<boolean>("p0_is_ui_check").then(async active => {
   if (active) await (await import("./p0-check")).runP0Check();
 }).catch(() => {});

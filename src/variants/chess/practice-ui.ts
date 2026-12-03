@@ -2,7 +2,7 @@ import type { Move, Square } from "chess.js";
 import { boardCells, moveBoardFocus, names, side } from "./board";
 import { exercises, Practice, solutions } from "./practice";
 
-export function openPractice(host: HTMLElement, opener: HTMLButtonElement) {
+export function openPractice(host: HTMLElement, opener: HTMLButtonElement | (() => void)) {
   const dialog = document.createElement("dialog");
   dialog.className = "ch-practice";
   dialog.setAttribute("aria-labelledby", "ch-practice-title");
@@ -108,10 +108,13 @@ export function openPractice(host: HTMLElement, opener: HTMLButtonElement) {
   });
   dialog.addEventListener("close", () => {
     dialog.remove();
-    if (opener.isConnected) opener.focus();
+    if (typeof opener === "function") {
+      if (host.isConnected) opener();
+    } else if (opener.isConnected) opener.focus();
   }, { once: true });
   render();
   host.append(dialog);
   dialog.showModal();
   dialog.querySelector<HTMLSelectElement>("[data-practice-exercise]")!.focus();
+  return () => dialog.remove();
 }

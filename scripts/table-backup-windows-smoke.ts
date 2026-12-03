@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
 import type { BackupRow, BackupSlot, TableBackup } from "../src/variants/backup-format";
-import { closeWindow, connectToApp, openPort, spawnPreview, wait } from "./windows-app-test";
+import { switchTable, closeWindow, connectToApp, openPort, spawnPreview, wait } from "./windows-app-test";
 
 type Client = Awaited<ReturnType<typeof connectToApp>>;
 type Table = BackupSlot["variant"];
@@ -165,19 +165,21 @@ function byVariant<T extends BackupSlot>(entries: T[]): T[] {
 const databaseRows = (view: Client) => call<BackupRow[]>(view, "export_table_backup_records");
 
 const openArchive = async (view: Client) => {
+  await view.click('.sidebar [data-route="settings"]');
   await view.click('main [data-route="archive"]');
   await wait(() => view.count('[data-action="tables-export"]'),
     "four-table archive actions (build the current Windows executable)");
 };
 
 async function openTable(view: Client, variant: Table) {
-  await view.click('main .card[data-route="' + variant + '"]');
+  await switchTable(view, variant);
+  await view.click('main [data-route="variant-play"]');
   await wait(() => view.count("[data-table-root][data-ready]"), variant + " mounted");
 }
 
 async function home(view: Client) {
   await view.click('nav [data-route="home"]');
-  await wait(() => view.count('main .card[data-route="go"]'), "home");
+  await wait(() => view.count('.shell[data-page="home"]'), "home");
 }
 
 async function chessMove(view: Client, from: string, to: string) {
