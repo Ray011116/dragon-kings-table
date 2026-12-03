@@ -175,12 +175,20 @@ impl Engine {
     }
 }
 
-pub(crate) fn stockfish_search(path: &Path, position: &str) -> Result<Vec<String>, String> {
-    uci_review(path, position, "Stockfish", None, "1", &|| false)
+pub(crate) fn stockfish_search(path: &Path, position: &str, search_move: Option<&str>) -> Result<Vec<String>, String> {
+    let go = search_move.map_or_else(|| UCI_REVIEW_GO.to_owned(), |mv| format!("{UCI_REVIEW_GO} searchmoves {mv}"));
+    uci_review_with_go(path, position, "Stockfish", None, "1", &go, &|| false)
 }
+
+const UCI_REVIEW_GO: &str = "go nodes 30000";
 
 pub(crate) fn uci_review(path: &Path, position: &str, name: &str, network: Option<&Path>,
                          multipv: &str, cancelled: &impl Fn() -> bool) -> Result<Vec<String>, String> {
+    uci_review_with_go(path, position, name, network, multipv, UCI_REVIEW_GO, cancelled)
+}
+
+fn uci_review_with_go(path: &Path, position: &str, name: &str, network: Option<&Path>,
+                      multipv: &str, go: &str, cancelled: &impl Fn() -> bool) -> Result<Vec<String>, String> {
     let mut engine = Engine::spawn(path)?;
     let deadline = Instant::now() + Duration::from_secs(12);
     engine.write("uci")?;
@@ -199,7 +207,7 @@ pub(crate) fn uci_review(path: &Path, position: &str, name: &str, network: Optio
     engine.write("isready")?;
     engine.read_until(deadline, cancelled, |line| line == "readyok")?;
     engine.write(position)?;
-    engine.write("go nodes 30000")?;
+    engine.write(go)?;
     let mut lines = engine.read_until(Instant::now() + Duration::from_secs(12),
         cancelled, |line| line.starts_with("bestmove "))?;
     lines.retain(|line| line.starts_with("bestmove ") || (line.starts_with("info ") && line.contains(" score ")));

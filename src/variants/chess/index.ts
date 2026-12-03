@@ -3,7 +3,10 @@ import { invoke } from "@tauri-apps/api/core";
 import license from "chess.js/LICENSE?raw";
 import { ChessMatch, type Outcome } from "./game";
 import { exportPgn, loadRecord, summarizeRecord, type ArchiveChess } from "./record";
-import { parseReviewAnalysis, reviewSearchInput, type ReviewAnalysis } from "./review-analysis";
+import {
+  compareReviewMove, parseReviewAnalysis, reviewSearchInput, selectedReviewMove,
+  type MoveComparison, type ReviewAnalysis, type ReviewSearchInput,
+} from "./review-analysis";
 import { boardCells, moveBoardFocus, names, side } from "./board";
 import { openPractice } from "./practice-ui";
 import "./style.css";
@@ -24,6 +27,16 @@ const results: Record<Outcome, string> = {
 
 function button(cmd: string, label: string, disabled = false) {
   return `<button type="button" data-chess-cmd="${cmd}" ${disabled ? "disabled" : ""}>${label}</button>`;
+}
+
+// Only explicit requests run, and a superseded request waiting for the engine is skipped.
+let analysisTurn = Promise.resolve();
+const search = (input: ReviewSearchInput, searchMove?: string) =>
+  invoke<string[]>("chess_review_search", { ...input, searchMove });
+
+function scoreText({ unit, value, bound }: ReviewAnalysis) {
+  const signed = value > 0 ? `+${value}` : value;
+  return unit === "cp" ? `${bound}${signed} cp` : `${bound}mate ${signed}`;
 }
 
 export function mount(root: HTMLElement, slot: Slot): () => void {
@@ -48,6 +61,7 @@ function mountChess(root: HTMLElement, options: { slot?: Slot; record?: ArchiveC
   let analysisRevision = 0;
   let analysisPending = false;
   let analysis: ReviewAnalysis | null = null;
+  let comparison: MoveComparison | null = null;
   let analysisError = "";
   let unreadable = false;
   let unsaved = false;
@@ -82,6 +96,7 @@ function mountChess(root: HTMLElement, options: { slot?: Slot; record?: ArchiveC
     const disabled = analysisPending || !current.canTryMoves();
     panel.innerHTML = `<h2>局面分析</h2>
       ${button("analyze", analysisPending ? "正在分析…" : "分析当前局面", disabled)}
+      ${branch ? "" : button("compare", "比较这一手", analysisPending || game.cursor === 0)}
       <div class="ch-analysis-output" aria-live="polite"></div>`;
     const output = panel.querySelector(".ch-analysis-output")!;
     if (analysisError) {
@@ -89,6 +104,20 @@ function mountChess(root: HTMLElement, options: { slot?: Slot; record?: ArchiveC
       error.className = "ch-analysis-error";
       error.textContent = analysisError;
       output.append(error);
+    }
+    if (comparison) {
+      const { selected: { ply, move }, best, actual, difference } = comparison;
+      const delta = difference === null ? "含将杀分数或界值，无法计算精确兵值差。"
+        : `兵值差（首选减实走） ${difference > 0 ? "+" : ""}${difference} cp`;
+      output.innerHTML = `<div class="ch-comparison" data-comparison-ply="${ply}">
+        <p><strong>第 ${ply} 手 ${side(move.color)}视角</strong> · 走前局面</p>
+        <p>首选 ${best.san[0]} · ${scoreText(best)}</p>
+        <p class="ch-analysis-pv">${best.san.join(" · ")}</p>
+        <p>实走 ${move.san} · ${scoreText(actual)}${best === actual ? "（与首选相同）" : ""}</p>
+        ${best === actual ? "" : `<p class="ch-analysis-pv">${actual.san.join(" · ")}</p>`}
+        <p class="ch-comparison-difference">${delta}</p>
+      </div>`;
+      return;
     }
     if (!analysis) return;
     const { unit, value, bound, san } = analysis;
@@ -99,26 +128,37 @@ function mountChess(root: HTMLElement, options: { slot?: Slot; record?: ArchiveC
       ${button("analysis-line", "试走推荐变化")}`;
   }
 
-  async function analyzePosition() {
+  function analyzePosition(compare: boolean) {
     const current = branch ?? game;
-    if (!record || analysisPending || !current.canTryMoves()) return;
+    const selectedMove = compare && !branch ? selectedReviewMove(game) : null;
+    if (!record || analysisPending || (compare ? !selectedMove : !current.canTryMoves())) return;
     const revision = ++analysisRevision;
     const fen = current.view().fen();
+    const input = reviewSearchInput(current);
+    const isCurrent = () => revision === analysisRevision;
     analysis = null;
+    comparison = null;
     analysisError = "";
     analysisPending = true;
     renderAnalysis();
-    try {
-      const lines = await invoke<string[]>("chess_review_search", { ...reviewSearchInput(current) });
-      if (revision === analysisRevision) analysis = parseReviewAnalysis(lines, fen);
-    } catch (error) {
-      if (revision === analysisRevision) analysisError = error instanceof Error ? error.message : String(error);
-    } finally {
-      if (revision === analysisRevision) {
+    analysisTurn = analysisTurn.then(async () => {
+      if (!isCurrent()) return;
+      try {
+        if (selectedMove) {
+          const result = await compareReviewMove(selectedMove, search, isCurrent);
+          if (isCurrent()) comparison = result;
+        } else {
+          const lines = await search(input);
+          if (isCurrent()) analysis = parseReviewAnalysis(lines, fen);
+        }
+      } catch (error) {
+        if (isCurrent()) analysisError = error instanceof Error ? error.message : String(error);
+      } finally {
+        if (!isCurrent()) return;
         analysisPending = false;
         renderAnalysis();
       }
-    }
+    });
   }
 
   function render() {
@@ -198,6 +238,7 @@ function mountChess(root: HTMLElement, options: { slot?: Slot; record?: ArchiveC
     selected = null;
     analysisRevision++;
     analysis = null;
+    comparison = null;
     analysisError = "";
     analysisPending = false;
     persist();
@@ -267,8 +308,8 @@ function mountChess(root: HTMLElement, options: { slot?: Slot; record?: ArchiveC
       host.querySelector<HTMLElement>("[data-chess-cmd=branch]")?.focus();
       return;
     }
-    if (cmd === "analyze") {
-      void analyzePosition();
+    if (cmd === "analyze" || cmd === "compare") {
+      analyzePosition(cmd === "compare");
       return;
     }
     if (cmd === "analysis-line" && record && analysis) {
