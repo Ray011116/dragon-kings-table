@@ -1,5 +1,24 @@
 # macOS 验证记录
 
+## 五桌版接手
+
+2026-12-04，Windows 和 Android 的五桌整包已验证，受验构建提交为 `1b3ef83`。切换到 Mac 后从 GitHub `main` 拉取，记录 `git rev-parse --short HEAD` 和 `uname -m`。本轮的 macOS 原生验证待执行。
+
+```bash
+pnpm install --frozen-lockfile
+pnpm test
+pnpm build
+cargo test --locked --manifest-path src-tauri/Cargo.toml
+bash scripts/package-macos.sh
+```
+
+1. 启动 Universal `.app`，验证五桌各自的对弈、练习、棋谱，以及切桌后的菜单和窗口标题。设置里切换中、日、英和默认棋桌，重启复查。先在 Apple Silicon 原生执行，具备条件时再记录 Intel 或 Rosetta 的结果。
+2. 将棋包自带 YaneuraOu MaterialLv1。首次运行后，桌面外置引擎的本机目录为 `~/Library/Application Support/com.ray011116.dragon-kings-table/engines/`。放置可执行的 `stockfish`、`katago/katago` 和 `katago/model.txt.gz`、`pikafish/pikafish` 和 `pikafish/pikafish.nnue`。外置文件应对应 Mac 架构，路径可用棋谱分析页显示的缺失提示复核。分别走一手人机、保存棋谱、启动局面分析并试走候选。围棋人机为九路。
+3. 用隔离的测试数据验证旧棋谱、两种续局和备份恢复。换机时从设置的「本机档案」导出将棋与另外四桌的 JSON。围棋、国际象棋、中国象棋的独立人机续局仍在各自的 WebView 本机存储里，需要带走时先保存到棋谱，导入后可复盘。
+4. 若从另一台机器接开发，优先按本页复测 Mac，再接着做将棋的围玉与居飞车对振飞车课程，以及其他桌的逐手分析和练习扩充。 [将棋教程](roadmap/shogi-curriculum.md) · [五桌开发路线图](roadmap/README.md)
+
+## 历史验证
+
 2026-12-03，代码提交 `666e511`，版本 `0.6.2`，当前验证范围通过。Apple 平台的后续开发目标为 macOS。
 
 ## 已验证

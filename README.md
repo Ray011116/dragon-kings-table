@@ -1,18 +1,28 @@
 # Dragon King’s Table · 竜王の卓
 
-An offline board game app for shogi, chess, Go, xiangqi and four-player riichi mahjong. Windows is the first target.
+An offline board game app for shogi, Go, chess, xiangqi and riichi mahjong. The app targets Windows, Android and macOS.
 
 See the [platform handoff](docs/handoff/README.md) for the latest verification results and follow-up checks.
 
-## Other tables
+## Five tables
+
+Use the table name in the desktop sidebar or the phone’s top bar to switch games. Each table has its own **Play**, **Practice**, and **Records** sections. Choose Simplified Chinese, Japanese or English and an independent startup table in **Settings**. A fresh install starts at the shogi table in Simplified Chinese. Some game screens still use Simplified Chinese.
+
+| Table | Play | Practice |
+| --- | --- | --- |
+| Shogi | Local two-player and CPU | Tsume, daily puzzles, endgames, rules, tactics, Mino castle and an opening against fourth-file rook |
+| Go | Local 9×9, 13×13 and 19×19, plus 9×9 CPU | Liberties, captures, eyes, ko, passing and dead-stone confirmation |
+| Chess | Local two-player and CPU | Checkmate and endgame exercises, castling, en passant and promotion |
+| Xiangqi | Local two-player and CPU | Daily mates, checks and endgames, and interactive beginner rules |
+| Riichi mahjong | One East 1 hand against three local CPUs | Discard and call exercises, plus interactive lessons on discards, riichi and furiten |
 
 Use **保存本局棋谱** for an in-progress snapshot and **本桌棋谱** to replay local records. Completed games are archived automatically. The library accepts PGN for chess, a documented SGF mainline subset for Go, and ICCS coordinate moves for xiangqi. Riichi replays show the East player's information at each decision. Desktop chess replay can analyze a position with a local Stockfish executable. See the [library and review handoff](docs/handoff/roadmap/library-and-review.md) for setup, supported import formats, verification and macOS follow-up.
 
 Desktop replay can also analyze Go with KataGo and xiangqi with Pikafish. The engine and its weights are local resources. Each replay displays its engine path when the files are missing. See the [KataGo setup](docs/handoff/roadmap/go.md) and [Pikafish setup](docs/handoff/roadmap/xiangqi.md).
 
-Open **其他棋桌** on the home screen to play same-screen chess, Go or xiangqi, or take the East seat against three local computer players in a single East 1 mahjong hand. Chess includes move-by-move review. Go offers 9×9, 13×13 and 19×19 boards with area scoring and agreed dead stones. Xiangqi explains its simplified repetition ruling at the table. Each table saves its most recent game independently in the local WebView profile.
+Desktop CPU play uses local Stockfish, KataGo and Pikafish for chess, Go and xiangqi. Android uses built-in offline opponents for these three games. The app identifies the active opponent. Local and CPU games have separate resume slots for shogi, chess, Go and xiangqi.
 
-To move these four tables to another device, open **本机档案 → 四桌跨设备备份 → 导出四桌备份**. The JSON file contains the record libraries with their save dates, the latest game at each table and any records still waiting to be archived. On the destination, use **选择四桌备份**, review the per-table changes, then confirm. Empty slots can resume the incoming game. Occupied slots keep the local game, and every incoming slot is also available as a replay in its table library. Reimporting skips duplicate records. The shogi archive has its own controls on the same page.
+To move records for Go, chess, xiangqi and mahjong, open **Settings → Local data and backups → Four-table backup**. The JSON includes the record libraries and original table resume slots. For unfinished Go, chess and xiangqi CPU games, first save a copy to the table’s record library for replay on the destination. Preview and confirm the import. Occupied resume slots keep the local game, and incoming games remain available for replay. The shogi archive has its own controls on the same page.
 
 ## Current milestone · P6 data portability
 
@@ -28,7 +38,7 @@ An in-place upgrade on an ARM64 Android phone preserved existing history, cached
 
 On Windows and macOS, **分析当前局面** in replay shows the position score from the first player's perspective or a forced-mate result. YaneuraOu can return up to three candidate lines. The built-in engine gives one suggested move when YaneuraOu is unavailable. Select a line to try it in a separate variation. Analysis follows the current position until you stop it or leave replay. This works both on local records and on imported KIF or CSA records.
 
-Practice includes 30 original tsume puzzles, five CPU endgame positions, four interactive rules lessons, and three tactics lessons. Tsume practice verifies forced mates, offers hints and a move-by-move answer, and accepts valid alternative solutions. The app saves completion locally and upgrades existing match archives in place.
+Shogi practice includes 30 original tsume puzzles, five CPU endgame positions, four interactive rules lessons, and six tactics and opening lessons. Tsume practice verifies forced mates, offers hints and a move-by-move answer, and accepts valid alternative solutions. The app saves completion locally and upgrades existing match archives in place. [Shogi curriculum](docs/handoff/roadmap/shogi-curriculum.md)
 
 **每日诘将棋** reads the seven daily puzzles published by shogigame.org, one for each odd mate length from one to thirteen plies. The date follows Japan Time. Downloaded puzzles are grouped newest first and remain playable offline. Missing puzzles can be retried when the network returns. Puzzle data and progress travel with the local backup. [Source](https://shogigame.org/puzzles/daily) · [License notice for previously saved Tanuki puzzles](src/licenses/tanuki-tsume-shogi.txt)
 
@@ -90,6 +100,6 @@ $env:CARGO_PROFILE_DEV_STRIP = 'debuginfo'
 pnpm tauri android build --debug --target aarch64 --apk
 ```
 
-Initialize the native project once, then build again as needed. The launcher assets are generated from `src-tauri/icons/icon.png` with `pnpm tauri icon` and placed in the Android project's `app/src/main/res` directory. Leave screen orientation unlocked. The generated activity handles orientation and window-size changes while the WebView lays out the game for the new dimensions. Rotation keeps the active match and its running clock. Moving the app to the background pauses the match and saves the remaining time.
+Initialize the native project once, then build again as needed. The Android launcher displays **竜王の卓**. The APK build generates launcher assets from the original dragon icon at `src-tauri/icons/icon.png`; run `pnpm android:icons` after initialization to prepare the same assets for Android Studio. Leave screen orientation unlocked. The generated activity handles orientation and window-size changes while the WebView lays out the game for the new dimensions. Rotation keeps the active match and its running clock. Moving the app to the background pauses the match and saves the remaining time.
 
 For a local ARM64 YaneuraOu preview, build the pinned engine with `scripts/build-android-engine.ps1` and pass the resulting executable and a local NNUE file to `scripts/package-android-engine.ps1 -Engine <path> -Weights <path>`. The preview APK is written under `src-tauri/target/p7`. CPU matches and endgames use the bundled engine when available and continue with the Worker after an engine failure.

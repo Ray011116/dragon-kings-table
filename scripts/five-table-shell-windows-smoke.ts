@@ -220,6 +220,13 @@ try {
   await waitVisible(".record-library");
   assert.equal(await web.evaluate('document.querySelector("[data-record-filter]").value'), "no");
 
+  await tap('.desk-bottom [data-route="home"]');
+  await tap('main [data-route="variant-cpu"]');
+  await ui("variant-cpu", "go");
+  await waitVisible('[data-go-cmd="start-cpu"]');
+  await tap(".mobile-deskbar [data-action=shell-back]");
+  await ui("home", "go");
+
   await switchDesk("shogi");
   await screenshot("portrait-shogi-overview");
   await tap('main [data-action="desk-resume"][data-route="local"]');
@@ -238,11 +245,28 @@ try {
   await tap('.desk-bottom [data-route="history"]');
   await ui("history", "shogi");
 
-  for (const [id, practice] of [
-    ["chess", ".ch-practice[open]"], ["xiangqi", ".xq-daily"], ["mahjong", ".mj-practice-heading"],
+  for (const [id, practice, rules, cpu] of [
+    ["chess", ".ch-practice[open]", ".ch-practice", ".ch-cpu"],
+    ["xiangqi", ".xq-daily", ".xq-rule-lessons", ".xq-cpu"],
+    ["mahjong", ".mj-practice-heading", ".mj-practice-heading", undefined],
   ] as const) {
     await switchDesk(id);
+    if (cpu) {
+      await tap('main [data-route="variant-cpu"]');
+      await ui("variant-cpu", id);
+      await waitVisible(cpu);
+      await tap(".mobile-deskbar [data-action=shell-back]");
+      await ui("home", id);
+    } else {
+      assert.equal(await web.count('main .desk-cards [data-action="navigate"]'), 1);
+      assert.equal(await web.text('main .desk-cards [data-route="variant-play"] strong'), "人机对弈");
+    }
     await tap('.desk-bottom [data-route="practice"]');
+    await tap('main [data-route="variant-rules"]');
+    await ui("variant-rules", id);
+    await waitVisible(rules);
+    await back();
+    await ui("practice", id);
     await tap('main [data-route="variant-practice"]');
     await waitVisible(practice);
     await back();

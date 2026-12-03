@@ -1,8 +1,13 @@
 # Android 验证交接
 
-## 五棋桌公共导航试用版
+## 五棋桌真机验收
 
-Windows 构建主机通过 ARM64 Debug APK，Android 系统返回通过 Tauri 应用事件接公共导航。根页取消监听以交还系统。320、390 和 430 CSS px 的触控和应用内返回验证使用 Windows WebView2。调试包留待统筹的真机验收。[公共导航交接](roadmap/table-shell.md)
+2026-12-04，PNM-AN10、ARM64，竖屏 WebView 为 360 × 806 CSS px，应用提交 `1b3ef83`，独立 Debug QA 包 `com.ray011116.dragon_kings_table.qa`。使用 USB 串行验收，WebView 模拟离线。
+
+- 验证中日英切换、日语桌牌的「の」、默认棋桌在退到后台并重启后保留、系统返回和棋桌切换。
+- 围棋验证九路教程、边角触控、同屏续局、基础 CPU 应手、SQLite 归档和逐手复盘。国际象棋及中国象棋均验证新手规则、同屏落子和基础 CPU 应手。日本麻将验证新手规则与三家 CPU 对局。将棋验证离线 CPU 应手、战术教程及对四间飞车的入口。
+- 调试时紧贴语言变更强制结束进程，Chromium 的 WebView 存储曾保留上一次语言。正常退到后台再重启通过。五桌最新版覆盖升级、旋转、系统字号与手势返回待后续专项。
+- 构建使用 Android Studio JBR、SDK Platform 37、NDK 30.0.16248370。可用独立包名重跑。 [真机脚本](../../scripts/five-table-android-smoke.ts) · [公共导航](roadmap/table-shell.md)
 
 ## 0.9.1 真机验证结果
 

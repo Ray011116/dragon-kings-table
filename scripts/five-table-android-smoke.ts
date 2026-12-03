@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { setTimeout as sleep } from "node:timers/promises";
 import { Square } from "../src/shogi";
 import { connectToApp, openPort, wait } from "./windows-app-test";
 
@@ -124,11 +125,15 @@ try {
   await page("home", "mahjong");
 
   web!.ws.close();
+  // Background the activity first so WebView can persist its localStorage writes.
+  adb("shell", "input", "keyevent", "KEYCODE_HOME");
+  await sleep(6_000);
   adb("shell", "am", "force-stop", packageName);
   launch();
   await connect();
   await page("home", "go");
   assert.equal(await web!.text(".mobile-desk strong"), "天元之桌");
+  console.log("Android table names, languages, default table and system Back passed.");
   await tap('.desk-bottom [data-route="practice"]');
   await tap('main [data-route="variant-practice"]');
   await wait(() => visible(".go-lessons"), "Go entry-level lessons");
@@ -155,6 +160,15 @@ try {
   await matchText(".go-cpu", /基础电脑/, "Android Go opponent");
   await tap('[data-go-cmd="save-cpu"]');
   await matchText("[data-go-cpu-feedback]", /已保存/, "Go computer match archived");
+  await tap('[data-record-tool="library"]');
+  await page("variant-records", "go");
+  await tap("[data-table-open]");
+  await wait(() => visible(".go-replay"), "Go archive replay");
+  await tap('.go-replay [data-go-cmd="next"]');
+  await wait(async () => await web!.count(".go-replay .go-stone") === 1, "first move in Go replay");
+  back();
+  await wait(() => visible(".record-library"), "Android Back from Go replay");
+  console.log("Android Go lesson, edge touch, local resume, offline computer and SQLite replay passed.");
 
   await switchDesk("chess");
   await openRules("chess", ".ch-practice");
@@ -170,6 +184,7 @@ try {
   await tap('.ch-cpu [data-chess-square="e4"]');
   await wait(() => visible('[data-chess-cpu-action="seek-2"]'), "chess computer reply");
   await matchText(".ch-cpu", /基础电脑/, "Android chess opponent");
+  console.log("Android chess lesson, local move and offline computer passed.");
 
   await switchDesk("xiangqi");
   await openRules("xiangqi", ".xq-rule-lessons");
@@ -185,6 +200,7 @@ try {
   await tap('.xq-cpu [data-xq-point="45"]');
   await matchText(".xq-cpu .xq-round", /2 手/, "Xiangqi computer reply");
   await matchText("[data-xq-cpu-source]", /基础电脑/, "Android Xiangqi opponent");
+  console.log("Android Xiangqi lesson, local move and offline computer passed.");
 
   await switchDesk("mahjong");
   assert.equal(await web!.count('main .desk-cards [data-action="navigate"]'), 1);
@@ -195,6 +211,7 @@ try {
   const deal = await wait(mahjongSnapshot, "initial Mahjong deal saved");
   await tap('button[data-mj^="discard:"]:enabled');
   await wait(async () => await mahjongSnapshot() !== deal, "Mahjong discard saved");
+  console.log("Android riichi lesson and CPU hand passed.");
 
   await switchDesk("shogi");
   await tap('main [data-route="cpu"]');
@@ -206,6 +223,7 @@ try {
   await page("home", "shogi");
   await tap('.desk-bottom [data-route="practice"]');
   await tap('main [data-route="lessons"]');
+  assert.equal(await web!.count('[data-action="training-open"][data-id="opening-against-fourth-file"]'), 1);
   await tap('[data-action="training-open"][data-id="tactic-interpose"]');
   await matchText("main h1", /合驹解王手/, "shogi tutorial available");
 

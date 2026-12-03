@@ -1,5 +1,9 @@
 # Windows 验证交接
 
+## 五棋桌集成验证
+
+2026-12-04，Windows 11 x64，提交 `1b3ef83` 的 Tauri Debug 版。TypeScript 247 项和 Rust 26 项通过。使用原生 WebView2 验证五桌入口、桌牌和三种语言，覆盖 320／390／430 CSS px 竖屏。Stockfish 和皮卡鱼验证两种执棋方、暂停恢复与棋谱；围棋六课在 360 px 断网下验证；将棋 30 道诘题、10 门课和残局专项通过。新版 Windows 安装包待验收。 [五桌脚本](../../scripts/five-table-shell-windows-smoke.ts) · [将棋脚本](../../scripts/p3-windows-smoke.ts)
+
 ## 0.9.1 验证结果
 
 2026-12-03，Windows 11 x64，构建提交 `8c5ac96`。精简 NSIS 包安装到临时目录，应用测试使用独立存档。
