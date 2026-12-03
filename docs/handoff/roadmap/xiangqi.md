@@ -1,7 +1,84 @@
 # 中国象棋开发交接
 
-基线提交 `158a29d`。阶段 1 任务已排入本轮，统筹验收前状态为待验证。
+基线提交 `158a29d`。阶段 1 已于 2026-12-03 在 Windows x64 实测，待统筹验收。后续顺序和跨玩法接口见[总计划](README.md)。
 
-用官方 Pikafish 与自有短棋谱做独立的离线 UCI 评分验证，实测红黑视角、FEN/ICCS 坐标、实走与候选、NNUE 及桌规差异。记录准确的引擎和权重取得及 Mac 重跑步骤。与国际象棋线并行，不改公共协议层。
+## 官方引擎与权重
 
-后续顺序和跨玩法接口见[总计划](README.md)。本文件持续记录实现入口、证据、平台差异及下一步。
+使用官方 `Pikafish-2026-09-06` 发行版，UCI 握手返回 `Pikafish 2026-09-06`。源码固定至 `4c17cee11f888ae1d48a9494f2e2239f019f0a1f`。同一压缩包内含 Windows x86-64 和 macOS 双架构可执行文件、配套 `pikafish.nnue`、许可和使用说明。取发行包内的匹配权重，滚动更新的 `master-net` 适用于随 master 更新的构建。[官方发行页](https://github.com/official-pikafish/Pikafish/releases/tag/Pikafish-2026-09-06) · [官方源码](https://github.com/official-pikafish/Pikafish/tree/4c17cee11f888ae1d48a9494f2e2239f019f0a1f) · [权重版本说明](https://github.com/official-pikafish/Pikafish/issues/130)
+
+| 文件 | SHA-256 |
+| --- | --- |
+| `Pikafish.2026-09-06.7z` | `41952bbfe2520faceb5902c69e6ab4845cc999841d2b49a95cc1be7867a25e5b` |
+| `pikafish.nnue`（50,706,378 字节） | `7d13d73569a9b571ba0eb20cf1596247bc2a42738967e61afef6482b231e900e` |
+| `Pikafish-Windows-x86-64-universal.exe` | `0d57d64c212e78f96cba9e5e4f140d8872f8faa42ea631a27ab6c5db08509da3` |
+| `Pikafish-MacOS-universal` | `3a11f9034ef723bb4068e4cf88a79a12d99507474ba118fa916ec2cecd4f4abe` |
+
+代码采用 GPL-3.0-or-later。发行包的 NNUE 权重采用独立许可，商用须获许可，并限制为合法用途。探针由执行者提供本地文件，仓库不内置二进制或权重。[固定版本源码许可](https://github.com/official-pikafish/Pikafish/blob/4c17cee11f888ae1d48a9494f2e2239f019f0a1f/src/uci.cpp) · [官方 NNUE 许可](https://github.com/official-pikafish/Networks#nnue-license)
+
+## Windows 离线实测
+
+使用 [象棋探针](../../../scripts/analysis/xiangqi/probe.ts) 从标准开局重放自编四手棋谱 `b2b9 a9b9 h2e2 h9g7`，不依赖任何外部棋谱。CPU 为 Ryzen 7 9800X3D，Node 24.22.3。用仓库已有 [AppContainer 启动器](../../../scripts/windows-no-network.cs) 限制真实 Pikafish 进程的网络权限。每次搜索配置单线程、16 MiB 哈希、15,000 节点，发 `ucinewgame` 后重新载入初始 FEN 加行棋历史。每条 UCI 请求限时 12 秒。这次 12 次四手评分搜索各耗时约 9–13 毫秒，计时从发搜索命令到 `bestmove`，不含冷启动和文件校验，也不是基准测试。
+
+- **坐标与局面**。ICCS 为 `a0` 到 `i9`，红方底线为 0，桌面数组第 0 行是黑方底线。FEN 由黑方向红方列出横排，红子大写，`w` 为红走、`b` 为黑走，马和象用 `n`、`b`。用 Pikafish 的 `d` 对照每手前和谱末 FEN 的棋子布局与行棋方。所有输出的候选变化逐着按桌面基础走法复核。首手炮隔子吃马后，引擎返回 `rCbakabnr/9/1c5c1/p1p1p1p1p/9/9/P1P1P1P1P/7C1/9/RNBAKABNR b - - 0 1`。[固定版本坐标及 UCI 源码](https://github.com/official-pikafish/Pikafish/blob/4c17cee11f888ae1d48a9494f2e2239f019f0a1f/src/uci.cpp)
+- **实走与候选**。同一根局面分别跑单候选、以 `searchmoves` 限制实走的单候选、双候选。保留各自的深度、节点、分数类型、界值与走法序列。红方首手 `b2b9` 缺席双候选，但受限搜索返回了该着的评分与变化。双候选和单候选预算各自独立，排序可以不同。[官方 UCI 命令](https://github.com/official-pikafish/Pikafish/wiki/UCI-%26-Commands)
+- **评分视角**。原始分数以行棋方为正向，固定红方视角时，黑方分数取反，上界、下界互换。表中的差值取两次单候选的最深共同深度且均为精确分数。实走和同深度最佳着相同时，差值记 0。若没有同深度精确分，或任一分数为将杀，差值留空。Pikafish 的 `cp` 按引擎模型归一化。此轮小预算的微小差值保留原值供排查，暂未设置失误阈值。[固定版本分数转换源码](https://github.com/official-pikafish/Pikafish/blob/4c17cee11f888ae1d48a9494f2e2239f019f0a1f/src/uci.cpp)
+- **NNUE 与杀分**。搜索确认加载了显式指定的发行版权重，UCI 报告 `64MiB, (62083, 1024, 32, 32, 1)`。换成损坏文件后引擎报参数不兼容并退出。原创双车杀局中，红方走 `a7a9`、黑方走 `a2a0` 各得到行棋方视角 `mate +1`，固定红方后依次为 `+1`、`-1`。
+
+| 手数 | 实走 | 双候选 | 比较深度 | 同深度最佳着 | 最佳／实走（行棋方 cp） | 最佳／实走（红方 cp） | 行棋方差值（cp） |
+| --- | --- | --- | ---: | --- | ---: | ---: | ---: |
+| 1 红 | `b2b9` | `h2e2`、`b2e2` | 10 | `b2e2` | +40 / −122 | +40 / −122 | 162 |
+| 2 黑 | `a9b9` | `a9b9`、`b7e7` | 10 | `a9b9` | +134 / +154 | −134 / −154 | 0 |
+| 3 红 | `h2e2` | `b0c2`、`g3g4` | 8 | `b0c2` | −128 / −133 | −128 / −133 | 5 |
+| 4 黑 | `h9g7` | `h9g7`、`b7e7` | 10 | `h7e7` | +178 / +176 | −178 / −176 | 2 |
+
+### 重复局面
+
+实测兵九进一后双马往返，在第 8 手后的同一根局面指定第 9 手 `c2b0`。提交完整历史时，Pikafish 对该着返回精确 `cp 0`，PV 只含 `c2b0`，共搜索 246 节点。改用引擎自己生成的同一根 FEN 并移除历史，返回 `cp -9 upperbound`，PV 继续到 `h7e7`。两者均保留 FEN 的计数。桌规第 9 手到达第三次重复时仍可下，第 13 手到达第四次才判和。Pikafish 的固定版本源码另含长捉、60 回合限着、子力不足及搜索内部重复判定。UCI 握手中没有重复规则切换项。后续分析应保存完整历史和桌规版本，局终由桌面规则裁定，界面将规则差异标为引擎判断。[固定版本规则源码](https://github.com/official-pikafish/Pikafish/blob/4c17cee11f888ae1d48a9494f2e2239f019f0a1f/src/position.cpp)
+
+## 重跑
+
+在仓库根目录安装锁定依赖后运行以下命令。两份测试共 20 项全部通过，覆盖 ICCS、FEN、分数处理、规则和存档。项目 `tsc --noEmit` 通过，全量 `pnpm test` 通过 127 项，另有 1 项外置 Stockfish 测试跳过。末行执行的是真实引擎探针。
+
+```powershell
+pnpm install --frozen-lockfile
+pnpm exec tsx --test tests/variant-xiangqi-analysis.test.ts tests/variant-xiangqi.test.ts
+$pikafish = Join-Path $env:TEMP 'dkt-pikafish-2026-09-06'
+New-Item -ItemType Directory -Force -Path $pikafish | Out-Null
+$archive = Join-Path $pikafish 'Pikafish.2026-09-06.7z'
+$url = 'https://github.com/official-pikafish/Pikafish/releases/download/Pikafish-2026-09-06/Pikafish.2026-09-06.7z'
+Invoke-WebRequest -Uri $url -UseBasicParsing -OutFile $archive
+if ((Get-FileHash $archive).Hash -ne '41952bbfe2520faceb5902c69e6ab4845cc999841d2b49a95cc1be7867a25e5b') { throw 'SHA-256 mismatch' }
+tar.exe -xf $archive -C $pikafish
+pnpm exec tsx scripts/analysis/xiangqi/probe.ts (Join-Path $pikafish 'Pikafish-Windows-x86-64-universal.exe') (Join-Path $pikafish 'pikafish.nnue')
+```
+
+复现 Windows 无网络权限的运行时，在执行上述命令的 PowerShell 会话中执行下列命令，再重复最后一条探针命令。`$pikafish` 指向上述专用临时目录。JSON 中 `host.useOfflineLauncher` 为 `true`。
+
+```powershell
+$csc = Join-Path $env:WINDIR 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
+$launcher = Join-Path $pikafish 'windows-no-network.exe'
+& $csc /nologo "/out:$launcher" (Resolve-Path 'scripts/windows-no-network.cs').Path
+icacls.exe $pikafish /grant '*S-1-15-2-1:(OI)(CI)(RX)'
+$env:PIKAFISH_OFFLINE_LAUNCHER = $launcher
+```
+
+### 换到 Mac 的第一步
+
+先用同一份官方压缩包，把 Mac 可执行文件和 NNUE 放到仓库外。已检查归档内 Mac 文件头包含 x86-64、arm64，Mac 上的实际启动和评分待测。以下命令在已安装 Node、pnpm 和 `7zz` 的 Mac 上，从项目根目录执行。首次下载后可断网运行探针。
+
+```sh
+pnpm install --frozen-lockfile
+pnpm exec tsx --test tests/variant-xiangqi-analysis.test.ts tests/variant-xiangqi.test.ts
+pikafish=$(mktemp -d)
+archive="$pikafish/Pikafish.2026-09-06.7z"
+curl -fL 'https://github.com/official-pikafish/Pikafish/releases/download/Pikafish-2026-09-06/Pikafish.2026-09-06.7z' -o "$archive"
+printf '%s  %s\n' '41952bbfe2520faceb5902c69e6ab4845cc999841d2b49a95cc1be7867a25e5b' "$archive" | shasum -a 256 -c
+7zz x "$archive" "-o$pikafish" 'Pikafish-MacOS-universal' 'pikafish.nnue'
+chmod +x "$pikafish/Pikafish-MacOS-universal"
+uname -m
+file "$pikafish/Pikafish-MacOS-universal"
+shasum -a 256 "$pikafish/Pikafish-MacOS-universal" "$pikafish/pikafish.nnue"
+pnpm exec tsx scripts/analysis/xiangqi/probe.ts "$pikafish/Pikafish-MacOS-universal" "$pikafish/pikafish.nnue"
+```
+
+Apple Silicon 先原生跑，记录主机架构、哈希、NNUE 日志、双方评分符号、将杀和第三次重复。Intel 真机和 Rosetta 结果分开记。本轮未验证 Mac 签名与系统放行、Android、正式棋谱导入、整局性能或完整竞赛裁定。探针独立于应用协议层，未接入人机、复盘或讲评 UI。
