@@ -1,7 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
 import "./go.css";
-import { boardHtml, button, moveBoardFocus, toggleZoom } from "./board-ui";
+import { boardHtml, button, counts, moveBoardFocus, stats, toggleZoom } from "./board-ui";
 import { mountLessons } from "./lesson-ui";
+import { mountCpu } from "./cpu-ui";
 import {
   applyAction, black, createGame, other, restoreGame, saveGame, score, sizes, white,
   type Action, type Game, type Size,
@@ -11,25 +12,14 @@ import { comparisonGap, coordinateOf as coord, createReviewAnalysis, recordedMov
 
 export { describeRecord } from "./record";
 export { importLabel, importRecord } from "./sgf";
+export { mountCpu, type GoCpuOptions } from "./cpu-ui";
+export { goCpuStorageKey, restoreCpuMatch } from "./cpu";
 
 interface Slot { read(): string | null; write(value: string, finished?: boolean): void }
 function sizeOptions(size: Size) {
   return `<label class="go-select">棋盘大小<select data-go-size>${sizes.map(n =>
     `<option value="${n}"${n === size ? " selected" : ""}>${n} 路</option>`).join("")}</select></label>`;
 }
-
-function counts(game: Game, result: ReturnType<typeof score>) {
-  const rows = ([black, white] as const).map(color =>
-    `<tr><th scope="row">${names[color]}</th><td>${result.stones[color]}</td><td>${result.territory[color]}</td>
-    <td>${color === black ? result.blackTotal : result.whiteTotal}</td></tr>`).join("");
-  return `<table class="go-count"><caption>${game.phase === "review" ? "数子预览" : "数子结果"}</caption>
-    <thead><tr><th scope="col">执子</th><th scope="col">活子</th><th scope="col">围空</th><th scope="col">贴后</th></tr></thead>
-    <tbody>${rows}</tbody></table>
-    <p class="go-note">公点 ${result.neutral}，双方均分。黑贴 3¾ 子，归本数 ${game.board.length / 2}。</p>`;
-}
-
-const stats = (game: Game) =>
-  `<div class="go-stats"><span>已下 <b>${game.moves}</b> 手</span><span>黑提 <b>${game.captured[black]}</b></span><span>白提 <b>${game.captured[white]}</b></span></div>`;
 
 export function mount(root: HTMLElement, slot: Slot): () => void {
   const view = document.createElement("section");
@@ -52,7 +42,7 @@ export function mount(root: HTMLElement, slot: Slot): () => void {
   let selected = game?.size ?? 9;
   let cursor = Math.floor(selected * selected / 2);
   view.innerHTML = `<header class="go-heading"><h1>围棋</h1><p>同屏双人 · 中国数子法</p>
-    ${button("lessons", "九路入门教学")}</header>
+    <div class="go-actions">${button("open-cpu", "九路人机对弈")}${button("lessons", "九路入门教学")}</div></header>
     <div class="go-layout"><div class="go-board-panel">
     <div class="go-board-head"><strong data-go-boardname></strong>${button("zoom", "放大棋盘")}</div>
     <div class="go-scroll"><div data-go-board></div></div></div>
@@ -146,6 +136,17 @@ export function mount(root: HTMLElement, slot: Slot): () => void {
     render();
   }
   let closeLessons: (() => void) | undefined;
+  let closeCpu: (() => void) | undefined;
+  function openCpu() {
+    if (closeCpu) return;
+    view.hidden = true;
+    closeCpu = mountCpu(root, { onBack: () => {
+      closeCpu?.();
+      closeCpu = undefined;
+      view.hidden = false;
+      get<HTMLButtonElement>('[data-go-cmd="open-cpu"]').focus();
+    } });
+  }
   function openLessons() {
     if (closeLessons) return;
     view.hidden = true;
@@ -167,6 +168,7 @@ export function mount(root: HTMLElement, slot: Slot): () => void {
       return;
     }
     switch (target.dataset.goCmd) {
+      case "open-cpu": openCpu(); break;
       case "lessons": openLessons(); break;
       case "start": if (stored !== null || loadFailed) openPrompt("new"); else start(selected); break;
       case "new": openPrompt("new"); break;
@@ -204,6 +206,7 @@ export function mount(root: HTMLElement, slot: Slot): () => void {
     view.removeEventListener("change", change);
     view.removeEventListener("keydown", keydown);
     closeLessons?.();
+    closeCpu?.();
     if (dialog.open) dialog.close();
     view.remove();
   };

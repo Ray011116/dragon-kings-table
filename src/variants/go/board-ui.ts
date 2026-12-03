@@ -1,4 +1,4 @@
-import { black, type Game, type Size, type score } from "./rules";
+import { black, white, type Game, type Size, type score } from "./rules";
 import { isFinished, names } from "./record";
 import { coordinateOf as coord, gtpColumns } from "./review-analysis";
 
@@ -61,3 +61,16 @@ export function moveBoardFocus(board: HTMLElement, event: KeyboardEvent, size: S
   next.focus();
   return cursor;
 }
+
+export function counts(game: Game, result: ReturnType<typeof score>) {
+  const rows = ([black, white] as const).map(color =>
+    `<tr><th scope="row">${names[color]}</th><td>${result.stones[color]}</td><td>${result.territory[color]}</td>
+    <td>${color === black ? result.blackTotal : result.whiteTotal}</td></tr>`).join("");
+  return `<table class="go-count"><caption>${game.phase === "review" ? "数子预览" : "数子结果"}</caption>
+    <thead><tr><th scope="col">执子</th><th scope="col">活子</th><th scope="col">围空</th><th scope="col">贴后</th></tr></thead>
+    <tbody>${rows}</tbody></table>
+    <p class="go-note">公点 ${result.neutral}，双方均分。黑贴 3¾ 子，归本数 ${game.board.length / 2}。</p>`;
+}
+
+export const stats = (game: Game) =>
+  `<div class="go-stats"><span>已下 <b>${game.moves}</b> 手</span><span>黑提 <b>${game.captured[black]}</b></span><span>白提 <b>${game.captured[white]}</b></span></div>`;

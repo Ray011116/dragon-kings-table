@@ -92,6 +92,7 @@
 .go-table .go-comparison-scores dt { color: #e8c797; }
 .go-table .go-comparison-scores dd { margin: 3px 0 7px; font-size: 13px; }
 .go-table .go-heading .go-btn { margin-top: 10px; }
+[data-table-root]:has(.go-cpu) > .table-record-tools [data-record-tool="save"] { display: none; }
 .go-lessons [data-go-lesson-title] { margin: 16px 0 0; font-size: 18px; }
 .go-lessons [data-go-lesson-prompt] { margin: 0 0 10px; line-height: 1.6; }
 .go-lessons .go-lesson-feedback { margin: 10px 0 0; color: #f0c891; line-height: 1.6; }
