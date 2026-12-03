@@ -115,6 +115,24 @@ pnpm exec tsx --test tests/variant-go-review.test.ts
 
 Windows x64 调试版使用真实 KataGo CPU 进程通过。360 像素 WebView2 界面验证了分析、点选推荐、试走后的二次分析、含停着的局面、清空后回到同一手、终局边界和 SQLite 棋谱数与实战存档不变。浏览器 IPC 替身另外验证了取消时传入原请求 ID，延迟返回也不会覆盖新局面。新增 5 项规则与协议测试通过。macOS 实机、发布构建、长局性能和整局评分待测。
 
+### 比较正谱下一手
+
+从「围棋 → 本桌棋谱」打开棋谱，定位到要检查的着手**之前**，点击「比较正谱下一手」。两着的目差和胜率按黑方视角显示，每着同时显示自身访问数。损目和胜率下降则按当时行棋方计算，胜率差用百分点；搜索波动下的负值保留为估计差值。
+
+先从同次搜索的合法候选里找实走，包含界面未列出的候选。实走未获得访问时，以完全相同的着前历史、规则和 128 visits 上限补搜，使用 KataGo `allowMoves` 仅在根层允许实走。两次结果都需通过手数和行棋方核对，补搜还需返回相同的 `rootInfo.thisHash` 且实走确有访问。未取得匹配数据时，实走评分和差值留空。两着虽然根预算相同，实际访问数可能不同。本功能只搜索当前一手。
+
+停着可作为正谱下一手，含单停的着前局面也可搜索。死子确认、终局、争议续弈、没有下一着或临时试走时按相应边界禁用比较。切换手数、离开、试走或取消会使本轮请求失效，若已启动补搜则取消补搜的请求 ID。
+
+Windows x64 调试版离线 WebView2 实测用官方 KataGo v1.18.1 Eigen AVX2 和 g170 b6c96 小权重（下载地址和 SHA-256 见本页第一节）。自有短谱 `(;FF[4]GM[1]SZ[9]KM[7.5];B[dd];W[aa];B[];W[])` 的一次运行中，黑方 D6 复用 15 次访问的候选，白方 A9 和黑方停着各补搜 127 次访问，白方停着在一次停着之后复用 1 次访问的候选。复验还覆盖取消、换手、试走和返回时清理结果、无后续着、实战槽与棋谱库保持完整。根匹配失败和补搜错误用专项测试覆盖。前端与原生调试构建通过，全仓 TypeScript 测试 202 项通过、2 项跳过，Rust 25 项通过。macOS、Android 和发行包待验证。
+
+```powershell
+pnpm test
+cargo test --locked --manifest-path src-tauri/Cargo.toml
+pnpm exec tauri build --debug --no-bundle
+$stage = Join-Path $env:TEMP 'dragon-table-katago-v1.18.1'
+pnpm exec tsx tests/variant-go-compare.ui.ts src-tauri/target/debug/dragon-kings-table.exe (Join-Path $stage 'engine') (Join-Path $stage 'kata1-b6c96-s175395328-d26788732.txt.gz')
+```
+
 ## 阶段 4 · 九路入门教学
 
 从「围棋」点「九路入门教学」，可独立选择四道原创练习。找气题点选最后一口气；提子题落下黑子并提掉整串白子；做眼题把三个相连的空点隔成两个真眼；假眼题用白子试下角上的空点，亲手提掉旁边的一颗黑子。点选后会显示原因或提示，可用「重试本题」恢复局面，或用「返回围棋桌」继续原对局。

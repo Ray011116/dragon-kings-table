@@ -1,4 +1,4 @@
-import { applyAction, black, type Game, type Size } from "./rules";
+import { applyAction, black, type Action, type Color, type Game, type Size } from "./rules";
 
 export const gtpColumns = "ABCDEFGHJKLMNOPQRST";
 export const coordinateOf = (point: number, size: Size) =>
@@ -11,16 +11,28 @@ export interface Candidate extends Metrics {
   order: number;
   action: TrialAction;
 }
-interface ReviewResult { root: Metrics; candidates: Candidate[] }
+interface ReviewResult {
+  root: Metrics;
+  rootHash: string | null;
+  candidates: Candidate[];
+  recordedCandidate: Candidate | null;
+}
+export interface MoveComparison {
+  move: string;
+  turn: Color;
+  best: Candidate | null;
+  actual: Candidate | null;
+  source: "candidate" | "restricted" | null;
+}
 interface SearchInput { size: Size; moves: string[] }
 interface Transport {
-  search(input: SearchInput & { requestId: string }): Promise<unknown>;
+  search(input: SearchInput & { requestId: string; onlyMove?: string }): Promise<unknown>;
   cancel(requestId: string): Promise<unknown>;
 }
 type ReviewState =
   | { status: "idle" }
   | { status: "pending"; requestId: string }
-  | { status: "ready"; result: ReviewResult }
+  | { status: "ready"; result: ReviewResult; comparison: MoveComparison | null }
   | { status: "error"; message: string };
 
 export function reviewBoundary(game: Game): string | null {
@@ -41,6 +53,18 @@ export function searchInput(game: Game): SearchInput {
     throw new Error("此围棋局面无法转换为 KataGo 着手序列。");
   });
   return { size: game.size, moves };
+}
+
+export function recordedMove(game: Game, next: Action | undefined): string | null {
+  if (reviewBoundary(game)) return null;
+  if (next?.type === "pass") return "pass";
+  return next?.type === "play" ? coordinateOf(next.point, game.size) : null;
+}
+
+export function comparisonGap({ turn, best, actual }: MoveComparison) {
+  if (!best || !actual) return null;
+  const sign = turn === black ? 1 : -1;
+  return { points: sign * (best.scoreLead - actual.scoreLead), percentagePoints: sign * (best.winrate - actual.winrate) * 100 };
 }
 
 export function tryReviewMove(game: Game, action: TrialAction): Game {
@@ -72,7 +96,7 @@ function actionAt(move: unknown, size: Size): TrialAction | null {
   return { type: "play", point: y * size + x };
 }
 
-export function readReviewResult(raw: unknown, game: Game): ReviewResult {
+export function readReviewResult(raw: unknown, game: Game, recorded?: string): ReviewResult {
   const reply = fields(raw);
   const rootInfo = fields(reply?.rootInfo);
   const root = rootInfo && metrics(rootInfo);
@@ -93,14 +117,18 @@ export function readReviewResult(raw: unknown, game: Game): ReviewResult {
   }
   options.sort((a, b) => a.order - b.order);
   const candidates: Candidate[] = [];
+  let recordedCandidate: Candidate | null = null;
   for (const candidate of options) {
+    if (candidates.length === 5 && candidate.move !== recorded) continue;
     if (candidates.some(item => item.move === candidate.move)) continue;
     const fork = structuredClone(game);
     if (applyAction(fork, candidate.action)) continue;
-    candidates.push(candidate);
-    if (candidates.length === 5) break;
+    if (candidates.length < 5) candidates.push(candidate);
+    if (candidate.move === recorded) recordedCandidate ??= candidate;
+    if (candidates.length === 5 && (!recorded || recordedCandidate)) break;
   }
-  return { root, candidates };
+  const rootHash = typeof rootInfo.thisHash === "string" && rootInfo.thisHash.length > 0 ? rootInfo.thisHash : null;
+  return { root, candidates, rootHash, recordedCandidate };
 }
 
 /** A cancellation invalidates the callback locally even if the native search already finished. */
@@ -112,17 +140,38 @@ export function createReviewAnalysis(transport: Transport, changed: () => void, 
     if (previous.status === "pending") void transport.cancel(previous.requestId).catch(() => {});
   }
 
-  async function search(game: Game) {
+  async function search(game: Game, recorded?: string) {
     if (state.status === "pending") return;
     const input = searchInput(game);
-    const requestId = nextId();
-    const pending: ReviewState = { status: "pending", requestId };
+    const pending: ReviewState = { status: "pending", requestId: nextId() };
     state = pending;
     changed();
     try {
-      const raw = await transport.search({ ...input, requestId });
+      const raw = await transport.search({ ...input, requestId: pending.requestId });
       if (state !== pending) return;
-      state = { status: "ready", result: readReviewResult(raw, game) };
+      const result = readReviewResult(raw, game, recorded);
+      let comparison: MoveComparison | null = null;
+      if (recorded) {
+        const best = result.candidates[0] ?? null;
+        let actual = result.recordedCandidate;
+        let source: MoveComparison["source"] = actual ? "candidate" : null;
+        if (!actual && best && result.rootHash) {
+          pending.requestId = nextId();
+          try {
+            const forcedRaw = await transport.search({ ...input, onlyMove: recorded, requestId: pending.requestId });
+            if (state !== pending) return;
+            const forced = readReviewResult(forcedRaw, game, recorded);
+            if (forced.rootHash === result.rootHash && forced.recordedCandidate) {
+              actual = forced.recordedCandidate;
+              source = "restricted";
+            }
+          } catch {
+            if (state !== pending) return;
+          }
+        }
+        comparison = { move: recorded, turn: game.turn, best, actual, source };
+      }
+      state = { status: "ready", result, comparison };
     } catch (error) {
       if (state !== pending) return;
       state = { status: "error", message: error instanceof Error ? error.message : String(error) };

@@ -7,7 +7,7 @@ import {
   type Action, type Game, type Size,
 } from "./rules";
 import { gameResult, isFinished, names, replayRecord } from "./record";
-import { coordinateOf as coord, createReviewAnalysis, reviewBoundary, tryReviewMove } from "./review-analysis";
+import { comparisonGap, coordinateOf as coord, createReviewAnalysis, recordedMove, reviewBoundary, tryReviewMove, type MoveComparison } from "./review-analysis";
 
 export { describeRecord } from "./record";
 export { importLabel, importRecord } from "./sgf";
@@ -227,6 +227,26 @@ function assessment(info: { scoreLead: number; winrate: number; visits: number }
   return `${lead} 目 · 胜率 ${(info.winrate * 100).toFixed(1)}% · ${info.visits} 次访问`;
 }
 
+function comparisonHTML(comparison: MoveComparison) {
+  const { move, best, actual, source, turn } = comparison;
+  const label = (vertex: string) => vertex === "pass" ? "停着" : vertex;
+  const gap = comparisonGap(comparison);
+  return `<section data-go-comparison>
+    <h3>推荐着与正谱下一手</h3>
+    <p class="go-note">两着评分均为黑方视角，访问数为该候选的实际访问数。</p>
+    <dl class="go-comparison-scores">
+      <dt>推荐着${best ? " · " + label(best.move) : ""}</dt>
+      <dd>${best ? assessment(best) : "暂无评分"}</dd>
+      <dt>正谱下一手 · ${label(move)}</dt>
+      <dd data-go-recorded-score>${actual ? assessment(actual) +
+        (source === "restricted" ? " · 同预算补搜" : " · 同次搜索候选") : "暂无评分"}</dd>
+    </dl>
+    <p class="go-note" data-go-comparison-gap>${gap
+      ? `${names[turn]}损目 ${gap.points.toFixed(1)} 目 · 胜率下降 ${gap.percentagePoints.toFixed(1)} 个百分点`
+      : "当前缺少可比的两着评分。"}</p>
+  </section>`;
+}
+
 export function mountReplay(root: HTMLElement, raw: string): () => void {
   const replay = replayRecord(raw);
   const view = document.createElement("section");
@@ -242,9 +262,10 @@ export function mountReplay(root: HTMLElement, raw: string): () => void {
     <div class="go-status" role="status"></div><div data-go-frame></div>
     <section class="go-analysis" data-go-analysis aria-label="KataGo 分析">
     <h2>局面分析</h2><div class="go-actions">
-    ${button("analyze", "KataGo 分析")}${button("cancel-analysis", "取消分析")}
+    ${button("analyze", "KataGo 分析")}${button("compare", "比较正谱下一手")}${button("cancel-analysis", "取消分析")}
     ${button("trial", "开始试走")}${button("trial-pass", "试走停着")}${button("clear-trial", "清空试走")}</div>
     <p class="go-note" data-go-analysis-notice role="status"></p>
+    <p class="go-note" data-go-comparison-hint></p>
     <div data-go-analysis-output aria-live="polite"></div></section></aside></div>`;
   const get = <T extends Element>(selector: string) => view.querySelector<T>(selector)!;
   const slider = get<HTMLInputElement>("input");
@@ -257,11 +278,13 @@ export function mountReplay(root: HTMLElement, raw: string): () => void {
   const next = get<HTMLButtonElement>('[data-go-cmd="next"]');
   const last = get<HTMLButtonElement>('[data-go-cmd="last"]');
   const analyze = get<HTMLButtonElement>('[data-go-cmd="analyze"]');
+  const compare = get<HTMLButtonElement>('[data-go-cmd="compare"]');
   const cancel = get<HTMLButtonElement>('[data-go-cmd="cancel-analysis"]');
   const startTrial = get<HTMLButtonElement>('[data-go-cmd="trial"]');
   const trialPass = get<HTMLButtonElement>('[data-go-cmd="trial-pass"]');
   const clearTrial = get<HTMLButtonElement>('[data-go-cmd="clear-trial"]');
   const analysisNotice = get<HTMLElement>("[data-go-analysis-notice]");
+  const comparisonHint = get<HTMLElement>("[data-go-comparison-hint]");
   const output = get<HTMLElement>("[data-go-analysis-output]");
   let step = 0;
   let trial: Game | null = null;
@@ -290,10 +313,14 @@ export function mountReplay(root: HTMLElement, raw: string): () => void {
     statusPanel.innerHTML = `<h2>${label}</h2><p>${status}</p>${confirmations}`;
     frame.innerHTML = stats(game) + (result ? counts(game, result) : "");
     const blocked = reviewBoundary(game);
+    const upcoming = trial ? null : recordedMove(base, replay.nextAction(step));
     const state = analysis.state;
     const pending = state.status === "pending";
     analyze.disabled = pending || blocked !== null;
     analyze.textContent = pending ? "正在分析…" : "KataGo 分析";
+    compare.disabled = pending || !upcoming;
+    comparisonHint.textContent = blocked ? "" : trial ? "清空试走后可比较正谱下一手。" :
+      upcoming ? "" : "此处没有可比较的正谱下一手。";
     cancel.hidden = !pending;
     startTrial.hidden = !!trial;
     startTrial.disabled = blocked !== null;
@@ -325,6 +352,7 @@ export function mountReplay(root: HTMLElement, raw: string): () => void {
       } else {
         output.insertAdjacentHTML("beforeend", '<p class="go-note">没有符合本桌规则且有访问数的候选着。</p>');
       }
+      if (state.comparison) output.insertAdjacentHTML("beforeend", comparisonHTML(state.comparison));
     }
     const boardFocused = board.contains(document.activeElement);
     board.innerHTML = boardHtml(game, !!trial && !blocked, trial && !blocked ? cursor : null, result, recommendations);
@@ -376,8 +404,15 @@ export function mountReplay(root: HTMLElement, raw: string): () => void {
       case "last": seek(replay.length); break;
       case "zoom": toggleZoom(view, target); break;
       case "analyze": feedback = ""; void analysis.search(trial ?? replay.seek(step)); break;
+      case "compare": {
+        const base = replay.seek(step);
+        const move = !trial && recordedMove(base, replay.nextAction(step));
+        if (move) { feedback = ""; void analysis.search(base, move); }
+        break;
+      }
       case "cancel-analysis": analysis.reset(); render(); analyze.focus(); break;
       case "trial":
+        analysis.reset();
         trial = structuredClone(replay.seek(step));
         feedback = "";
         render();

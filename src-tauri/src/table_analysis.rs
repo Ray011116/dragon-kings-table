@@ -116,33 +116,38 @@ pub async fn xiangqi_review_search(app: AppHandle, moves: Vec<String>, request_i
     }).await.map_err(|e| e.to_string())?
 }
 
-fn go_query(size: u8, moves: &[String]) -> Result<Value, String> {
+fn go_query(size: u8, moves: &[String], only_move: Option<&str>) -> Result<Value, String> {
     const COLUMNS: &str = "ABCDEFGHJKLMNOPQRST";
     if !matches!(size, 9 | 13 | 19) || moves.len() > 2048 {
         return Err("围棋尺寸或手数超出分析范围".into());
     }
-    for mv in moves {
+    for mv in moves.iter().map(String::as_str).chain(only_move) {
         if mv == "pass" { continue; }
         let mut chars = mv.bytes();
         let col = chars.next().ok_or("围棋坐标无效")?;
         let row = mv.get(1..).and_then(|text| text.parse::<u8>().ok()).unwrap_or(0);
         if !COLUMNS.as_bytes()[..size.into()].contains(&col) || !(1..=size).contains(&row) ||
-            *mv != format!("{}{row}", char::from(col)) {
+            mv != format!("{}{row}", char::from(col)) {
             return Err("围棋坐标无效".into());
         }
     }
     let history: Vec<_> = moves.iter().enumerate().map(|(i, mv)| [if i % 2 == 0 { "B" } else { "W" }, mv]).collect();
-    Ok(json!({
+    let mut query = json!({
         "id":"review", "boardXSize":size, "boardYSize":size, "initialPlayer":"B", "komi":7.5,
         "rules":{"ko":"SITUATIONAL","scoring":"AREA","tax":"NONE","suicide":false,
             "hasButton":false,"whiteHandicapBonus":"0","friendlyPassOk":true},
         "moves":history, "analyzeTurns":[moves.len()], "maxVisits":128
-    }))
+    });
+    if let Some(mv) = only_move {
+        let player = if moves.len() % 2 == 0 { "B" } else { "W" };
+        query["allowMoves"] = json!([{ "player": player, "moves": [mv], "untilDepth": 1 }]);
+    }
+    Ok(query)
 }
 
 #[tauri::command]
-pub async fn go_review_search(app: AppHandle, size: u8, moves: Vec<String>, request_id: String) -> Result<Value, String> {
-    let query = go_query(size, &moves)?;
+pub async fn go_review_search(app: AppHandle, size: u8, moves: Vec<String>, request_id: String, only_move: Option<String>) -> Result<Value, String> {
+    let query = go_query(size, &moves, only_move.as_deref())?;
     let request = Request::start(request_id)?;
     let (program, network) = engine_files(&app, "katago", "katago", "model.txt.gz")?;
     let config = crate::games::path(&app)?.with_file_name("katago-review.cfg");
@@ -171,14 +176,28 @@ mod tests {
     #[test]
     fn board_inputs_allow_only_canonical_coordinates() {
         let input = vec!["A1".into(), "pass".into(), "J9".into()];
-        let query = go_query(9, &input).unwrap();
+        let query = go_query(9, &input, None).unwrap();
         assert_eq!(query["moves"], json!([["B","A1"],["W","pass"],["B","J9"]]));
-        assert!(go_query(9, &["I9".into()]).is_err());
-        assert!(go_query(9, &["A01".into()]).is_err());
-        assert!(go_query(19, &["é".into()]).is_err());
+        assert!(go_query(9, &["I9".into()], None).is_err());
+        assert!(go_query(9, &["A01".into()], None).is_err());
+        assert!(go_query(19, &["é".into()], None).is_err());
         assert!(xiangqi_position(&["a0i9".into()]).unwrap().ends_with("moves a0i9"));
         assert!(xiangqi_position(&["a0a0".into()]).is_err());
         assert!(xiangqi_position(&["a0i9\ngo infinite".into()]).is_err());
+    }
+
+    #[test]
+    fn go_restriction_preserves_history_rules_and_budget_for_either_player() {
+        let moves = ["D4".to_owned(), "pass".to_owned()];
+        for (length, player, actual) in [(0, "B", "A9"), (1, "W", "pass"), (2, "B", "pass")] {
+            let mut restricted = go_query(9, &moves[..length], Some(actual)).unwrap();
+            let usual = go_query(9, &moves[..length], None).unwrap();
+            assert_eq!(restricted["maxVisits"], 128);
+            assert_eq!(restricted.as_object_mut().unwrap().remove("allowMoves").unwrap(),
+                json!([{ "player": player, "moves": [actual], "untilDepth": 1 }]));
+            assert_eq!(restricted, usual);
+        }
+        assert!(go_query(9, &moves, Some("T19")).is_err());
     }
 
     #[test]
