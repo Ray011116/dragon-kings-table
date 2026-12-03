@@ -1,9 +1,11 @@
-import { type Color, type PieceSymbol, type Square } from "chess.js";
+import type { Square } from "chess.js";
 import { invoke } from "@tauri-apps/api/core";
 import license from "chess.js/LICENSE?raw";
 import { ChessMatch, type Outcome } from "./game";
 import { exportPgn, loadRecord, summarizeRecord, type ArchiveChess } from "./record";
 import { parseReviewAnalysis, reviewSearchInput, type ReviewAnalysis } from "./review-analysis";
+import { boardCells, moveBoardFocus, names, side } from "./board";
+import { openPractice } from "./practice-ui";
 import "./style.css";
 
 export { canonicalRecord, describeRecord, exportRecord, importLabel, importRecord } from "./record";
@@ -13,9 +15,6 @@ interface Slot {
   write(value: string, finished?: boolean): void;
 }
 
-const names: Record<PieceSymbol, string> = { p: "兵", n: "马", b: "象", r: "车", q: "后", k: "王" };
-const pieces: Record<PieceSymbol, string> = { p: "♟", n: "♞", b: "♝", r: "♜", q: "♛", k: "♚" };
-const side = (color: Color) => color === "w" ? "白方" : "黑方";
 const results: Record<Outcome, string> = {
   "white-mate": "白方将死黑王，白方胜", "black-mate": "黑方将死白王，黑方胜",
   stalemate: "逼和", material: "子力不足，和棋", fivefold: "五次重复局面，和棋",
@@ -128,27 +127,10 @@ function mountChess(root: HTMLElement, options: { slot?: Slot; record?: ArchiveC
     const active = playing() !== null;
     const previous = displayed.moves[displayed.cursor - 1];
     const checked = position.isCheck();
-    const targets = selected && active ? position.moves({ square: selected, verbose: true }) : [];
     const status = displayed.live && displayed.outcome ? results[displayed.outcome]
       : record && !branch && game.live && summary?.finished ? summary.result
       : `${side(position.turn())}走棋${checked ? " · 被将军" : ""}`;
-    const board = position.board().map((rank, row) => rank.map((piece, col) => {
-      const file = "abcdefgh"[col];
-      const square = `${file}${8 - row}`;
-      const target = targets.find(move => move.to === square);
-      const isCheckedKing = piece?.type === "k" && piece.color === position.turn() && checked;
-      const classes = ["ch-cell", (col + row) % 2 ? "ch-dark" : "ch-light",
-        previous && (square === previous.from || square === previous.to) ? "ch-last" : "",
-        selected === square ? "ch-selected" : "", target ? (target.captured ? "ch-capture" : "ch-target") : "",
-        isCheckedKing ? "ch-check" : ""].join(" ");
-      const label = [square, piece ? side(piece.color) + names[piece.type] : "空格",
-        target ? "可落子" : "", isCheckedKing ? "被将军" : ""].filter(Boolean).join(" ");
-      return `<button type="button" class="${classes}" data-chess-square="${square}" tabindex="${square === focusSquare ? 0 : -1}"
-        aria-label="${label}" aria-pressed="${selected === square}" aria-disabled="${!active}">
-        ${col === 0 ? `<small class="ch-rank">${8 - row}</small>` : ""}
-        ${piece ? `<span aria-hidden="true" class="ch-piece ch-${piece.color}">${pieces[piece.type]}︎</span>` : ""}
-        ${row === 7 ? `<small class="ch-file">${file}</small>` : ""}</button>`;
-    }).join("")).join("");
+    const board = boardCells(position, selected, focusSquare, active, previous);
     const rows = new Map<string, { w?: string; b?: string }>();
     game.moves.forEach((move, index) => {
       const round = move.before.split(" ")[5]!;
@@ -167,7 +149,8 @@ function mountChess(root: HTMLElement, options: { slot?: Slot; record?: ArchiveC
     const rulesOpen = host.querySelector("details")?.open ?? false;
     host.innerHTML = `<header class="ch-heading"><div><h1>${record ? "国际象棋复盘" : "国际象棋"}</h1>
       <p class="ch-subtitle">${record ? "" : "同屏双人 · 标准对局"}</p></div>
-      ${record ? button("pgn", "查看 PGN") : button("new", "重新开局")}</header>
+      <div class="ch-heading-actions">${button("practice", "离线练习")}
+      ${record ? button("pgn", "查看 PGN") : button("new", "重新开局")}</div></header>
       ${unreadable ? '<p role="alert" class="ch-warning">本局存档无法读取。可重新开局并确认覆盖。</p>' : ""}
       ${unsaved ? `<p role="alert" class="ch-warning">本局进度保存失败。${button("retry", "重试保存")}</p>` : ""}
       <div class="ch-layout"><section class="ch-play"><div class="ch-status" role="status">
@@ -263,8 +246,9 @@ function mountChess(root: HTMLElement, options: { slot?: Slot; record?: ArchiveC
 
   host.addEventListener("click", event => {
     const target = event.target instanceof Element ? event.target.closest("button") : null;
-    if (!target || !host.contains(target) || target.disabled) return;
+    if (!target || !host.contains(target) || target.disabled || target.closest(".ch-practice")) return;
     const { chessSquare, chessPly, chessCmd: cmd } = target.dataset;
+    if (cmd === "practice") return openPractice(host, target);
     if (chessSquare) return pick(chessSquare as Square);
     if (chessPly || ["first", "back", "next", "live"].includes(cmd ?? "")) {
       const destinations: Record<string, number> = { first: 0, back: game.cursor - 1, next: game.cursor + 1, live: game.moves.length };
@@ -326,21 +310,8 @@ function mountChess(root: HTMLElement, options: { slot?: Slot; record?: ArchiveC
   }, { signal: events.signal });
 
   host.addEventListener("keydown", event => {
-    if (!(event.target instanceof HTMLButtonElement) || !event.target.dataset.chessSquare) return;
-    const directions: Record<string, [number, number]> = {
-      ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1],
-    };
-    const delta = directions[event.key];
-    if (!delta) return;
-    event.preventDefault();
-    const square = event.target.dataset.chessSquare;
-    const file = Math.max(0, Math.min(7, "abcdefgh".indexOf(square[0]!) + delta[0]));
-    const rank = Math.max(1, Math.min(8, Number(square[1]) + delta[1]));
-    focusSquare = ("abcdefgh"[file]! + rank) as Square;
-    event.target.tabIndex = -1;
-    const next = host.querySelector<HTMLButtonElement>(`[data-chess-square="${focusSquare}"]`)!;
-    next.tabIndex = 0;
-    next.focus();
+    if (event.target instanceof Element && event.target.closest(".ch-practice")) return;
+    focusSquare = moveBoardFocus(host, event) ?? focusSquare;
   }, { signal: events.signal });
 
   render();
