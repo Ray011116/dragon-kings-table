@@ -10,7 +10,7 @@ import { build } from "vite";
 
 const browser = process.env.XIANGQI_REPLAY_BROWSER;
 const fixture = String.raw`
-import { describeRecord, importRecord, mount, mountReplay } from "/src/variants/xiangqi/index.ts";
+import { describeRecord, hasUnfinishedCpu, importRecord, mount, mountCpu, mountReplay } from "/src/variants/xiangqi/index.ts";
 
 const root = document.querySelector("main");
 const result = document.querySelector("output");
@@ -208,6 +208,50 @@ void (async () => { try {
   release();
   eq(root.childElementCount, 0, "leaving the table also cleans up the exercise");
   window.Date = RealDate;
+
+  eq(hasUnfinishedCpu(), false, "clean CPU slot");
+  const previousSearchCount = searches.length;
+  const previousCancelCount = cancelled.length;
+  release = mountCpu(root);
+  get(".xq-cpu-setup select").value = "black";
+  get('[data-xq-cpu="start"]').click();
+  const cpuSlot = "dragon-kings-table.cpu.xiangqi";
+  const played = () => JSON.parse(JSON.parse(localStorage.getItem(cpuSlot)).game).moves.length;
+  const source = () => get("[data-xq-cpu-source]").textContent;
+  if (import.meta.env.TAURI_ENV_PLATFORM === "windows") {
+    const beforePause = searches[previousSearchCount];
+    eq(beforePause.moves.length, 0, "Red starts from the opening");
+    window.dispatchEvent(new Event("pagehide"));
+    eq(cancelled[previousCancelCount], beforePause.requestId, "background cancels native CPU request");
+    beforePause.resolve(["bestmove b2e2"]);
+    await tick();
+    eq(played(), 0, "late native result cannot play while hidden");
+    window.dispatchEvent(new Event("pageshow"));
+    const resumed = searches[previousSearchCount + 1];
+    eq(resumed.requestId === beforePause.requestId, false, "return starts a fresh request");
+    release();
+    eq(cancelled[previousCancelCount + 1], resumed.requestId, "leaving CPU cancels native request");
+    resumed.resolve(["bestmove b2e2"]);
+    await tick();
+    eq(played(), 0, "late native result cannot play after leaving");
+    release = mountCpu(root);
+    searches[previousSearchCount + 2].reject("engine unavailable");
+    await tick();
+    await tick();
+    eq(source(), "对手 · 基础电脑（皮卡鱼不可用）", "desktop fallback label");
+  } else {
+    await tick();
+    eq(source(), "对手 · 基础电脑", "Android fallback label");
+    eq(searches.length, previousSearchCount, "Android CPU never calls Pikafish");
+  }
+  eq(status(), "轮到你", "basic opponent plays Red");
+  eq(hasUnfinishedCpu(), true, "public continuation check");
+  const own = localStorage.getItem(cpuSlot);
+  eq(played(), 1, "basic opponent commits one ply");
+  release();
+  release = mountCpu(root);
+  eq(localStorage.getItem(cpuSlot), own, "CPU slot resumes on current turn");
+  release();
   result.dataset.result = "pass";
 } catch (error) {
   result.textContent = error.message;
@@ -215,10 +259,17 @@ void (async () => { try {
 } })();
 `;
 
-test("Chromium plays daily Xiangqi mates, preserves the live slot, and reviews archives", { skip: !browser, timeout: 30000 }, async () => {
+test("Chromium plays Xiangqi exercises and reviews, and verifies CPU lifecycle on Android and Windows", { skip: !browser, timeout: 45000 }, async t => {
+  for (const platform of ["android", "windows"]) {
+    await t.test(platform, () => verifyBrowser(platform));
+  }
+});
+
+async function verifyBrowser(platform: string): Promise<void> {
   const entry = "virtual:xiangqi-replay-smoke";
   const result = await build({
     configFile: false, logLevel: "silent",
+    define: { "import.meta.env.TAURI_ENV_PLATFORM": JSON.stringify(platform) },
     plugins: [{
       name: "xiangqi-replay-test",
       resolveId(id) { return id === entry ? "\0" + entry : undefined; },
@@ -257,4 +308,4 @@ test("Chromium plays daily Xiangqi mates, preserves the live slot, and reviews a
     assert.equal(dirname(profile), scratch);
     await rm(profile, { recursive: true, force: true, maxRetries: 4 });
   }
-});
+}

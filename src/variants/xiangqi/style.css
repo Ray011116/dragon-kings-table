@@ -28,6 +28,7 @@
 .xq-table[hidden] { display: none !important; }
 .xq-table .xq-table-controls, .xq-daily .xq-daily-controls { display: flex; flex-wrap: wrap; gap: 6px; }
 .xq-table .xq-table-controls { justify-content: flex-end; }
+.xq-cpu .xq-cpu-controls { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0; }
 .xq-daily .xq-record { margin-top: 12px; }
 .xq-daily .xq-record ul { list-style: none; padding: 0; margin: 0; }
 .xq-daily .xq-record li { display: block; }
