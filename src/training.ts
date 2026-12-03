@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { searchCpu } from "./cpu";
+import { analyzePosition, searchCpu } from "./cpu";
 import { dailyPosition, type DailyChallenge } from "./daily";
 import { commitMove, createGame, endGame, findLegalMove, positionOf, type Game } from "./game";
 import { animateMove, captureMoveVisual, cpuReplyGap, waitForCpuReply } from "./move-animation";
@@ -61,6 +61,7 @@ interface EndgameSession extends Practice {
   kind: "endgame";
   content: Endgame;
   game: Game;
+  hint?: Move;
 }
 
 export type TrainingSession = PuzzleSession | LessonSession | EndgameSession;
@@ -74,6 +75,7 @@ export class Training {
   guide = true;
   movingTo?: number;
   private task?: AbortController;
+  private hintPending = false;
   private puzzlePreview?: Frame;
   private finishMotion?: () => void;
   private readonly progress = new Set<string>();
@@ -86,6 +88,7 @@ export class Training {
   constructor(private readonly board: HTMLElement, private readonly changed: () => void, private readonly nextCpuRequest: () => number) {}
 
   get busy(): boolean { return this.task !== undefined; }
+  get searchingEndgameHint(): boolean { return this.hintPending; }
   get savingDaily(): boolean { return this.dailyWrite !== undefined; }
 
   async flushDaily(): Promise<boolean> {
@@ -227,8 +230,7 @@ export class Training {
   }
 
   leave() {
-    this.task?.abort();
-    this.task = undefined;
+    this.stopTask();
     this.session = undefined;
     this.reviewingMistakes = false;
     this.puzzlePreview = undefined;
@@ -240,10 +242,11 @@ export class Training {
       this.settleMotion();
       return;
     }
-    this.task.abort();
-    this.task = undefined;
+    const hintPending = this.hintPending;
+    this.stopTask();
     this.puzzlePreview = undefined;
-    this.session.message = this.session.kind === "endgame" ? "CPU 已暂停。" : "演算已暂停，可以重试。";
+    this.session.message = hintPending ? "提示已暂停，可以重试。"
+      : this.session.kind === "endgame" ? "CPU 已暂停。" : "演算已暂停，可以重试。";
     this.settleMotion();
     this.changed();
   }
@@ -480,6 +483,7 @@ export class Training {
     current.game = next;
     current.position = positionOf(next);
     current.last = move;
+    current.hint = undefined;
     this.finishEndgame(current);
     this.changed();
   }
@@ -495,7 +499,34 @@ export class Training {
     const current = this.session;
     if (current?.kind !== "endgame" || !this.playable) return;
     current.game = endGame(current.game, declare(current.position), 0);
+    current.hint = undefined;
     this.finishEndgame(current);
+    this.changed();
+  }
+
+  hintEndgame() {
+    const current = this.session;
+    if (current?.kind !== "endgame" || !this.playable) return;
+    current.hint = undefined;
+    void this.run(current, async signal => {
+      try {
+        const advice = await analyzePosition(current.game, current.position, this.nextCpuRequest(), signal);
+        signal.throwIfAborted();
+        const move = findLegalMove(current.position, advice.usi);
+        if (!move) throw new Error("建议着法不合法");
+        current.hint = move;
+        const source = advice.source === "native" ? "YaneuraOu" : "内置引擎";
+        current.message = `建议走法 ${moveLabel(move)}（${source}）。`;
+      } catch {
+        if (!signal.aborted) current.message = "暂时无法提供下一手提示，可以重试。";
+      }
+    }, true);
+  }
+
+  cancelEndgameHint() {
+    if (this.session?.kind !== "endgame" || !this.hintPending) return;
+    this.stopTask();
+    this.session.message = "已取消提示。";
     this.changed();
   }
 
@@ -528,10 +559,17 @@ export class Training {
     });
   }
 
-  private async run(current: TrainingSession, work: (signal: AbortSignal) => Promise<void>) {
+  private stopTask() {
+    this.task?.abort();
+    this.task = undefined;
+    this.hintPending = false;
+  }
+
+  private async run(current: TrainingSession, work: (signal: AbortSignal) => Promise<void>, hint = false) {
     if (this.busy) return;
     const controller = new AbortController();
     this.task = controller;
+    this.hintPending = hint;
     current.message = "";
     this.changed();
     try {
@@ -541,6 +579,7 @@ export class Training {
     } finally {
       if (this.task === controller) {
         this.task = undefined;
+        this.hintPending = false;
         this.changed();
       }
     }

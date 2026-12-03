@@ -2,6 +2,25 @@
 
 阶段 1 的逐手评分探针和第 2 批的桌面整局复盘都已在 Windows 上通过真实 YaneuraOu 验证。后续顺序见[总计划](README.md)。
 
+## 残局练习下一手提示
+
+从「残局练习」选择题目，在玩家回合点击「提示下一手」。局面分析复用对弈的 280 毫秒预算和原生引擎适配。结果经过当前局面的合法着法校验，显示建议着法和引擎来源，并标记起点或持驹及落点。建议作为当前局面的走法参考，功能不推进行棋、结算或写入练习成绩。
+
+计算中可取消，窗口失焦也会中断。落子换手、重开和离开练习会清除提示。CPU 行棋期间按钮不可用，结束后隐藏。原生引擎无法提供可用建议时回退到内置引擎，两种来源都不可用时提示可重试。CPU 自动应手和原有获胜完成记录沿用现有流程。
+
+Windows 11 x64 生产 EXE 在 WebView2 断网模式下验收。真实 YaneuraOu 和无原生资源时的内置 Worker 都给出了合法先手、后手建议，验证了棋盘标记、提示前后手数和档案一致、落子后提示清除及 CPU 应手。另用受控回包验证取消、失焦、重开、返回和双引擎不可用后的重试。原生程序为 `YaneuraOu NNUE V9.00Git 64SSE42 TOURNAMENT`，使用已有的本地 Suisho5，程序和权重 SHA-256 与下方表格一致。
+
+全量 TypeScript 测试 197 项通过，两项外部引擎条件测试跳过。原有练习交互回归覆盖五道残局、四次原生 CPU 应手和一次赢棋的完成记录落库。Mac 和 Android 原生界面待验。
+
+```powershell
+pnpm test
+pnpm tauri build --no-bundle
+node --import tsx scripts/endgame-hint-windows-smoke.ts .\src-tauri\target\release\dragon-kings-table.exe
+# 内置引擎回归使用未附带 engine 目录的 EXE 副本
+node --import tsx scripts/endgame-hint-windows-smoke.ts <独立目录中的EXE> --worker
+node --import tsx scripts/p3-windows-smoke.ts .\src-tauri\target\release\dragon-kings-table.exe
+```
+
 ## 诘将棋错题复练
 
 从「诘将棋 → 错题复练」进入。内置题与每日题的确认错着和已经打开的解答会进入「待复练」。同一题重复触发只保留一条记录。每日题用发布日、题 ID 和版本标识，题面与既有解答随错题保存。复练从初始局面开始，判题、提示和守方应手复用现有的本地流程。
