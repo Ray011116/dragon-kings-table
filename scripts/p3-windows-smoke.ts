@@ -61,6 +61,7 @@ const watchdog = setTimeout(() => {
 
 try {
   client = await connectToApp(port);
+  await client.call("Emulation.setFocusEmulationEnabled", { enabled: true });
   await client.call("Network.enable");
   await client.call("Network.emulateNetworkConditions",
     { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 });
@@ -185,6 +186,7 @@ try {
   client.ws.close();
   app = start();
   client = await connectToApp(port);
+  await client.call("Emulation.setFocusEmulationEnabled", { enabled: true });
   const marks = await completed();
   assert.equal(marks.length, puzzles.length + rules.length + lessons.length + 1);
   for (const [route, count] of [["tsume", puzzles.length], ["rules", rules.length], ["lessons", lessons.length], ["endgame", 1]] as [TrainingRoute, number][]) {
