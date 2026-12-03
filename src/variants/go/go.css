@@ -75,6 +75,17 @@
 .go-table .go-btn:disabled { opacity: .55; }
 .go-table .go-timeline { display: grid; gap: 6px; margin-block: 12px 16px; color: #c2b4a3; font-size: 13px; }
 .go-table .go-timeline input { width: 100%; margin: 0; }
+.go-table .go-analysis { margin-top: 14px; padding-top: 12px; border-top: 1px solid #514437; }
+.go-table .go-analysis h2 { margin: 0 0 10px; font-size: 15px; }
+.go-table .go-recommend {
+  position: relative; display: grid; place-items: center; width: 76%; height: 76%;
+  color: #f8fff2; background: #285952; border: 1px solid #dbecd7; border-radius: 50%;
+  font: 700 clamp(8px, 1.4cqw, 14px)/1 system-ui, sans-serif;
+}
+.go-table .go-candidates { margin: 8px 0 0; padding-inline-start: 24px; color: #d0c2ac; }
+.go-table .go-candidates li + li { margin-top: 5px; }
+.go-table .go-candidates button { display: flex; flex-wrap: wrap; align-items: baseline; gap: 5px 8px; width: 100%; text-align: left; }
+.go-table .go-candidates button span { font-size: 12px; color: #d0c2ac; }
 @container (max-width: 650px) {
   .go-table .go-layout { grid-template-columns: minmax(0, 1fr); gap: 10px; }
   .go-table .go-heading { margin-bottom: 12px; }

@@ -1,16 +1,16 @@
+import { invoke } from "@tauri-apps/api/core";
 import "./go.css";
 import {
   applyAction, black, createGame, other, restoreGame, saveGame, score, sizes, white,
   type Action, type Game, type Size,
 } from "./rules";
 import { gameResult, isFinished, names, replayRecord } from "./record";
+import { coordinateOf as coord, createReviewAnalysis, gtpColumns, reviewBoundary, tryReviewMove } from "./review-analysis";
 
 export { describeRecord } from "./record";
 export { importLabel, importRecord } from "./sgf";
 
 interface Slot { read(): string | null; write(value: string, finished?: boolean): void }
-const columns = "ABCDEFGHJKLMNOPQRST";
-const coord = (point: number, size: Size) => columns[point % size]! + (size - Math.floor(point / size));
 const button = (cmd: string, label: string, primary = false) =>
   `<button type="button" class="go-btn${primary ? " go-primary" : ""}" data-go-cmd="${cmd}">${label}</button>`;
 
@@ -19,7 +19,8 @@ function sizeOptions(size: Size) {
     `<option value="${n}"${n === size ? " selected" : ""}>${n} 路</option>`).join("")}</select></label>`;
 }
 
-function boardHtml(game: Game, interactive: boolean, cursor: number | null, result?: ReturnType<typeof score>) {
+function boardHtml(game: Game, interactive: boolean, cursor: number | null, result?: ReturnType<typeof score>,
+  recommendations?: ReadonlyMap<number, number>) {
   const { size } = game;
   const center = (size - 1) / 2;
   const low = size === 9 ? 2 : 3;
@@ -31,16 +32,18 @@ function boardHtml(game: Game, interactive: boolean, cursor: number | null, resu
       (y === center && (x === low || x === high))));
     const dead = game.dead.has(point);
     const owner = result?.owner[point];
+    const recommendation = recommendations?.get(point);
     const classes = ["go-point", x === 0 && "go-west", x === size - 1 && "go-east",
       y === 0 && "go-north", y === size - 1 && "go-south", star && "go-star"].filter(Boolean).join(" ");
     const name = cell ? (cell === black ? "黑子" : "白子") : "空点";
     const stone = cell ? `<i class="go-stone go-c${cell}${dead ? " go-dead" : ""}${game.last === point ? " go-last" : ""}"></i>` : "";
     const area = !cell && owner ? `<i class="go-area go-c${owner}"></i>` : "";
-    return `<button type="button" class="${classes}" data-go-point="${point}" tabindex="${cursor === point ? 0 : -1}"
-      aria-label="${coord(point, size)}，${name}${dead ? "，标记死子" : ""}${!cell && owner ? "，" + names[owner] + "地域" : ""}"
-      ${!interactive || isFinished(game) ? "disabled" : ""}><span>${stone}${area}</span></button>`;
+    const rank = recommendation ? `<i class="go-recommend" aria-hidden="true">${recommendation}</i>` : "";
+    return `<button type="button" class="${classes}" data-go-point="${point}" tabindex="${cursor === point || (!interactive && recommendation) ? 0 : -1}"
+      aria-label="${coord(point, size)}，${name}${dead ? "，标记死子" : ""}${!cell && owner ? "，" + names[owner] + "地域" : ""}${recommendation ? `，推荐 ${recommendation}` : ""}"
+      ${recommendation ? 'data-go-recommendation' : ''} ${(!interactive && !recommendation) || isFinished(game) ? "disabled" : ""}><span>${stone}${area}${rank}</span></button>`;
   }).join("");
-  const labels = [...columns.slice(0, size)].map(c => `<span>${c}</span>`).join("");
+  const labels = [...gtpColumns.slice(0, size)].map(c => `<span>${c}</span>`).join("");
   const rows = Array.from({ length: size }, (_, y) => `<span>${size - y}</span>`).join("");
   return `<div class="go-wood go-size-${size}"><div class="go-cols" aria-hidden="true">${labels}</div>
     <div class="go-rows" aria-hidden="true">${rows}</div><div class="go-grid" role="group" aria-label="${size} 路围棋棋盘">${cells}</div></div>`;
@@ -63,6 +66,27 @@ function toggleZoom(view: HTMLElement, target: HTMLButtonElement) {
   const zoom = view.classList.toggle("go-zoom");
   target.textContent = zoom ? "适应宽度" : "放大棋盘";
   target.setAttribute("aria-pressed", String(zoom));
+}
+
+function moveBoardFocus(board: HTMLElement, event: KeyboardEvent, size: Size): number | null {
+  if (!(event.target instanceof HTMLButtonElement) || event.target.dataset.goPoint === undefined) return null;
+  const point = Number(event.target.dataset.goPoint);
+  const x = point % size;
+  const y = Math.floor(point / size);
+  let cursor: number;
+  switch (event.key) {
+    case "ArrowLeft": cursor = x > 0 ? point - 1 : point; break;
+    case "ArrowRight": cursor = x + 1 < size ? point + 1 : point; break;
+    case "ArrowUp": cursor = y > 0 ? point - size : point; break;
+    case "ArrowDown": cursor = y + 1 < size ? point + size : point; break;
+    default: return null;
+  }
+  event.preventDefault();
+  const next = board.querySelector<HTMLButtonElement>(`[data-go-point="${cursor}"]`)!;
+  board.querySelector<HTMLButtonElement>('[data-go-point][tabindex="0"]')!.tabIndex = -1;
+  next.tabIndex = 0;
+  next.focus();
+  return cursor;
 }
 
 export function mount(root: HTMLElement, slot: Slot): () => void {
@@ -213,22 +237,7 @@ export function mount(root: HTMLElement, slot: Slot): () => void {
     }
   }
   function keydown(event: KeyboardEvent) {
-    if (!(event.target instanceof HTMLButtonElement) || event.target.dataset.goPoint === undefined || !game) return;
-    const p = Number(event.target.dataset.goPoint);
-    const x = p % game.size;
-    const y = Math.floor(p / game.size);
-    switch (event.key) {
-      case "ArrowLeft": cursor = x > 0 ? p - 1 : p; break;
-      case "ArrowRight": cursor = x + 1 < game.size ? p + 1 : p; break;
-      case "ArrowUp": cursor = y > 0 ? p - game.size : p; break;
-      case "ArrowDown": cursor = y + 1 < game.size ? p + game.size : p; break;
-      default: return;
-    }
-    event.preventDefault();
-    get<HTMLButtonElement>('[data-go-point][tabindex="0"]').tabIndex = -1;
-    const next = get<HTMLButtonElement>(`[data-go-point="${cursor}"]`);
-    next.tabIndex = 0;
-    next.focus();
+    if (game) cursor = moveBoardFocus(view, event, game.size) ?? cursor;
   }
   view.addEventListener("click", click);
   view.addEventListener("change", change);
@@ -256,6 +265,11 @@ function eventLabel(game: Game): string {
   }
 }
 
+function assessment(info: { scoreLead: number; winrate: number; visits: number }): string {
+  const lead = info.scoreLead > 0 ? `+${info.scoreLead.toFixed(1)}` : info.scoreLead.toFixed(1);
+  return `${lead} 目 · 胜率 ${(info.winrate * 100).toFixed(1)}% · ${info.visits} 次访问`;
+}
+
 export function mountReplay(root: HTMLElement, raw: string): () => void {
   const replay = replayRecord(raw);
   const view = document.createElement("section");
@@ -268,7 +282,13 @@ export function mountReplay(root: HTMLElement, raw: string): () => void {
     ${button("first", "开局")}${button("previous", "上一步")}${button("next", "下一步", true)}${button("last", "末尾")}</div>
     <label class="go-timeline"><span data-go-progress></span>
     <input type="range" min="0" max="${replay.length}" value="0" aria-label="复盘进度"></label>
-    <div class="go-status" role="status"></div><div data-go-frame></div></aside></div>`;
+    <div class="go-status" role="status"></div><div data-go-frame></div>
+    <section class="go-analysis" data-go-analysis aria-label="KataGo 分析">
+    <h2>局面分析</h2><div class="go-actions">
+    ${button("analyze", "KataGo 分析")}${button("cancel-analysis", "取消分析")}
+    ${button("trial", "开始试走")}${button("trial-pass", "试走停着")}${button("clear-trial", "清空试走")}</div>
+    <p class="go-note" data-go-analysis-notice role="status"></p>
+    <div data-go-analysis-output aria-live="polite"></div></section></aside></div>`;
   const get = <T extends Element>(selector: string) => view.querySelector<T>(selector)!;
   const slider = get<HTMLInputElement>("input");
   const statusPanel = get<HTMLElement>(".go-status");
@@ -279,15 +299,29 @@ export function mountReplay(root: HTMLElement, raw: string): () => void {
   const previous = get<HTMLButtonElement>('[data-go-cmd="previous"]');
   const next = get<HTMLButtonElement>('[data-go-cmd="next"]');
   const last = get<HTMLButtonElement>('[data-go-cmd="last"]');
+  const analyze = get<HTMLButtonElement>('[data-go-cmd="analyze"]');
+  const cancel = get<HTMLButtonElement>('[data-go-cmd="cancel-analysis"]');
+  const startTrial = get<HTMLButtonElement>('[data-go-cmd="trial"]');
+  const trialPass = get<HTMLButtonElement>('[data-go-cmd="trial-pass"]');
+  const clearTrial = get<HTMLButtonElement>('[data-go-cmd="clear-trial"]');
+  const analysisNotice = get<HTMLElement>("[data-go-analysis-notice]");
+  const output = get<HTMLElement>("[data-go-analysis-output]");
   let step = 0;
+  let trial: Game | null = null;
+  let cursor = Math.floor(replay.seek(0).board.length / 2);
+  let feedback = "";
+  const analysis = createReviewAnalysis({
+    search: input => invoke<unknown>("go_review_search", { ...input }),
+    cancel: requestId => invoke("cancel_table_analysis", { requestId }),
+  }, render);
 
-  function render(position: number) {
-    step = position;
-    const game = replay.seek(step);
-    const result = game.phase === "review" || game.phase === "scored" ? score(game) : undefined;
-    const label = eventLabel(game);
+  function render() {
+    const base = replay.seek(step);
+    const game = trial ?? base;
+    const result = !trial && (game.phase === "review" || game.phase === "scored") ? score(game) : undefined;
+    const label = trial ? `临时试走 · ${game.moves - base.moves} 手` : eventLabel(game);
     const status = game.phase === "play" ? `轮到${names[game.turn]}` : gameResult(game, result);
-    const confirmations = game.phase === "review" || game.phase === "scored" ?
+    const confirmations = !trial && (game.phase === "review" || game.phase === "scored") ?
       `<p class="go-note">${([black, white] as const).map(color => `${names[color]}${game.confirmed.has(color) ? "已确认" : "待确认"}`).join(" · ")}</p>` : "";
     progress.textContent = `操作 ${step} / ${replay.length}`;
     slider.value = String(step);
@@ -295,31 +329,127 @@ export function mountReplay(root: HTMLElement, raw: string): () => void {
     slider.disabled = replay.length === 0;
     first.disabled = previous.disabled = step === 0;
     next.disabled = last.disabled = step === replay.length;
+    statusPanel.toggleAttribute("data-go-trial", !!trial);
     statusPanel.innerHTML = `<h2>${label}</h2><p>${status}</p>${confirmations}`;
     frame.innerHTML = stats(game) + (result ? counts(game, result) : "");
-    board.innerHTML = boardHtml(game, false, null, result);
+    const blocked = reviewBoundary(game);
+    const state = analysis.state;
+    const pending = state.status === "pending";
+    analyze.disabled = pending || blocked !== null;
+    analyze.textContent = pending ? "正在分析…" : "KataGo 分析";
+    cancel.hidden = !pending;
+    startTrial.hidden = !!trial;
+    startTrial.disabled = blocked !== null;
+    trialPass.hidden = !trial;
+    trialPass.disabled = blocked !== null;
+    clearTrial.hidden = !trial;
+    analysisNotice.textContent = blocked ?? feedback;
+    output.replaceChildren();
+    const recommendations = new Map<number, number>();
+    if (state.status === "error") {
+      const error = document.createElement("p");
+      error.className = "go-feedback";
+      error.textContent = `分析失败。${state.message}`;
+      output.append(error);
+    } else if (state.status === "ready") {
+      const { root, candidates } = state.result;
+      output.innerHTML = `<p class="go-note" data-go-analysis-result>黑方视角 · ${assessment(root)}</p>`;
+      if (candidates.length) {
+        const list = document.createElement("ol");
+        list.className = "go-candidates";
+        candidates.forEach((candidate, index) => {
+          if (candidate.action.type === "play") recommendations.set(candidate.action.point, index + 1);
+          const item = document.createElement("li");
+          item.innerHTML = `<button type="button" class="go-btn" data-go-candidate="${candidate.move}">
+            <b>${candidate.move === "pass" ? "停着" : candidate.move}</b><span>${assessment(candidate)}</span></button>`;
+          list.append(item);
+        });
+        output.append(list);
+      } else {
+        output.insertAdjacentHTML("beforeend", '<p class="go-note">没有符合本桌规则且有访问数的候选着。</p>');
+      }
+    }
+    const boardFocused = board.contains(document.activeElement);
+    board.innerHTML = boardHtml(game, !!trial && !blocked, trial && !blocked ? cursor : null, result, recommendations);
+    if (boardFocused) board.querySelector<HTMLButtonElement>(`[data-go-point="${cursor}"]:enabled`)?.focus({ preventScroll: true });
+  }
+
+  function seek(position: number) {
+    if (position === step) return;
+    step = position;
+    trial = null;
+    feedback = "";
+    analysis.reset();
+    render();
+  }
+
+  function tryMove(action: { type: "play"; point: number } | { type: "pass" }) {
+    try {
+      const next = tryReviewMove(trial ?? replay.seek(step), action);
+      analysis.reset();
+      trial = next;
+      if (action.type === "play") cursor = action.point;
+      feedback = "";
+    } catch (error) {
+      feedback = error instanceof Error ? error.message : String(error);
+    }
+    render();
   }
 
   function click(event: MouseEvent) {
     if (!(event.target instanceof Element)) return;
-    const target = event.target.closest<HTMLButtonElement>("[data-go-cmd]");
+    const target = event.target.closest<HTMLButtonElement>("button");
     if (!target || target.disabled) return;
+    if (target.dataset.goPoint !== undefined) {
+      tryMove({ type: "play", point: Number(target.dataset.goPoint) });
+      return;
+    }
+    if (target.dataset.goCandidate !== undefined && analysis.state.status === "ready") {
+      const candidate = analysis.state.result.candidates.find(item => item.move === target.dataset.goCandidate);
+      if (candidate) {
+        tryMove(candidate.action);
+        board.querySelector<HTMLButtonElement>(`[data-go-point="${cursor}"]:enabled`)?.focus({ preventScroll: true });
+      }
+      return;
+    }
     switch (target.dataset.goCmd) {
-      case "first": render(0); break;
-      case "previous": render(step - 1); break;
-      case "next": render(step + 1); break;
-      case "last": render(replay.length); break;
+      case "first": seek(0); break;
+      case "previous": seek(step - 1); break;
+      case "next": seek(step + 1); break;
+      case "last": seek(replay.length); break;
       case "zoom": toggleZoom(view, target); break;
+      case "analyze": feedback = ""; void analysis.search(trial ?? replay.seek(step)); break;
+      case "cancel-analysis": analysis.reset(); render(); analyze.focus(); break;
+      case "trial":
+        trial = structuredClone(replay.seek(step));
+        feedback = "";
+        render();
+        board.querySelector<HTMLButtonElement>('[data-go-point][tabindex="0"]')?.focus({ preventScroll: true });
+        break;
+      case "trial-pass": tryMove({ type: "pass" }); break;
+      case "clear-trial":
+        trial = null;
+        feedback = "";
+        analysis.reset();
+        render();
+        startTrial.focus();
+        break;
     }
   }
-  const seek = () => render(slider.valueAsNumber);
+  const scrub = () => seek(slider.valueAsNumber);
+  const keydown = (event: KeyboardEvent) => {
+    if (trial && !reviewBoundary(trial)) cursor = moveBoardFocus(board, event, trial.size) ?? cursor;
+  };
   view.addEventListener("click", click);
-  slider.addEventListener("input", seek);
-  render(0);
+  board.addEventListener("keydown", keydown);
+  slider.addEventListener("input", scrub);
+  render();
   root.replaceChildren(view);
   return () => {
     view.removeEventListener("click", click);
-    slider.removeEventListener("input", seek);
+    board.removeEventListener("keydown", keydown);
+    slider.removeEventListener("input", scrub);
+    analysis.reset();
     view.remove();
   };
 }

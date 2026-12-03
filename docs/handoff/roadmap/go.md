@@ -61,7 +61,7 @@ pnpm exec tsx --test tests/variant-go.test.ts tests/variant-go-analysis.test.ts
 
 先用 `brew install katago` 安装本机版并记录 `katago version`、`uname -m` 和实际后端。取得并核对同一权重后运行 `pnpm exec tsx scripts/analysis/go/probe.ts "$(command -v katago)" "$MODEL" 9 32`，其中 `MODEL` 为仓库外的模型路径。先核对 JSON、双方视角、补搜、启动耗时，再测 13/19 路。需要严格对照 CPU 时，从 v1.18.1 源码依官方说明构建 Eigen，Apple Silicon 保持原生 ARM64 且不启用 AVX2。当前实测设备为 Windows，Mac 实机与 Metal/Eigen 对照待测。[Homebrew](https://formulae.brew.sh/formula/katago) · [KataGo 编译说明](https://github.com/lightvector/KataGo/blob/v1.18.1/Compiling.md)
 
-产品接入前还需用更强权重及多档访问预算验证评分稳定性，测长局、内存和首手延迟，并核对让子、导入贴目、劫循环及死子争议后恢复对弈。当前分析探针限定自有短谱。归属图、人机、队列取消和逐手评分缓存留在后续阶段。
+棋力与评分稳定性仍需用更强权重及多档访问预算验证，也需测长局、内存和首手延迟。当前分析探针限定自有短谱。归属图、人机、整局后台分析和逐手评分缓存留在后续阶段。
 
 ## 阶段 2 · 本机逐手复盘与 SGF 导入
 
@@ -89,3 +89,28 @@ pnpm exec tsx --test tests/variant-go.test.ts tests/variant-go-analysis.test.ts
 pnpm exec tsx --test tests/variant-go.test.ts tests/variant-go-analysis.test.ts tests/variant-go-replay.test.ts
 pnpm exec tsx tests/variant-go-replay.ui.ts <当前 Windows 可执行文件路径>
 ```
+
+## 阶段 3 · 复盘 KataGo 分析与临时试走
+
+进入「围棋 → 本桌棋谱」，打开一份存档或从 SGF 导入，在着手阶段点「KataGo 分析」。结果显示根局面和最多五个候选的黑方目差、胜率、访问数；正目差表示黑领先。配置为每次局面搜索最多 128 visits，黑方视角。走到白方时继续显示黑方分数，便于跨手比较。KataGo 收到完整着手历史，使用情境超级劫、数子、禁自杀和白贴 7.5 目。
+
+棋盘上的编号点与候选列表都可开始临时试走，也可用「开始试走」手动选点和停着。候选首着和每次试走都用原桌规则校验。试走后的局面可再分析。「清空试走」回到原谱同一手；换手或离开复盘会取消请求并丢弃过期结果。试走仅在内存中保留，棋谱库与实战续局保留原内容。双方停着后的死子确认、认输或数子终局、争议后恢复对弈均暂停分析和试走。争议续弈保留本桌劫历史，KataGo 可能把此前两次停着视为终局。
+
+### 安装引擎
+
+- 应用先找用户数据目录，也就是 `games.sqlite` 所在目录下的 `engines/katago/`。Windows 放 `katago.exe`，macOS 放可执行的 `katago`，两者权重文件都命名为 `model.txt.gz`。Windows 官方 Eigen AVX2 包的 DLL 与可执行文件保留在同一目录。错误提示会显示当前应用实际查找的用户数据路径。
+- 随应用安装的资源目录为 `engine/katago/`，文件名相同。测试使用官方 KataGo v1.18.1 和 g170 b6c96 权重，版本、取得位置、许可及 SHA-256 见本文「已验证的引擎与权重」。
+
+### 复现与验收
+
+可在棋谱库粘贴 `(;FF[4]GM[1]SZ[9]KM[7.5];B[dd];W[];B[ff];W[];B[])`。停在第一手分析并试走，再清空试走。滑到第二手可分析含停着的历史，滑到末尾可检查死子确认边界。
+
+原生调试构建若已在资源目录备好 KataGo 与权重，运行统筹的验收脚本。也可把官方引擎目录和权重路径交给围棋专项脚本，由脚本复制到临时用户数据目录并启动隔离的 WebView2。
+
+```powershell
+pnpm exec tsx scripts/table-analysis-windows-smoke.ts src-tauri/target/debug/dragon-kings-table.exe go
+pnpm exec tsx tests/variant-go-review.ui.ts src-tauri/target/debug/dragon-kings-table.exe $engineDir $weights
+pnpm exec tsx --test tests/variant-go-review.test.ts
+```
+
+Windows x64 调试版使用真实 KataGo CPU 进程通过。360 像素 WebView2 界面验证了分析、点选推荐、试走后的二次分析、含停着的局面、清空后回到同一手、终局边界和 SQLite 棋谱数与实战存档不变。浏览器 IPC 替身另外验证了取消时传入原请求 ID，延迟返回也不会覆盖新局面。新增 5 项规则与协议测试通过。macOS 实机、发布构建、长局性能和整局评分待测。
