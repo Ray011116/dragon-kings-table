@@ -26,6 +26,7 @@ export function replayRecord(raw: string) {
   let game = createGame(size);
   return {
     length: actions.length,
+    nextAction: (step: number) => actions[step],
     seek(step: number): Game {
       if (!Number.isInteger(step) || step < 0 || step > actions.length) throw new RangeError("围棋复盘位置无效。");
       if (step < game.actions.length) game = createGame(size);
