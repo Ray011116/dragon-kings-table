@@ -13,7 +13,7 @@ import {
   type Difficulty, type Game, type GameOptions, type Mode,
 } from "./game";
 import { exportFormats, exportOriginalCsa, exportOriginalKifu, importRecord, type ImportedRecord, type RecordExportFormat } from "./record-io";
-import { confirmHTML, landingHTML, matchHTML, promotionHTML, setupHTML, shellHTML, type Route } from "./match-ui";
+import { confirmHTML, landingHTML, matchHTML, promotionHTML, reviewContinueHTML, setupHTML, shellHTML, type Route } from "./match-ui";
 import { animateMove, captureMoveVisual, cpuReplyGap, waitForCpuReply, type MoveVisual } from "./move-animation";
 import { desktopReviewAnalysis, mobile } from "./platform";
 import { Replay } from "./replay";
@@ -57,6 +57,7 @@ let saveError = "";
 let writing: Promise<boolean> | undefined;
 let pending: { next: Game; expectedRevision: number; resume: boolean; presentation?: MovePresentation } | undefined;
 let replay: Replay | undefined;
+let replayReturn: { gameId: string; replay: Replay; format: RecordExportFormat; movesExpanded: boolean } | undefined;
 let reviewAnalysis: ReviewAnalysisView & { position?: Position; task?: AbortController } = { enabled: false };
 let movesExpanded = false;
 let exportBusy = false;
@@ -74,6 +75,7 @@ let dailyView: { date: string; controller: AbortController; challenges?: DailyCh
 const isMode = (value: Route): value is Mode => value === "local" || value === "cpu";
 const humanTurn = () => game && position && (game.mode === "local" || game.human === position.color);
 const canPlay = () => Boolean(running && humanTurn() && !writing && !pending && !moveMotion);
+const canContinueReplay = () => !loading && !loadError && !pending && !exportBusy && !recordEditing;
 function playablePosition() {
   if (replay) return replay.variationId !== undefined ? replay.current.position : undefined;
   if (training.session) return training.playable ? training.frame?.position : undefined;
@@ -116,7 +118,7 @@ function resetReviewAnalysis(enabled = false) {
 
 function syncReviewAnalysis() {
   const current = replay;
-  if (!desktopReviewAnalysis || !current || !reviewAnalysis.enabled) return;
+  if (!desktopReviewAnalysis || !current || !reviewAnalysis.enabled || pending) return;
   const position = current.current.position;
   if (reviewAnalysis.position !== position) {
     resetReviewAnalysis(true);
@@ -160,9 +162,9 @@ function draw() {
     <button class="button" type="button" data-action="training-save">重试</button></div>` : "";
   let content: string;
   if (replay) {
-    content = fileNoticeHTML(recordNotice) + fileNoticeHTML(exportNotice) +
+    content = `<div${pending ? " inert" : ""}>` + fileNoticeHTML(recordNotice) + fileNoticeHTML(exportNotice) +
       reviewHTML(replay, selection, targets, movesExpanded, exportBusy, exportFormat, recordEditing,
-        desktopReviewAnalysis ? reviewAnalysis : undefined);
+        canContinueReplay(), desktopReviewAnalysis ? reviewAnalysis : undefined) + "</div>";
   } else if (route === "history") {
     content = fileNoticeHTML(recordNotice) + historyHTML(history, kifuImport, recordEditing);
   } else if (route === "archive") {
@@ -181,7 +183,8 @@ function draw() {
       movingTo: moveMotion?.presentation.move.to.index, cpuLanding: cpuLanding === game,
       clock: game.timed ? (side => clockLeft(side, performance.now())) : undefined, notice: gameNotice, movesExpanded,
       advice: matchAdvice.result, analyzing: Boolean(matchAdvice.task), analysisFailed: Boolean(matchAdvice.failed),
-      showEvaluation: showingEvaluation.has(game.mode), showHint: matchAdvice.wantsHint });
+      showEvaluation: showingEvaluation.has(game.mode), showHint: matchAdvice.wantsHint,
+      canReturnToReplay: replayReturn?.gameId === game.id });
   } else {
     content = isMode(route) ? setupHTML(route, active[route], Boolean(loading || loadError || pending))
       : landingHTML(route, active);
@@ -277,6 +280,7 @@ function savePending(): Promise<boolean> {
       pending = undefined;
       if (item.next.result) delete active[item.next.mode];
       else active[item.next.mode] = item.next;
+      if (replay) leaveReplayForGame(item.next);
       showGame(item.next, item.resume && !document.hidden);
       if (!document.hidden) presentation = item.presentation;
       if (presentation?.visual) {
@@ -288,7 +292,7 @@ function savePending(): Promise<boolean> {
     .catch(error => {
       item.resume = false;
       item.presentation = undefined;
-      saveError = "存档失败。已暂停对局，请重试。 " + String(error);
+      saveError = (replay ? "无法保存续弈对局，请重试。 " : "存档失败。已暂停对局，请重试。 ") + String(error);
       return false;
     })
     .finally(() => {
@@ -561,6 +565,28 @@ function showReplay(record: Game | ImportedRecord, atEnd: boolean, favorite = fa
   route = "history";
 }
 
+function leaveReplayForGame(next: Game) {
+  if (!replay) return;
+  replayReturn = { gameId: next.id, replay, format: exportFormat, movesExpanded };
+  replay = undefined;
+  resetReviewAnalysis();
+  exportNotice = recordNotice = undefined;
+  movesExpanded = false;
+}
+
+async function returnToReplay() {
+  const saved = replayReturn;
+  if (!saved || game?.id !== saved.gameId || pending || !(await pause()) || game?.id !== saved.gameId) return;
+  replay = saved.replay;
+  exportFormat = saved.format;
+  movesExpanded = saved.movesExpanded;
+  game = position = undefined;
+  clearSelection();
+  route = "history";
+  draw();
+  root.querySelector<HTMLButtonElement>('[data-action="review-continue"]')?.focus({ preventScroll: true });
+}
+
 async function exportReplay(destination: "file" | "clipboard") {
   if (exportBusy || !replay) return;
   exportBusy = true;
@@ -762,10 +788,10 @@ function confirmFinish(action: string) {
   }
 }
 
-function begin(options: GameOptions, swapFrom?: Game) {
+function begin(options: GameOptions, swapFrom?: Game, initial?: Position) {
   if (loading || loadError || pending || active[options.mode]) return;
   gameNotice = "";
-  const next = createGame(options);
+  const next = createGame(options, initial?.sfen ?? swapFrom?.initial);
   if (swapFrom?.mode === "local") next.bottom = reverseColor(swapFrom.bottom);
   void persist(next, !document.hidden, -1);
 }
@@ -777,11 +803,19 @@ root.addEventListener("submit", event => {
     void openImportedRecord(kifuImport.draft);
     return;
   }
-  if (!isMode(route)) return;
+  const fromReplay = event.target.id === "review-continue-form";
+  const initial = fromReplay ? replay?.current.position : undefined;
+  if (fromReplay && (!initial || !canContinueReplay() || active.cpu || legalMoves(initial).next().done)) return;
+  if (!fromReplay && (event.target.id !== "new-game" || !isMode(route))) return;
   const data = new FormData(event.target);
-  const level = data.get("level") as Difficulty | null;
-  begin({ mode: route, human: data.get("human") === WHITE ? WHITE : BLACK,
-    level: level ?? "normal", timed: data.get("timed") === "yes" });
+  const level = data.get("level");
+  const mode: Mode = fromReplay || route === "cpu" ? "cpu" : "local";
+  if (fromReplay) resetReviewAnalysis();
+  const options: GameOptions = {
+    mode, human: data.get("human") === WHITE ? WHITE : BLACK,
+    level: level === "easy" || level === "hard" ? level : "normal", timed: data.get("timed") === "yes",
+  };
+  begin(options, undefined, initial);
 });
 
 root.addEventListener("input", event => {
@@ -928,6 +962,20 @@ root.addEventListener("click", event => {
       else root.querySelector<HTMLButtonElement>('[data-action="kifu-paste"]')?.focus();
       break;
     case "review-back": void navigate("history"); break;
+    case "review-continue":
+      if (replay && canContinueReplay() && !legalMoves(replay.current.position).next().done) {
+        showChoice(reviewContinueHTML(replay.current.position.color, Boolean(active.cpu)));
+      }
+      break;
+    case "review-open-active":
+      if (replay && canContinueReplay() && active.cpu) {
+        const saved = active.cpu;
+        leaveReplayForGame(saved);
+        showGame(saved, false);
+        draw();
+      }
+      break;
+    case "return-to-replay": void returnToReplay(); break;
     case "review-favorite":
       if (replay?.favorite !== undefined) void changeRecord(replay.record.id, !replay.favorite);
       break;

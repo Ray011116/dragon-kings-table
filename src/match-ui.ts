@@ -63,6 +63,17 @@ export function landingHTML(route: Route, active: Partial<Record<Mode, Game>>): 
     </div><div class="actions"><button type="button" class="button" data-action="navigate" data-route="archive">本机档案</button></div>`;
 }
 
+function gameOptionsHTML(mode: Mode, human: Color = BLACK): string {
+  return `${mode === "cpu" ? `<label class="field">执棋<select name="human">
+      <option value="${BLACK}"${human === BLACK ? " selected" : ""}>先手</option>
+      <option value="${WHITE}"${human === WHITE ? " selected" : ""}>后手</option></select></label>
+      <label class="field">CPU 难度<select name="level">
+      <option value="easy">${levels.easy}</option><option value="normal" selected>${levels.normal}</option>
+      <option value="hard">${levels.hard}</option></select></label>` : ""}
+    <label class="field">计时<select name="timed">
+    <option value="no">不限时</option><option value="yes">每方 10 分钟＋30 秒读秒</option></select></label>`;
+}
+
 export function setupHTML(mode: Mode, active: Game | undefined, disabled: boolean): string {
   if (active) return heading(modeNames[mode]) + `<section class="panel setup">
     <h2>未完对局</h2><p>已走 ${active.moves.length} 手 · ${sideName(readPosition(active.moves.at(-1)?.position ?? active.initial).color)}待落子</p>
@@ -71,15 +82,19 @@ export function setupHTML(mode: Mode, active: Game | undefined, disabled: boolea
 
   return heading(modeNames[mode]) + `<form class="panel setup" id="new-game">
     <h2>新对局</h2>
-    ${mode === "cpu" ? `<label class="field">执棋<select name="human">
-      <option value="${BLACK}">先手</option><option value="${WHITE}">后手</option></select></label>
-      <label class="field">CPU 难度<select name="level">
-      <option value="easy">${levels.easy}</option><option value="normal" selected>${levels.normal}</option>
-      <option value="hard">${levels.hard}</option></select></label>` : ""}
-    <label class="field">计时<select name="timed">
-    <option value="no">不限时</option><option value="yes">每方 10 分钟＋30 秒读秒</option></select></label>
+    ${gameOptionsHTML(mode)}
     <button class="button primary" type="submit"${disabled ? " disabled" : ""}>开始对局</button>
     </form>`;
+}
+
+export function reviewContinueHTML(turn: Color, hasActive: boolean): string {
+  const title = '<h2 id="choice-title">从此局面续弈</h2>';
+  const cancel = '<button type="button" class="button" data-action="cancel-choice" autofocus>取消</button>';
+  if (hasActive) return title + `<p>已有一局未完的人机对弈。结束现有对局后即可从复盘另开一局。</p>
+    <div class="actions">${cancel}${button("review-open-active", "查看未完对局", { primary: true })}</div>`;
+  return title + `<p>${sideName(turn)}待走。从当前棋盘和持驹另开一局人机对弈，原棋谱会保留。</p>
+    <form id="review-continue-form">${gameOptionsHTML("cpu", turn)}
+    <div class="actions">${cancel}<button class="button primary" type="submit">开始对局</button></div></form>`;
 }
 
 interface MatchView {
@@ -102,6 +117,7 @@ interface MatchView {
   analysisFailed: boolean;
   showEvaluation: boolean;
   showHint: boolean;
+  canReturnToReplay: boolean;
 }
 
 export function evaluationLabel(evaluation: Evaluation, turn: Color): string {
@@ -154,7 +170,8 @@ export function matchHTML(view: MatchView): string {
     </section><aside><section class="panel">
     ${score}${game.mode === "cpu" ? `<p>你执${sideName(game.human)} · ${levels[game.level]}</p>` : ""}
     ${notice ? `<p role="status">${escapeHTML(notice)}</p>` : ""}
-    <div class="actions">${controls}${button("flip", "翻转棋盘", { disabled: busy })}</div>
+    <div class="actions">${controls}${button("flip", "翻转棋盘", { disabled: busy })}
+      ${view.canReturnToReplay ? button("return-to-replay", "返回原复盘", { disabled: busy }) : ""}</div>
     ${assistance}
     </section>${movePanelHTML("本局着法", history, view.movesExpanded)}
     </aside></div><dialog id="choice" aria-labelledby="choice-title"></dialog>`;

@@ -115,7 +115,8 @@ function reviewAnalysisHTML(view: ReviewAnalysisView, color: Color, canTry: bool
 }
 
 export function reviewHTML(replay: Replay, selected: Source | undefined, moves: Move[], movesExpanded: boolean,
-  exporting: boolean, format: RecordExportFormat, editing: boolean, analysis?: ReviewAnalysisView): string {
+  exporting: boolean, format: RecordExportFormat, editing: boolean, canContinue: boolean,
+  analysis?: ReviewAnalysisView): string {
   const { record, current, first, last, index, variationId } = replay;
   const trying = variationId !== undefined;
   const canTry = !legalMoves(current.position).next().done;
@@ -166,6 +167,7 @@ export function reviewHTML(replay: Replay, selected: Source | undefined, moves: 
         ${go(first, "首手", index === first, "review-first")}${go(index - 1, "上一步", index === first, "review-prev")}
         ${go(index + 1, "下一步", index === last, "review-next")}${go(last, "末手", index === last, "review-last")}</div>
       <div class="actions">${!trying ? button("review-try", "从此处试走", { primary: true, disabled: !canTry }) : ""}
+        ${button("review-continue", "从此局面续弈", { disabled: !canTry || !canContinue })}
         ${button("review-flip", "翻转棋盘")}${analysis ? button("review-analyze", analysis.enabled ? "停止分析" : "分析当前局面",
           { disabled: !canTry && !analysis.enabled, pressed: analysis.enabled }) : ""}</div>
     </section>${analysis ? reviewAnalysisHTML(analysis, current.position.color, canTry) : ""}
