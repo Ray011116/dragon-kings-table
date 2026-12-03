@@ -200,4 +200,15 @@ export const lessons: readonly Lesson[] = [
       "4h4g",
       "桂马能越过中间的格子，打入持驹挡不住它。吃掉正在攻击的桂马，就能在玉留在原位的情况下解围。"),
   ]),
+  lesson("opening-mino", "美浓围入门", "先手飞车已移到六筋。接着把玉安置在右侧，用金银围出基本美浓。", [
+    step("lns2gsnl/1r2gk1b1/p1pppp1pp/6p2/1p7/2PP5/PP2PPPPP/1B1R2K2/LNSG1GSNL b - 1",
+      "把 3八的玉向右移到 2八。", "3h2h",
+      "玉从中央移到右侧，飞车留在左侧。3八也腾给了守备的银。", "4b3b"),
+    step("lns2gsnl/1r2g1kb1/p1pppp1pp/6p2/1p7/2PP5/PP2PPPPP/1B1R3K1/LNSG1GSNL b - 1",
+      "把 3九的银向前移到 3八。", "3i3h",
+      "银在玉身旁防守，4九的金守着 3八的银。", "7c7d"),
+    step("lns2gsnl/1r2g1kb1/p2ppp1pp/2p3p2/1p7/2PP5/PP2PPPPP/1B1R2SK1/LNSG1G1NL b - 1",
+      "让 6九的金斜向前走到 5八，保留 4九的金。", "6i5h",
+      "5八的金补住靠中央的一侧。记住基本形：2八玉、3八银、4九金、5八金。实战遭遇急攻时，应先处理眼前的威胁。"),
+  ]),
 ];

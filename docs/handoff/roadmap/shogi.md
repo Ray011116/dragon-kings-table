@@ -2,6 +2,22 @@
 
 阶段 1 的逐手评分探针和第 2 批的桌面整局复盘都已在 Windows 上通过真实 YaneuraOu 验证。后续顺序见[总计划](README.md)。
 
+## 美浓围入门
+
+从「将棋教程 → 美浓围入门」进入，按三段提示走出 2八玉、3八银、5八金，保留 4九金。教学从可由标准初始局面合法到达的原创四间飞车局面开始，先展示玉移到飞车的另一侧，再用银和两枚金补好防守。两次后手应手为固定的教学着法。课后可点「重新开始」重练。[将棋日本系列的基本围形说明](https://www.jti.co.jp/culture/shogi/guide/08/index.html)
+
+课程身份为 `opening-mino@1`，复用现有 `Lesson` 与离线规则判定。旧课、棋谱、复盘和公共导航沿用原接口。规则测试从标准开局重放到三步例图，核对每手应手、步骤衔接与最后五枚关键棋子的站位。
+
+Windows 11 x64 生产 EXE 在 WebView2 断网模式下完成三步课，验证走回 4八不会推进课程、可以重练、重启后仍有完成徽标。原有练习回归共完成 9 门课的 23 个步骤，并从隔离 SQLite v1 样本打开一盘未完局和一份旧棋谱复盘，两条记录保持一致。全量测试 228 项通过、2 项外部引擎条件测试跳过，8 项将棋训练专项全部通过。教程按规则校验，附带的残局回归使用真实 YaneuraOu NNUE V9.00Git 64SSE42 和本地 Suisho5，指纹见下表。macOS 与 Android 原生界面待统筹验收。
+
+```powershell
+pnpm test
+pnpm build
+node --import tsx --test tests/p3-training.test.ts
+pnpm tauri build --no-bundle
+node --import tsx scripts/p3-windows-smoke.ts .\src-tauri\target\release\dragon-kings-table.exe <可选的旧版SQLite样本>
+```
+
 ## 合驹解王手
 
 从「将棋教程 → 合驹解王手」进入，使用现有课程棋盘操作。第一步从持驹打金，在五筋的飞车和玉之间任选一个合法格子挡住王手。第二步选持驹确认桂马王手没有可用的打入，再用 4八的金吃掉 4七的桂马。两步各有解围说明，课程可点「重新开始」重练。
