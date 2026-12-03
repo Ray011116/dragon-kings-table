@@ -25,6 +25,13 @@
 .xq-table .xq-primary:hover { background: #f3d0a2; }
 .xq-table .xq-notice { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 12px; color: #ffca9a; }
 .xq-table [hidden] { display: none !important; }
+.xq-table[hidden] { display: none !important; }
+.xq-table .xq-table-controls, .xq-daily .xq-daily-controls { display: flex; flex-wrap: wrap; gap: 6px; }
+.xq-table .xq-table-controls { justify-content: flex-end; }
+.xq-daily .xq-record { margin-top: 12px; }
+.xq-daily .xq-record ul { list-style: none; padding: 0; margin: 0; }
+.xq-daily .xq-record li { display: block; }
+.xq-daily .xq-record p { margin: 4px 0 10px; }
 .xq-table .xq-layout {
   display: grid; grid-template-columns: minmax(0, 1fr) minmax(195px, .48fr);
   grid-template-rows: auto 1fr; align-items: start; column-gap: clamp(18px, 3vw, 36px); row-gap: 12px;
