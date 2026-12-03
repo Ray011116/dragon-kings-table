@@ -121,6 +121,12 @@ function saveImported(initialFen: string, moves: string[], result: Result, tags:
   return JSON.stringify({ version: 2, initialFen, moves, result, tags });
 }
 
+export function cpuRecord(game: ChessMatch, human: "w" | "b"): string {
+  const tags = { Event: "国际象棋人机", White: human === "w" ? "玩家（白）" : "电脑（白）",
+    Black: human === "b" ? "玩家（黑）" : "电脑（黑）" };
+  return saveImported(game.initialFen, game.moves.map(move => move.lan), outcomeResult(game.outcome), readTags(tags));
+}
+
 export function loadRecord(raw: string): ArchiveChess {
   const data = JSON.parse(raw);
   if (data?.version === 1) {

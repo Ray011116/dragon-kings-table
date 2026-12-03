@@ -158,3 +158,28 @@ pnpm exec tsx tests/chess-compare-windows-smoke.ts $env:CHESS_PROBE_STOCKFISH
 ```
 
 Windows 11 x64 Debug 和 WebView2 原生通过。使用模拟断网完成三课、非法落点反馈和重试，核对退出后当前对局及归档试走原样保留，并验证独立挂载、返回回调和清理。原有离线战术、残局的原生回归通过。官方 Stockfish 19 的逐手比较原生回归也通过。专项 12 项通过，全量 216 项通过、1 项跳过，前端生产与原生 Debug 构建通过。macOS、Android 及公共壳接线待实测。
+
+## 人机对弈首版
+
+在国际象棋桌点击「人机对弈」，选择执白或执黑。执黑时棋盘翻转，电脑先走。可以暂停、查看本局任意一步，再回到最新继续；关闭应用后重新进入同一入口即可续局。通过「重新开局」和执棋方选择确认覆盖人机续局。同屏对局继续使用原续局槽，旧棋谱和 PGN 入口照常可用。
+
+Windows 和 macOS 优先用本机 Stockfish。人机复用桌面 `chess_review_search` 命令的 30,000 节点、单线程和 MultiPV 1 搜索，提交标准起局 FEN 与坐标走法历史，仅从当前合法着中采用 `bestmove`。引擎缺失时界面显示原生错误及路径，可手动选择「改用基础电脑」。Android 默认使用「基础电脑 · 本机离线」，以 chess.js 合法着为候选并用两层搜索、子力和中心位置估值择着。暂停、翻谱、离桌或重开会丢弃过期应手；已启动的原生搜索在现有预算或超时内结束。[官方 Stockfish 19 发布](https://github.com/official-stockfish/Stockfish/releases/tag/sf_19)
+
+将死和规则和棋沿用 ChessMatch。玩家可手动保存已走棋谱，终局会尝试自动归档；入库失败时可重试。归档保存在本桌 SQLite 棋谱库，可在归档复盘或导出 PGN。「人机对弈」使用独立本地续局槽，四桌备份可带走已归档的人机棋谱，活跃人机槽当前仅在本机保留。首版为标准起局、每种电脑来源一档。公共路由可从国际象棋模块调用 `mountCpu(root)` 获取卸载函数，并用 `hasUnfinishedCpu()` 判断是否有可续的人机对局。
+
+### 人机验证
+
+```powershell
+pnpm install --frozen-lockfile --offline
+$env:CHESS_PROBE_STOCKFISH = 'D:/engines/stockfish.exe'
+pnpm exec tsx --test tests/variant-chess-cpu.test.ts
+pnpm test
+$env:TAURI_ENV_PLATFORM = 'windows'
+pnpm build
+cargo build --offline --locked --features tauri/custom-protocol --manifest-path src-tauri/Cargo.toml
+pnpm exec tsx tests/chess-cpu-windows-smoke.ts $env:CHESS_PROBE_STOCKFISH
+pnpm exec tsx tests/chess-rule-lessons-windows-smoke.ts
+pnpm exec tsx tests/chess-compare-windows-smoke.ts $env:CHESS_PROBE_STOCKFISH
+```
+
+2026-12-03，Windows 11 x64 原生 Debug、WebView2 和官方 Stockfish 19 实测通过。使用官方通用 Windows EXE，SHA-256 为 `45bc8e4969147db9c2eb533810637994619bff0eacc81ccfd9854394901bcbd0`。原生脚本覆盖缺引擎路径、断网时使用基础电脑、Stockfish 对弈的白黑两色、暂停后丢弃真实旧应手、关闭再开后续局、复盘回到最新、同屏隔离、将死后 SQLite 自动归档和打开棋谱。专项 4 项通过，全量 232 项通过、1 项跳过，前端生产与原生 Debug 构建通过。旧新手规则与真实 Stockfish 逐手比较的 Windows 原生回归通过。Android 目标前端生产构建通过，Android 真机与 macOS 尚未验证。[人机测试](../../../tests/variant-chess-cpu.test.ts) · [Windows 原生脚本](../../../tests/chess-cpu-windows-smoke.ts)

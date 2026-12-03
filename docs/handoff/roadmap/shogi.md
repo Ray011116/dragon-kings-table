@@ -4,6 +4,22 @@
 
 阶段 1 的逐手评分探针和第 2 批的桌面整局复盘都已在 Windows 上通过真实 YaneuraOu 验证。后续顺序见[总计划](README.md)。
 
+## 对四间飞车的序盘入门
+
+从「将棋教程 → 对四间飞车的序盘入门」进入。玩家执居飞车，先认出后手飞车从 8二转到 4二，再依次走 6八玉、7八玉、5八金、7七角。每步解释部署目的，前三步各有一手后手教学应对。最后从同一局面比较先腾出 8八继续围玉，以及先推 4六步准备 4五步急战的两种计划。后手可走 8二玉继续围玉，也可先推 4五步打开角线。
+
+新增课程身份为 `opening-against-fourth-file@1`。四个局面由项目自制的标准开局序列合法到达。课程沿用 `Lesson` 单线交互，持久战方向可以在棋盘走出，急战分支及替代后手应对写在讲解中。专项以规则层实际重放两种分岔，验证着法合法性、玉和飞车的位置以及后手推 4五步后开放的角交换。教学走法作为示范，合法的其他走法仍可用于自己的对局。 [将棋日本系列的四间飞车说明](https://www.jti.co.jp/culture/shogi/guide/08/index.html) · [井出隼平四间飞车序盘著作访谈](https://book.mynavi.jp/shogi/detail/id=89567)
+
+Windows 11 x64 生产 EXE 在 WebView2 断网模式下走完四步，验证尝试合法的 4六步会保持在当前教学步骤，随后可按示范走 7七角、重练和重启查看完成徽标。回归通过 10 门课程的 27 步，并从隔离 SQLite v1 样本重新打开未完局与旧棋谱，两条记录保持一致。生产构建通过，全量测试 233 项通过、2 项外部引擎条件测试跳过，将棋训练专项 9 项通过。课程判定由规则层执行，同轮残局回归使用真实 YaneuraOu NNUE V9.00Git 64SSE42 和本地 Suisho5，指纹见下表。macOS 与 Android 原生界面待统筹验收。
+
+```powershell
+pnpm test
+pnpm build
+node --import tsx --test tests/p3-training.test.ts
+pnpm tauri build --no-bundle
+node --import tsx scripts/p3-windows-smoke.ts .\src-tauri\target\release\dragon-kings-table.exe <可选的旧版SQLite样本>
+```
+
 ## 美浓围入门
 
 从「将棋教程 → 美浓围入门」进入，按三段提示走出 2八玉、3八银、5八金，保留 4九金。教学从可由标准初始局面合法到达的原创四间飞车局面开始，先展示玉移到飞车的另一侧，再用银和两枚金补好防守。两次后手应手为固定的教学着法。课后可点「重新开始」重练。[将棋日本系列的基本围形说明](https://www.jti.co.jp/culture/shogi/guide/08/index.html)

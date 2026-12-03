@@ -1,4 +1,5 @@
 import { boardMarkup, createPoints, drawPoints, focusPoint } from "./board";
+import { mountCpu } from "./cpu-view";
 import { mountDaily } from "./daily-view";
 import { mountPractice } from "./practice-view";
 import { mountRuleLessons } from "./rule-lessons-view";
@@ -8,10 +9,15 @@ import "./style.css";
 
 export { describeRecord, importLabel, importRecord } from "./record";
 export { mountReplay } from "./replay";
+export { mountCpu } from "./cpu-view";
+export { hasUnfinishedCpu } from "./cpu";
 
 interface Slot { read(): string | null; write(value: string, finished?: boolean): void }
 
-const exercises = new Map([["daily", mountDaily], ["practice", mountPractice], ["rules", mountRuleLessons]]);
+const activities = new Map([
+  ["daily", mountDaily], ["practice", mountPractice], ["rules", mountRuleLessons],
+  ["cpu", (root, onBack) => mountCpu(root, { onBack })],
+]);
 
 export function mount(root: HTMLElement, slot: Slot): () => void {
   const view = document.createElement("section");
@@ -19,6 +25,7 @@ export function mount(root: HTMLElement, slot: Slot): () => void {
   view.innerHTML = `
     <header class="xq-header"><div><p>同屏双人</p><h1>中国象棋</h1></div>
       <div class="xq-table-controls">
+        <button type="button" class="xq-command" data-xq-cmd="cpu">人机对弈</button>
         <button type="button" class="xq-command" data-xq-cmd="daily">每日杀局</button>
         <button type="button" class="xq-command" data-xq-cmd="practice">解将与残局练习</button>
         <button type="button" class="xq-command" data-xq-cmd="rules">新手规则</button>
@@ -142,7 +149,7 @@ export function mount(root: HTMLElement, slot: Slot): () => void {
     const button = event.target instanceof Element ? event.target.closest("button") : null;
     if (!button) return;
     const command = button.dataset.xqCmd;
-    const open = exercises.get(command ?? "");
+    const open = activities.get(command ?? "");
     if (open && !closeExercise) {
       view.hidden = true;
       closeExercise = open(root, () => {

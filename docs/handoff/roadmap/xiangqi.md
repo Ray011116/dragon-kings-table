@@ -128,6 +128,29 @@ pnpm exec tauri build --debug --no-bundle
 pnpm exec tsx tests/xiangqi-practice-windows-smoke.ts src-tauri/target/debug/dragon-kings-table.exe
 ```
 
+## 中国象棋人机首版
+
+从「中国象棋 → 人机对弈」进入。可执红先行或执黑后行，棋盘仍以红方在下显示。人机采用独立续局键 `dragon-kings-table.cpu.xiangqi`，每手合法着法提交后保存，重新开局需确认覆盖。切桌或进入后台暂停电脑，恢复时只为当前未完成的电脑回合发出请求。可以手动保存当前棋谱，终局自动归档，失败可重试。棋谱仍使用本桌版本 1 的走法序列，经同一 SQLite 接口进入「本桌棋谱」。同屏、每日题和练习继续使用各自原入口。
+
+Windows 和 macOS 有匹配的本机皮卡鱼时优先使用它。安装路径和权重见上面的归档分析与下方发行包说明。复用现有 `xiangqi_review_search` 与 `cancel_table_analysis`，按标准开局及完整 ICCS 历史搜索，单线程、16 MiB Hash、30,000 节点，取合法的 `bestmove`。皮卡鱼缺失、失败或给出不合法的应手时，会明确显示「基础电脑」。Android 直接使用「基础电脑」，只用桌规合法着和两手（己方一着加对方一着）浅层估值，无需引擎、网络或模型文件。
+
+行棋、将死、困毙、第四次重复与单方长将都由 `XiangqiGame` 裁定。皮卡鱼的重复评价及 `bestmove (none)` 仅影响候选，桌规仍允许行棋时由基础电脑接手。发请求时的对局与当前对局不一致，或请求已取消，回复不能落子。集成入口为 `mountCpu(root)` 和 `hasUnfinishedCpu()`，当前公共宿主可继续通过桌内入口验证。人机活跃槽尚未加入跨桌备份，已归档的人机棋谱可随本桌棋谱备份。
+
+从仓库根目录运行下列命令。将下文官方发行包解出的 Windows 通用可执行文件放在 `src-tauri/target/debug/engine/pikafish/pikafish.exe`，同目录放匹配的 `pikafish.nnue`，再运行最后一行。
+
+```powershell
+$env:XIANGQI_REPLAY_BROWSER = 'C:/Program Files/Google/Chrome/Application/chrome.exe'
+pnpm exec tsx --test tests/variant-xiangqi-cpu.test.ts tests/variant-xiangqi-replay-browser.test.ts
+pnpm test
+pnpm build
+pnpm exec tauri build --debug --no-bundle
+pnpm exec tsx tests/xiangqi-cpu-windows-smoke.ts src-tauri/target/debug/dragon-kings-table.exe
+```
+
+Windows 原生调试版的 WebView2 离线交互用真实皮卡鱼 2026-09-06 和同批 NNUE，验证了执红、执黑、360px 布局、从桌内返回、独立续局、手动保存及第四次重复后自动写入 SQLite。用页面生命周期事件和切桌触发取消后，恢复恰好完成一个电脑回合。Chromium 专项 7 项通过，另用可控 IPC 回复验证了暂停及卸载后的迟到结果、桌面引擎失败，以及 Android 平台分支全程使用基础电脑。全量测试 234 项通过，1 项外部 Stockfish 测试跳过。Web 构建和 Windows 无安装包调试构建均通过。
+
+Android 真机的后台恢复与入库、macOS 真实引擎和正式安装包尚待验证。首版为单档，基础电脑没有难度档位。
+
 ## 官方引擎与权重
 
 使用官方 `Pikafish-2026-09-06` 发行版，UCI 握手返回 `Pikafish 2026-09-06`。源码固定至 `4c17cee11f888ae1d48a9494f2e2239f019f0a1f`。同一压缩包内含 Windows x86-64 和 macOS 双架构可执行文件、配套 `pikafish.nnue`、许可和使用说明。取发行包内的匹配权重，滚动更新的 `master-net` 适用于随 master 更新的构建。[官方发行页](https://github.com/official-pikafish/Pikafish/releases/tag/Pikafish-2026-09-06) · [官方源码](https://github.com/official-pikafish/Pikafish/tree/4c17cee11f888ae1d48a9494f2e2239f019f0a1f) · [权重版本说明](https://github.com/official-pikafish/Pikafish/issues/130)

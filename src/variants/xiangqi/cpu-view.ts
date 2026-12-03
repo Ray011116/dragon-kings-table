@@ -1,0 +1,274 @@
+import { invoke } from "@tauri-apps/api/core";
+import { desktopReviewAnalysis } from "../../platform";
+import { RecordSlot } from "../record-slot";
+import { boardMarkup, createPoints, drawPoints, focusPoint } from "./board";
+import { basicMove, cpuStorageKey, engineMove, restoreCpu, saveCpu, type CpuMatch } from "./cpu";
+import { describeRecord, formatIccs, resultText, sideText } from "./record";
+import { XiangqiGame, inCheck, legalMoves, type Move, type Side } from "./rules";
+
+interface CpuOptions { onBack?: () => void }
+interface Request { id: string; match: CpuMatch; remote: boolean; timer?: number }
+const queuePrefix = cpuStorageKey + ".pending.";
+const seats = '<label class="xq-practice-picker">执子<select><option value="red">执红 · 先行</option><option value="black">执黑 · 后行</option></select></label>';
+
+export function mountCpu(root: HTMLElement, { onBack }: CpuOptions = {}): () => void {
+  const view = document.createElement("section");
+  view.className = "xq-table xq-cpu";
+  view.innerHTML = `
+    <header class="xq-header"><h1>中国象棋人机对弈</h1>
+      ${onBack ? '<button type="button" class="xq-command" data-xq-cpu="back">返回同屏对弈</button>' : ""}</header>
+    <div class="xq-layout">
+      <div class="xq-status" role="status"><div><small class="xq-round"></small><h2></h2></div></div>
+      ${boardMarkup(true)}
+      <div class="xq-info">
+        <p class="xq-hint" data-xq-cpu-source></p>
+        <div class="xq-cpu-setup">${seats}<button type="button" class="xq-command" data-xq-cpu="start">开始对弈</button></div>
+        <div class="xq-cpu-controls">
+          <button type="button" class="xq-command" data-xq-cpu="new" hidden>重新开局</button>
+          <button type="button" class="xq-command" data-xq-cpu="save" hidden>保存人机棋谱</button>
+          <button type="button" class="xq-command" data-xq-cpu="retry" hidden>重试电脑落子</button>
+          <button type="button" class="xq-command" data-xq-cpu="archive-retry" hidden>重试归档</button>
+        </div>
+        <p class="xq-hint" data-xq-cpu-note role="status"></p>
+      </div>
+    </div>
+    <dialog class="xq-dialog" aria-label="重新开局">
+      <h2>重新开局？</h2><p>将覆盖当前人机续局。</p>${seats}
+      <div><button type="button" class="xq-command" data-xq-cpu="cancel" autofocus>取消</button>
+        <button type="button" class="xq-command xq-primary" data-xq-cpu="confirm">覆盖并开局</button></div>
+    </dialog>`;
+  const get = <T extends HTMLElement>(selector: string) => view.querySelector<T>(selector)!;
+  const button = (name: string) => get<HTMLButtonElement>('[data-xq-cpu="' + name + '"]');
+  const points = get(".xq-points");
+  const cells = createPoints(points);
+  const dialog = get<HTMLDialogElement>("dialog");
+  const fallback = "基础电脑";
+  const preferred = desktopReviewAnalysis ? "皮卡鱼优先" : fallback;
+  const initial = new XiangqiGame().position;
+  let match: CpuMatch | null = null;
+  let existing = false;
+  let disposed = false;
+  let paused = false;
+  let pending: Request | null = null;
+  let cpuFailed = false;
+  let archiveFailed = false;
+  let saving = false;
+  let selected: number | null = null;
+  let cursor = 64;
+  let note = "";
+  let archiveNote = "";
+  let source = preferred;
+
+  const records = new RecordSlot("xiangqi", localStorage, { describeRecord },
+    (snapshot, info) => invoke("store_table_record", { variant: "xiangqi", snapshot, info }), () => {});
+  let archiveTail = Promise.resolve();
+  function flushArchive() {
+    const drain = async () => {
+      const keys: string[] = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const key = localStorage.key(i);
+        if (key?.startsWith(queuePrefix)) keys.push(key);
+      }
+      for (const key of keys) {
+        const raw = localStorage.getItem(key);
+        if (raw === null) continue;
+        await records.save(raw);
+        localStorage.removeItem(key);
+      }
+    };
+    const job = archiveTail.then(drain);
+    archiveTail = job.catch(() => {});
+    return job;
+  }
+
+  function retryArchive() {
+    void flushArchive().then(() => {
+      archiveFailed = false;
+      archiveNote = "";
+    }, () => {
+      archiveFailed = true;
+      archiveNote = "终局棋谱尚未归档，可重试。";
+    }).finally(() => { if (!disposed) render(); });
+  }
+
+  try {
+    const raw = localStorage.getItem(cpuStorageKey);
+    existing = raw !== null;
+    if (raw !== null) {
+      match = restoreCpu(raw);
+      if (!match) note = "人机存档无法恢复。重新开局前会确认覆盖。";
+    }
+  } catch {
+    existing = true;
+    note = "人机存档读取失败。重新开局前会确认覆盖。";
+  }
+
+  function render() {
+    const position = match?.game.position ?? initial;
+    const ending = match?.game.result;
+    const checked = inCheck(position.board, position.turn);
+    const humanTurn = match && !ending && match.human === position.turn;
+    const targets = new Set(humanTurn && selected !== null ? Array.from(legalMoves(position, selected), move => move[1]) : []);
+    drawPoints(cells, position, {
+      checked, last: match?.game.history.at(-1)?.move, selection: { point: selected, targets },
+      cursor: humanTurn ? cursor : undefined,
+    });
+    get(".xq-round").textContent = match ? "你执" + sideText(match.human) + " · " + match.game.history.length + " 手" : "红方先行";
+    get(".xq-status h2").textContent = ending ? resultText(ending) : !match ? "准备开始" :
+      humanTurn ? "轮到你" + (checked ? " · 应将" : "") : pending ? "电脑思考中…" : paused ? "电脑已暂停" : "轮到电脑";
+    get("[data-xq-cpu-source]").textContent = "对手 · " + source;
+    get("[data-xq-cpu-note]").textContent = [note, archiveNote].filter(Boolean).join(" ");
+    get(".xq-cpu-setup").hidden = match !== null;
+    button("new").hidden = !match;
+    button("save").hidden = !match;
+    button("save").disabled = saving;
+    button("retry").hidden = !cpuFailed;
+    button("archive-retry").hidden = !archiveFailed;
+  }
+
+  function persist(next: CpuMatch) {
+    const queued = next.game.result ? queuePrefix + crypto.randomUUID() : null;
+    if (queued) localStorage.setItem(queued, next.game.serialize());
+    try {
+      localStorage.setItem(cpuStorageKey, saveCpu(next));
+    } catch (error) {
+      if (queued) localStorage.removeItem(queued);
+      throw error;
+    }
+    match = next;
+    existing = true;
+    note = "";
+    if (queued) retryArchive();
+  }
+
+  function apply(move: Move): boolean {
+    if (!match) return false;
+    const game = match.game.fork();
+    if (!game.play(...move)) return false;
+    try { persist({ human: match.human, game }); }
+    catch { note = "保存人机对局失败，本手未提交。请重试。"; return false; }
+    selected = null;
+    return true;
+  }
+
+  function cancel() {
+    const request = pending;
+    pending = null;
+    if (!request) return;
+    window.clearTimeout(request.timer);
+    if (request.remote) void invoke("cancel_table_analysis", { requestId: request.id }).catch(() => {});
+  }
+
+  const ready = () => !disposed && !paused && !document.hidden && !dialog.open;
+  function finish(request: Request, move: Move | null, opponent: string) {
+    if (pending !== request || match !== request.match || !ready()) return;
+    pending = null;
+    source = opponent;
+    if (!move) {
+      note = "没有找到可提交的电脑着法。";
+      cpuFailed = true;
+    } else if (!apply(move)) cpuFailed = true;
+    render();
+  }
+
+  function maybePlay() {
+    if (!match || match.game.result || match.human === match.game.position.turn || pending || cpuFailed || !ready()) return;
+    const request: Request = { id: crypto.randomUUID(), match, remote: desktopReviewAnalysis };
+    pending = request;
+    source = preferred;
+    render();
+    const playBasic = (label: string) => {
+      if (pending !== request || !ready()) return;
+      request.remote = false;
+      request.timer = window.setTimeout(() => {
+        if (pending === request && ready()) finish(request, basicMove(request.match.game), label);
+      }, 0);
+    };
+    if (!request.remote) { playBasic(fallback); return; }
+    const moves = match.game.history.map(ply => formatIccs(ply.move));
+    void invoke<string[]>("xiangqi_review_search", { moves, requestId: request.id }).then(lines => {
+      if (pending !== request || !ready()) return;
+      const move = engineMove(lines, request.match.game);
+      if (move) finish(request, move, "皮卡鱼");
+      else playBasic(fallback + "（皮卡鱼未给出合法应手）");
+    }).catch(() => playBasic(fallback + "（皮卡鱼不可用）"));
+  }
+
+  function start(seat: string) {
+    cancel();
+    try {
+      persist({ human: seat === "black" ? "black" : "red", game: new XiangqiGame() });
+      cpuFailed = false;
+      source = preferred;
+      selected = null;
+      cursor = 64;
+    } catch { note = "人机开局未保存。请重试。"; }
+    render();
+    maybePlay();
+  }
+
+  async function saveRecord() {
+    if (!match || saving) return;
+    saving = true;
+    render();
+    try {
+      await records.save(match.game.serialize());
+      archiveNote = "人机棋谱已保存到本桌棋谱。";
+    } catch {
+      archiveNote = "保存人机棋谱失败，请重试。";
+    } finally {
+      saving = false;
+      if (!disposed) render();
+    }
+  }
+
+  const events = new AbortController();
+  const options = { signal: events.signal };
+  view.addEventListener("click", event => {
+    const target = event.target instanceof Element ? event.target.closest("button") : null;
+    if (!target || target.disabled) return;
+    if (target.dataset.xqPoint !== undefined) {
+      if (!match || match.game.result || match.human !== match.game.position.turn || !ready()) return;
+      cursor = Number(target.dataset.xqPoint);
+      if (cursor === selected) selected = null;
+      else if (match.game.position.board[cursor]?.side === match.human) selected = cursor;
+      else if (selected !== null && !apply([selected, cursor]) && !note) note = "此步不合法。";
+      render();
+      maybePlay();
+      return;
+    }
+    switch (target.dataset.xqCpu) {
+      case "back": onBack?.(); break;
+      case "start":
+        if (!existing) { start(get<HTMLSelectElement>(".xq-cpu-setup select").value); break; }
+        // A corrupted save still requires the same overwrite confirmation.
+        cancel(); dialog.showModal(); render(); break;
+      case "new": cancel(); dialog.showModal(); render(); break;
+      case "confirm": dialog.close(); start(dialog.querySelector("select")!.value); break;
+      case "cancel": dialog.close(); break;
+      case "save": void saveRecord(); break;
+      case "retry": cpuFailed = false; note = ""; maybePlay(); break;
+      case "archive-retry": retryArchive(); break;
+    }
+  }, options);
+  points.addEventListener("keydown", event => { cursor = focusPoint(event, cells, cursor); }, options);
+  dialog.addEventListener("close", maybePlay, options);
+  function pause() { paused = true; cancel(); render(); }
+  function resume() { paused = false; render(); maybePlay(); }
+  window.addEventListener("pagehide", pause, options);
+  window.addEventListener("pageshow", resume, options);
+  window.addEventListener("blur", pause, options);
+  window.addEventListener("focus", resume, options);
+  document.addEventListener("visibilitychange", () => { if (document.hidden) pause(); else resume(); }, options);
+  root.append(view);
+  render();
+  retryArchive();
+  maybePlay();
+  return () => {
+    disposed = true;
+    events.abort();
+    cancel();
+    if (dialog.open) dialog.close();
+    view.remove();
+  };
+}

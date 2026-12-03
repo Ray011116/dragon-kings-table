@@ -1,5 +1,5 @@
 import { boardHtml, button, moveBoardFocus, toggleZoom } from "./board-ui";
-import { answerLesson, lessons, type Lesson } from "./lessons";
+import { answerGuidedLesson, answerLesson, lessons, type Lesson, type LessonMove } from "./lessons";
 
 export function mountLessons(root: HTMLElement, leave: () => void): () => void {
   const view = document.createElement("section");
@@ -8,6 +8,7 @@ export function mountLessons(root: HTMLElement, leave: () => void): () => void {
     <div class="go-layout"><div class="go-board-panel">
       <div class="go-board-head"><strong>9 路练习棋盘</strong>${button("zoom", "放大棋盘")}</div>
       <p data-go-lesson-prompt></p><div class="go-scroll"><div data-go-lesson-board></div></div>
+      <div class="go-actions" data-go-lesson-pass hidden>${button("pass-lesson", "停着", true)}</div>
       <p class="go-lesson-feedback" data-go-lesson-feedback role="status"></p>
     </div><aside class="go-panel">
       <label class="go-select">选择练习<select data-go-lesson>${lessons.map((lesson, i) =>
@@ -19,12 +20,24 @@ export function mountLessons(root: HTMLElement, leave: () => void): () => void {
   const board = get("[data-go-lesson-board]");
   const picker = get<HTMLSelectElement>("[data-go-lesson]");
   const notice = get("[data-go-lesson-feedback]");
+  const prompt = get("[data-go-lesson-prompt]");
+  const pass = get("[data-go-lesson-pass]");
   const retry = get<HTMLButtonElement>('[data-go-cmd="retry-lesson"]');
   const next = get<HTMLButtonElement>('[data-go-cmd="next-lesson"]');
   let lesson: Lesson = lessons[0];
   let game = lesson.setup();
   let cursor = 40;
   let done = false;
+  let step = 0;
+
+  function renderExercise() {
+    const focused = board.contains(document.activeElement);
+    const current = "steps" in lesson ? lesson.steps[step] : undefined;
+    prompt.textContent = current?.prompt ?? ("prompt" in lesson ? lesson.prompt : "");
+    pass.hidden = current?.move.type !== "pass";
+    board.innerHTML = boardHtml(game, !done, done ? null : cursor);
+    if (focused && !done) board.querySelector<HTMLButtonElement>(`[data-go-point="${cursor}"]`)?.focus({ preventScroll: true });
+  }
 
   function choose(index: number) {
     lesson = lessons[index]!;
@@ -32,13 +45,32 @@ export function mountLessons(root: HTMLElement, leave: () => void): () => void {
     game = lesson.setup();
     cursor = 40;
     done = false;
+    step = 0;
     get("[data-go-lesson-title]").textContent = lesson.title;
     get("[data-go-lesson-explanation]").textContent = lesson.explanation;
-    get("[data-go-lesson-prompt]").textContent = lesson.prompt;
     notice.textContent = "";
     delete notice.dataset.solved;
     next.disabled = index === lessons.length - 1;
-    board.innerHTML = boardHtml(game, true, cursor);
+    renderExercise();
+  }
+
+  function attempt(move: LessonMove) {
+    if (done) return;
+    const outcome = "steps" in lesson ? answerGuidedLesson(lesson, game, step, move) :
+      move.type === "play" ? answerLesson(lesson, game, move.point) : null;
+    if (!outcome) return;
+    notice.textContent = outcome.feedback;
+    if (!outcome.correct) {
+      notice.dataset.solved = "false";
+      return;
+    }
+    game = outcome.board;
+    step++;
+    done = !("steps" in lesson) || step === lesson.steps.length;
+    if (done) notice.dataset.solved = "true";
+    else delete notice.dataset.solved;
+    renderExercise();
+    if (done) (next.disabled ? retry : next).focus({ preventScroll: true });
   }
 
   const controller = new AbortController();
@@ -48,19 +80,13 @@ export function mountLessons(root: HTMLElement, leave: () => void): () => void {
     if (!target || target.disabled) return;
     if (target.dataset.goPoint !== undefined && !done) {
       cursor = Number(target.dataset.goPoint);
-      const outcome = answerLesson(lesson, game, cursor);
-      notice.textContent = outcome.feedback;
-      notice.dataset.solved = String(outcome.correct);
-      if (outcome.correct) {
-        done = true;
-        board.innerHTML = boardHtml(outcome.board, false, null);
-        (next.disabled ? retry : next).focus({ preventScroll: true });
-      }
+      attempt({ type: "play", point: cursor });
       return;
     }
     switch (target.dataset.goCmd) {
       case "leave-lessons": leave(); break;
       case "zoom": toggleZoom(view, target); break;
+      case "pass-lesson": attempt({ type: "pass" }); break;
       case "retry-lesson": choose(picker.selectedIndex); break;
       case "next-lesson": choose(picker.selectedIndex + 1); break;
     }

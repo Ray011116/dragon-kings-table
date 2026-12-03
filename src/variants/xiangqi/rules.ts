@@ -139,6 +139,15 @@ export class XiangqiGame {
     this.seen.set(positionKey(position), { first: 0, count: 1 });
   }
 
+  fork(): XiangqiGame {
+    const copy = new XiangqiGame(this.position);
+    copy.result = this.result;
+    for (const ply of this.history) copy.history.push(ply);
+    copy.seen.clear();
+    for (const [key, count] of this.seen) copy.seen.set(key, { ...count });
+    return copy;
+  }
+
   play(from: number, to: number): boolean {
     if (this.result || !isLegal(this.position, from, to)) return false;
     const side = this.position.turn;
