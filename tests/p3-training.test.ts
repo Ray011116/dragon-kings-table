@@ -91,7 +91,7 @@ test("the defender makes a legal reply after a non-check and at the move limit",
 test("every lesson action and scripted reply is legal in its own position", () => {
   const ids = [...puzzles, ...endgames, ...rules, ...lessons].map(content => content.id);
   assert.equal(new Set(ids).size, ids.length);
-  assert.equal(lessons.length, 3);
+  for (const id of ["tactic-fork", "tactic-skewer", "tactic-pawn", "tactic-interpose"]) assert(ids.includes(id), id);
   assert.equal(rules[0]!.steps.length, 8);
   for (const lesson of [...rules, ...lessons]) {
     lesson.steps.forEach((step, index) => {
@@ -109,6 +109,29 @@ test("every lesson action and scripted reply is legal in its own position", () =
       }
     });
   }
+});
+
+test("interposition lesson accepts every gold block against the rook and no drop against the knight", () => {
+  const lesson = lessons.find(item => item.id === "tactic-interpose")!;
+  const [rook, knight] = lesson.steps;
+  const between = ["G*5d", "G*5e", "G*5f", "G*5g", "G*5h"];
+  for (const step of [rook!, knight!]) {
+    const position = readPosition(step.initial);
+    assert(position.checked);
+    for (const notation of step.accepted) {
+      const move = findLegalMove(position, notation)!;
+      assert(move);
+      assert(!afterMove(position, move).board.isChecked(BLACK));
+    }
+  }
+  assert.deepEqual(rook!.accepted, between);
+  const drops = (position: Position) => [...legalMoves(position)].filter(move => typeof move.from === "string").map(move => move.usi);
+  assert.deepEqual(drops(readPosition(rook!.initial)).sort(), between);
+  const knightPosition = readPosition(knight!.initial);
+  assert.deepEqual(drops(knightPosition), []);
+  assert.deepEqual(knight!.accepted, ["4h4g"]);
+  const capture = findLegalMove(knightPosition, "4h4g")!;
+  assert.equal(knightPosition.board.at(capture.to)?.type, "knight");
 });
 
 test("all five endgame positions have a complete legal continuation to a player win", () => {
