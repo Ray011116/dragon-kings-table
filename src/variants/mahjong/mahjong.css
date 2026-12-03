@@ -140,6 +140,17 @@
 .mj-table .mj-efficiency td strong { display: block; }
 .mj-table .mj-efficiency .mj-replay-selected { background: #474b38; }
 .mj-table .mj-replay-selected small { color: var(--mj-gold); }
+.mj-table .mj-heading-controls, .mj-table .mj-practice-nav { display: flex; flex-wrap: wrap; gap: 7px; }
+.mj-table .mj-practice-visible {
+  margin-top: 12px; padding: 11px; border: 1px solid var(--mj-line); border-radius: 8px; background: #203b33;
+}
+.mj-table .mj-practice-rivers { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-top: 10px; }
+.mj-table .mj-practice-rivers b { display: block; margin-bottom: 4px; font-size: 12px; }
+.mj-table .mj-practice-rivers .mj-river { color: var(--mj-muted); font-size: 12px; }
+.mj-table .mj-practice-nav button:disabled { opacity: .45; cursor: default; }
+.mj-table .mj-practice-choice { outline: 2px solid var(--mj-gold); outline-offset: 1px; }
+.mj-table .mj-practice-answer th small { display: block; }
+.mj-table .mj-practice-answer th small:last-child { color: var(--mj-gold); }
 @container (max-width: 600px) {
   .mj-table .mj-board {
     grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-areas: "center center" "north west" "east south";
@@ -155,4 +166,5 @@
   .mj-table .mj-button { min-height: 44px; }
   .mj-table .mj-replay-nav { display: grid; }
   .mj-table .mj-replay-nav select { min-height: 44px; }
+  .mj-table .mj-practice-rivers { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }

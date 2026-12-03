@@ -1,5 +1,12 @@
 # 日本麻将开发交接
 
+## 离线何切首版
+
+- 从「日本麻将」桌内进入「离线何切」。四道原创门前题均显示 14 张手牌、四家可见牌河和宝牌指示。点击任一合法弃牌揭晓，可换题或重做。练习期间暂停电脑出牌。返回本局继续原对局，练习进度在退出时清除。[题目与答案](../../../src/variants/mahjong/practice.ts) · [桌内入口](../../../src/variants/mahjong/index.ts)
+- 牌效先比较向听，再比较减少向听的有效牌未见总张数。两项相同的候选并列，摸切与手切同种牌共用一条牌效。未见张数只扣除手牌、牌河和指示牌。首题摸切九筒后听二索与五索，指示牌占一张二索，分别剩 3 张与 4 张。第二题七万、四筒、七筒均为 1 向听、13 张，并列首选。首版练习聚焦牌效，押引、役与局收支留待后续。
+- Windows x64 执行 `pnpm install --frozen-lockfile`、`pnpm exec tsx --test tests/variant-mahjong.test.ts`、`pnpm test` 和 `pnpm build`。麻将专项 29 项通过。全仓 185 项通过、2 项外部引擎用例按条件跳过，生产构建通过。[专项测试](../../../tests/variant-mahjong.test.ts)
+- Windows Chrome 320 像素交互回归在页面加载后模拟断网，验证先选后揭晓、次优与并列反馈、重做、换题、待行电脑暂停、返回时存档逐字一致，以及旧棋谱仍能打开。宿主运行实际前端代码，牌谱后端使用测试替身。原生 WebView2 与 SQLite、macOS 和 Android 本轮待测。可在 Windows 从桌内以同样顺序手动重跑。
+
 ## 阶段 2 东一局只读复盘
 
 - 麻将模块导出 `describeRecord(raw)` 和 `mountReplay(root, raw)`。复用本机 v1 存档校验，元数据中的步数为已提交的东家决策数，包含可选择时的跳过、鸣牌响应和强制摸切。进行中快照可以查看存档停点。新到达终局时通过 `slot.write(raw, true)` 通知宿主归档。牌谱库、旧存档迁移、离线重试与返回对局由宿主提供。[模块入口](../../../src/variants/mahjong/index.ts) · [回放](../../../src/variants/mahjong/replay.ts)

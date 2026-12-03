@@ -2,8 +2,68 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Round, concealed, cpuMove, seats, type Move } from '../src/variants/mahjong/round';
 import { evaluateEfficiency } from '../src/variants/mahjong/efficiency';
+import { practiceAnswer, practiceDiscards, practiceHtml, practicePuzzles } from '../src/variants/mahjong/practice';
+import { Shoupai, xiangting } from '../src/variants/mahjong/vendor/core.js';
 import { describeRecord, replayHtml } from '../src/variants/mahjong/replay';
 import { fixtureSave, fixtureWall, wall } from '../scripts/analysis/mahjong/fixture';
+
+test('every original practice puzzle is a legal closed fourteen-tile turn and accepts every legal discard', () => {
+  for (const puzzle of practicePuzzles) {
+    const hand = Shoupai.fromString(puzzle.ownHand);
+    const tiles = concealed(hand).map(p => p.slice(0, 2));
+    assert.equal(tiles.length, 14);
+    assert.equal(hand.menqian, true);
+    assert.equal(hand.lizhi, false);
+    assert.ok(xiangting(hand) >= 0);
+    const seen = [...tiles, ...puzzle.rivers.flat(), puzzle.indicator];
+    for (const tile of seen) {
+      assert.match(tile, /^(?:[mps][1-9]|z[1-7])$/);
+      assert.ok(seen.filter(p => p === tile).length <= 4);
+    }
+    const legal = practiceDiscards(puzzle);
+    for (const move of legal) {
+      const answer = practiceAnswer(puzzle, move)!;
+      assert.equal(answer.chosen.value.shanten, xiangting(hand.clone().dapai(move)));
+      assert.deepEqual(new Set(answer.rows.map(row => row.tile)), new Set(tiles));
+      for (const row of answer.rows) {
+        assert.ok(row.value.effectiveTiles.every(t => t.unseen === 4 - seen.filter(p => p === t.tile).length));
+      }
+    }
+    assert.equal(practiceAnswer(puzzle, 's0'), null);
+  }
+});
+
+test('practice uses the visible indicator and rivers, and rates tied candidates equally', () => {
+  const first = practicePuzzles[0]!;
+  const tsumogiri = practiceAnswer(first, 'p9_')!;
+  assert.deepEqual(tsumogiri.chosen.value, {
+    shanten:0, effectiveCopies:7, effectiveTiles:[{tile:'s2',unseen:3},{tile:'s5',unseen:4}],
+  });
+  assert.equal(practiceAnswer({...first, indicator:'z1'}, 'p9_')!.chosen.value.effectiveCopies, 8);
+  const tie = practicePuzzles[1]!;
+  for (const tile of ['m7','p4','p7']) {
+    const answer = practiceAnswer(tie, tile)!;
+    assert.equal(answer.isBest, true);
+    assert.deepEqual(answer.best.map(row => row.tile), ['m7','p4','p7']);
+    assert.equal(answer.chosen.value.effectiveCopies, 13);
+    assert.equal(answer.chosen.value.effectiveTiles.find(t => t.tile === 's4')!.unseen, 3);
+  }
+  const duplicate = practicePuzzles[2]!;
+  assert.deepEqual(practiceAnswer(duplicate, 'p6')!.chosen, practiceAnswer(duplicate, 'p6_')!.chosen);
+});
+
+test('practice markup reveals no analysis until after a legal selection', () => {
+  const before = practiceHtml({index:1});
+  assert.equal((before.match(/data-mj-practice="tile:/g) ?? []).length, 14);
+  assert.doesNotMatch(before, /牌效结果|并列首选|向听|有效牌|重做本题/);
+  assert.equal(practiceHtml({index:1,discard:'p9_'}), before);
+  const after = practiceHtml({index:1,discard:'p4'});
+  assert.match(after, /选中了并列首选/);
+  assert.match(after, /你的选择/);
+  assert.match(after, /有效 13 张/);
+  assert.match(after, /四索 ×3/);
+  assert.match(after, /重做本题/);
+});
 
 function act(r: Round, options: Record<number, Move> = {}) {
   r.step(seats.map(s => options[s] ?? 'pass'));

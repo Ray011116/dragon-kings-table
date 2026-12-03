@@ -11,12 +11,14 @@ export type Candidate =
   | { move: Move; kind: 'efficiency'; value: Efficiency; bestFollowUps?: readonly string[] }
   | { move: Move; kind: 'win' | 'endHand' | 'replacementDraw' };
 
+type EfficiencyView = Pick<DecisionView, 'ownHand' | 'rivers' | 'melds' | 'doraIndicators' | 'legal'>;
+
 function meldTiles(meld: string) {
   // The marked tile was counted in the public river, including after a kakan.
   return (meld.match(/\d(?![+=-])/g) ?? []).map(rank => meld.charAt(0) + rank);
 }
 
-function visibleCounts(view: DecisionView, hand: Hand) {
+function visibleCounts(view: EfficiencyView, hand: Hand) {
   const seen = new Map<string, number>();
   for (const [suit,counts] of Object.entries(hand._bingpai)) {
     if (suit === '_') continue;
@@ -38,11 +40,11 @@ function efficiency(hand: Hand, seen: Map<string, number>): Efficiency {
   return { shanten: xiangting(hand), effectiveCopies, effectiveTiles };
 }
 
-function compare(a: Efficiency, b: Efficiency) {
+export function compareEfficiency(a: Efficiency, b: Efficiency) {
   return a.shanten - b.shanten || b.effectiveCopies - a.effectiveCopies;
 }
 
-export function evaluateEfficiency(view: DecisionView): Candidate[] {
+export function evaluateEfficiency(view: EfficiencyView): Candidate[] {
   const hand = Shoupai.fromString(view.ownHand);
   const seen = visibleCounts(view, hand);
   return view.legal.map(move => {
@@ -58,9 +60,9 @@ export function evaluateEfficiency(view: DecisionView): Candidate[] {
     }
     const called = hand.clone().fulou(data);
     const followUps = called.get_dapai().map(tile => ({tile, value: efficiency(called.clone().dapai(tile), seen)}));
-    followUps.sort((a, b) => compare(a.value, b.value));
+    followUps.sort((a, b) => compareEfficiency(a.value, b.value));
     const value = followUps[0]!.value;
-    const bestFollowUps = followUps.filter(option => compare(option.value, value) === 0).map(option => option.tile);
+    const bestFollowUps = followUps.filter(option => compareEfficiency(option.value, value) === 0).map(option => option.tile);
     return {move, kind: 'efficiency', value, bestFollowUps};
   });
 }

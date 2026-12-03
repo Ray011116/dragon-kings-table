@@ -3,6 +3,7 @@ import libraryLicense from './vendor/LICENSE.txt?raw';
 import { Round, concealed, cpuMove, seats, waits, type Move } from './round';
 import { meldName, meldText, tileFace, tileName } from './tiles';
 import { boardPanel, names, resultPanel } from './table-view';
+import { practiceDiscards, practiceHtml, practicePuzzles, type PracticePosition } from './practice';
 export { describeRecord, mountReplay } from './replay';
 
 type Slot = { read(): string | null; write(value: string, finished?: boolean): void };
@@ -67,6 +68,8 @@ export function mount(root: HTMLElement, slot: Slot): () => void {
   let round: Round | null = null, storageError = '', readError = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let overwrite = false, riichi = false, disposed = false;
+  let practice: PracticePosition | null = null;
+  let showRules = false;
 
   function save() {
     try { slot.write(round!.serialize(), round!.ended); storageError = '' }
@@ -90,8 +93,13 @@ export function mount(root: HTMLElement, slot: Slot): () => void {
   function paint() {
     clearTimeout(timer);
     if (disposed) return;
-    const showRules = host.querySelector<HTMLDetailsElement>('.mj-rules')?.open ?? false;
-    const header = `<header class="mj-header"><div><h1>日本麻将</h1><p>四人立直 · 东一局</p></div>${round && !overwrite ? button('new', '重新开局') : ''}</header>`;
+    showRules = host.querySelector<HTMLDetailsElement>('.mj-rules')?.open ?? showRules;
+    if (practice) {
+      host.innerHTML = practiceHtml(practice);
+      return;
+    }
+    const header = `<header class="mj-header"><div><h1>日本麻将</h1><p>四人立直 · 东一局</p></div>
+      ${!overwrite ? `<div class="mj-heading-controls">${button('practice', '离线何切')}${round ? button('new', '重新开局') : ''}</div>` : ''}</header>`;
     if (readError || !round) {
       host.innerHTML = header + (readError ? `<p role="alert">未能读取本局存档。</p>${button('reload','重试读取')}` :
         `<p role="alert">无法恢复此存档。确认开新局将覆盖原记录。</p>${button('replace','确认覆盖并开局')}`);
@@ -112,10 +120,43 @@ export function mount(root: HTMLElement, slot: Slot): () => void {
       timer = setTimeout(() => { if (!disposed) advance('pass') }, round.phase === 'dapai' ? 460 : 270);
     }
   }
+  function practiceClick(action: string) {
+    if (!practice) return;
+    const {index, discard} = practice;
+    if (action === 'back') {
+      practice = null;
+      paint();
+      host.querySelector<HTMLElement>('[data-mj="practice"]')?.focus();
+      return;
+    }
+    if (action.startsWith('tile:')) {
+      const tile = action.slice(5);
+      if (discard !== undefined || !practiceDiscards(practicePuzzles[index]!).includes(tile)) return;
+      practice = {index, discard:tile};
+      paint();
+      host.querySelector<HTMLElement>('.mj-practice-answer h2')?.focus();
+      return;
+    }
+    const next = index + (action === 'next' ? 1 : action === 'prev' ? -1 : 0);
+    if (next < 0 || next >= practicePuzzles.length) return;
+    practice = {index:next};
+    paint();
+    host.querySelector<HTMLElement>('.mj-practice-heading h1')?.focus();
+  }
   function click(event: MouseEvent) {
-    const btn = event.target instanceof Element ? event.target.closest<HTMLButtonElement>('button[data-mj]') : null;
+    const btn = event.target instanceof Element ? event.target.closest<HTMLButtonElement>('button[data-mj], button[data-mj-practice]') : null;
     if (!btn || !host.contains(btn) || btn.disabled || disposed) return;
+    if (practice) {
+      if (btn.dataset.mjPractice) practiceClick(btn.dataset.mjPractice);
+      return;
+    }
     const id = btn.dataset.mj!;
+    if (id === 'practice') {
+      practice = {index:0};
+      paint();
+      host.querySelector<HTMLElement>('.mj-practice-heading h1')?.focus();
+      return;
+    }
     if (id === 'new') overwrite = true;
     else if (id === 'cancel') overwrite = false;
     else if (id === 'replace' && (overwrite || !round)) {
