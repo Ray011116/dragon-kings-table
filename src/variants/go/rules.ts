@@ -66,6 +66,17 @@ function validPoint(game: Game, point: number) {
   return Number.isInteger(point) && point >= 0 && point < game.board.length;
 }
 
+export function libertiesAt(game: Game, point: number): Set<number> {
+  const liberties = new Set<number>();
+  if (!validPoint(game, point) || !game.board[point]) return liberties;
+  for (const stone of region(game.board, game.size, point).cells) {
+    for (const adjacent of neighbors(stone, game.size)) {
+      if (game.board[adjacent] === 0) liberties.add(adjacent);
+    }
+  }
+  return liberties;
+}
+
 function play(game: Game, point: number): string | null {
   if (!validPoint(game, point)) return "落点超出棋盘。";
   if (game.board[point]) return "此处已有棋子。";

@@ -86,6 +86,12 @@
 .go-table .go-candidates li + li { margin-top: 5px; }
 .go-table .go-candidates button { display: flex; flex-wrap: wrap; align-items: baseline; gap: 5px 8px; width: 100%; text-align: left; }
 .go-table .go-candidates button span { font-size: 12px; color: #d0c2ac; }
+.go-table .go-heading .go-btn { margin-top: 10px; }
+.go-lessons [data-go-lesson-title] { margin: 16px 0 0; font-size: 18px; }
+.go-lessons [data-go-lesson-prompt] { margin: 0 0 10px; line-height: 1.6; }
+.go-lessons .go-lesson-feedback { margin: 10px 0 0; color: #f0c891; line-height: 1.6; }
+.go-lessons .go-lesson-feedback[data-solved="true"] { color: #bed0a5; }
+.go-lessons .go-lesson-feedback:empty { margin: 0; }
 @container (max-width: 650px) {
   .go-table .go-layout { grid-template-columns: minmax(0, 1fr); gap: 10px; }
   .go-table .go-heading { margin-bottom: 12px; }
