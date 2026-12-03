@@ -144,9 +144,15 @@ export function trainingHTML(training: Training, route: TrainingRoute | "daily",
     instruction = "你执" + sideName(game.human) + " · " + levels[content.level] + " · " + game.moves.length + " 手";
     detail = `<section class="panel"><h2>练习目标</h2><p>${escapeHTML(content.objective)}</p></section>`;
     if (!game.result) {
-      if (training.busy) message = "CPU 思考中…";
-      else if (training.playable) message = (current.position.checked ? "正被王手。" : "") + (message || "轮到你走。");
-      else controls = button("training-continue", "继续 CPU", { primary: true });
+      if (training.searchingEndgameHint) {
+        message = "正在分析下一手…";
+        controls = button("training-endgame-hint-cancel", "取消提示");
+      } else {
+        controls = button("training-endgame-hint", "提示下一手", { disabled: !training.playable });
+        if (training.busy) message = "CPU 思考中…";
+        else if (training.playable) message = (current.position.checked ? "正被王手。" : "") + (message || "轮到你走。");
+        else controls += button("training-continue", "继续 CPU", { primary: true });
+      }
       if (training.playable && game.moves.length < 500 && enteringKing(current.position, current.position.color)) {
         controls += button("training-declare", "入玉宣言");
       }
@@ -160,7 +166,7 @@ export function trainingHTML(training: Training, route: TrainingRoute | "daily",
   ${button("training-back", review ? "返回错题列表" : daily ? "返回每日诘将棋" : "返回列表", { disabled: training.savingDaily })}</header>
   <div class="layout"><section class="board-zone" aria-label="练习棋盘">
     ${boardHTML({ position: frame.position, bottom: current.bottom, selected, moves: displayedMoves, last: frame.last,
-      hint: current.kind === "tsume" ? current.hint : undefined, movingTo: training.movingTo, locked: !training.playable, showTargets })}
+      hint: current.kind === "lesson" ? undefined : current.hint, movingTo: training.movingTo, locked: !training.playable, showTargets })}
   </section><aside><section class="panel training-detail">
     <h2>${escapeHTML(instruction)}</h2>
     ${daily ? `<p><time datetime="${escapeHTML(daily.date)}">${escapeHTML(daily.date)}</time> · 每日诘将棋</p>` : ""}

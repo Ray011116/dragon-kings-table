@@ -1169,6 +1169,8 @@ root.addEventListener("click", event => {
       } else void navigate(route);
       break;
     case "training-hint": clearSelection(); training.hint(); break;
+    case "training-endgame-hint": clearSelection(); training.hintEndgame(); break;
+    case "training-endgame-hint-cancel": training.cancelEndgameHint(); break;
     case "training-retry-move": clearSelection(); training.retryPuzzleMove(); break;
     case "training-answer": clearSelection(); training.showAnswer(); break;
     case "training-answer-close": training.closeAnswer(); break;
