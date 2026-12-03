@@ -62,6 +62,7 @@ const openSource = () => c.click(`[data-action="open-record"][data-id="${origina
 let baseline: unknown;
 let sourceSaved = false;
 let testGameId: string | undefined;
+let initialRotation: string[] | undefined;
 
 try {
   await connect();
@@ -112,6 +113,23 @@ try {
     return next?.moves.length === 2 ? next : undefined;
   }, "CPU replies to a drop from the custom position");
   assert.equal(replied.moves[0]!.usi, drop.usi);
+  if (android) {
+    initialRotation = adb("shell", "cmd", "window", "user-rotation").split(/\s+/);
+    adb("shell", "cmd", "window", "user-rotation", "lock", "1");
+    await wait(() => c.evaluate("innerWidth > innerHeight"), "Android landscape");
+    assert.deepEqual((await records()).find(game => game.id === created.id)?.moves, replied.moves);
+    adb("shell", "input", "keyevent", "KEYCODE_HOME");
+    const paused = await wait(async () => {
+      const latest = (await records()).find(game => game.id === created.id);
+      return latest && latest.revision > replied.revision ? latest : undefined;
+    }, "Android pauses and saves the clock in the background");
+    adb("shell", "am", "start", "-n", packageName + "/.MainActivity");
+    await wait(async () => (await c.text(".score"))?.includes("已暂停"), "Android shows the paused game");
+    assert.deepEqual((await records()).find(game => game.id === created.id), paused);
+    adb("shell", "cmd", "window", "user-rotation", ...initialRotation);
+    initialRotation = undefined;
+    await action("resume");
+  }
   await action("return-to-replay");
   await wait(async () => await currentPly() === 4, "return to the same branch node");
   await action("review-continue");
@@ -149,7 +167,18 @@ try {
     await seek(3);
     await action("review-continue");
     assert.equal(await c.evaluate('document.querySelector("#review-continue-form [name=human]").value'), WHITE);
-    await action("cancel-choice");
+    await c.evaluate('document.querySelector("#review-continue-form").requestSubmit()');
+    const imported = await wait(async () => (await records()).find(game => game.mode === "cpu" && game.initial === source.sfen),
+      "the imported main line opens a new CPU game");
+    testGameId = imported.id;
+    assert.equal(imported.human, WHITE);
+    assert.deepEqual(imported.moves, []);
+    await action("resign");
+    await action("finish-resign");
+    await action("return-to-replay");
+    await wait(async () => await currentPly() === 3, "return to the imported main line");
+    await invoke("delete_finished_game", { id: imported.id });
+    testGameId = undefined;
   }
   await invoke("delete_finished_game", { id: original.id });
   sourceSaved = false;
@@ -168,7 +197,10 @@ try {
     }
     if (sourceSaved) await invoke("delete_finished_game", { id: original.id });
   } finally {
-    if (android) adb("forward", "--remove", "tcp:" + port);
+    if (android) {
+      if (initialRotation) adb("shell", "cmd", "window", "user-rotation", ...initialRotation);
+      adb("forward", "--remove", "tcp:" + port);
+    }
     else if (app?.exitCode === null) app.kill();
     c?.ws.close();
   }
