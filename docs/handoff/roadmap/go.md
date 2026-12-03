@@ -152,24 +152,29 @@ Windows x64 调试版已在 360 像素宽的 WebView2 中断网实测。覆盖�
 
 ## 九路人机对弈
 
-从「围棋 → 九路人机对弈」进入，可选择执黑或执白。重新进入时恢复当前人机局；重开前确认覆盖。电脑只从本机 KataGo 实际返回且符合本桌规则的候选中落子，当前每回合最多 128 visits。缺引擎或搜索失败时显示原因，装好资源或排除错误后可点「重试电脑落子」。Windows 的引擎、DLL 和权重放置方式见上文「安装引擎」。
+从「围棋 → 九路人机对弈」进入，可选择执黑或执白。重新进入时恢复当前人机局；重开前确认覆盖。Windows 显示「本机 KataGo」，从实际返回且符合本桌规则的候选中落子，当前每回合最多 128 visits。缺引擎或搜索失败时显示原因，装好资源或排除错误后可点「重试电脑落子」。Windows 的引擎、DLL 和权重放置方式见上文「安装引擎」。
+
+Android 显示「基础电脑」，可断网选边和对弈。它只用桌规试算每个空点的一步结果，优先提子，再按气数和离边距离选点，平分时取棋盘顺序靠前的点。对方先停着且没有立即可提的棋子时，它会停着；无可选落点时也会停着。它不提供目差、胜率或赛后分析，既有复盘维持原有分析能力。Android 原生构建的平台标志或 Android 用户代理会选择这条路径。
 
 落子、提子、劫和停着沿用实战规则。双方连续停着后，由玩家标死子并确认数子，电脑不独立判断死活；本版的人机终局流程不提供争议续弈。点「保存人机棋谱」写入原围棋棋谱库，可在现有复盘中打开。活动人机局的座位和会话留在独立本机槽，不改变同屏槽或既有备份格式。人机活动槽暂未接入跨设备备份，手动归档的棋谱沿用现有备份。暂只提供九路固定预算。
 
 ### 公共框架接入
 
-围棋模块导出 `mountCpu(root, options?)`，挂载后返回卸载函数。宿主可传 `onBack`、读写用的 `storage` 和接收标准 v1 围棋棋谱的 `saveRecord`。另导出 `goCpuStorageKey` 和 `restoreCpuMatch`，可读取本机的人机续局摘要。关闭页面、切桌或更换人机局时，宿主应调用卸载函数。人机负责核对会话、局面手数与手番，并取消原生请求。公共路由、SQLite 接口、同屏和棋谱库入口沿用现有契约。
+围棋模块导出 `mountCpu(root, options?)`，挂载后返回卸载函数。宿主可传 `onBack`、读写用的 `storage` 和接收标准 v1 围棋棋谱的 `saveRecord`。可用 `hasUnfinishedCpu()` 判断独立人机槽里是否有对弈中或待确认死子的续局，也可用 `goCpuStorageKey` 和 `restoreCpuMatch` 读取详情。宿主卸载时调用返回的函数。两条路径共用会话、手数和手番检查；离桌或重开会取消待执行的本地落子或原生搜索。公共路由、SQLite 接口、同屏和棋谱库入口沿用现有契约。
 
 ```powershell
 pnpm test
 pnpm build
 pnpm exec tsx --test tests/variant-go-cpu.test.ts
 pnpm exec tauri build --debug --no-bundle
+pnpm exec tsx tests/variant-go-basic-cpu.ui.ts src-tauri/target/debug/dragon-kings-table.exe
 $stage = Join-Path $env:TEMP 'dragon-table-katago-v1.18.1'
 pnpm exec tsx tests/variant-go-cpu.ui.ts src-tauri/target/debug/dragon-kings-table.exe (Join-Path $stage 'engine') (Join-Path $stage 'kata1-b6c96-s175395328-d26788732.txt.gz')
 ```
 
-Windows x64 调试版已在 360 像素宽的 WebView2 中断网验证，使用真实 KataGo v1.18.1 Eigen AVX2 和上文所列 b6c96 权重。人机原生测试覆盖执黑和执白、缺引擎后安装并重试、重开及离桌取消、重启续局、停着和手动保存后进入原围棋复盘，并确认同屏存档逐字节一致。终局界面从一份合法的双停续局打开，验证了确认数子和结果显示。既有围棋复盘原生回归也通过，推进棋谱、取消和试走保持隔离。全仓测试 216 项通过、2 项跳过，专项单元测试 4 项通过，前端和 Windows 原生调试构建通过。macOS、Android 和正式发行包待验证。
+Windows x64 调试版已在 360 像素宽的 WebView2 中断网验证两条路径。基础电脑测试仅把用户代理改为 Android，在全新本机档案中验证两种执子、落子前的电脑手番、重开后退出取消、重启续局、实际双停和确认数子，并核对同屏存档逐字节一致。桌面测试使用官方 KataGo v1.18.1 Eigen AVX2 与 g170 b6c96 权重（下载和已复核的 SHA-256 见本文第一节），每手最多 128 visits，原分析响应仍用黑方视角。通过缺引擎后安装并重试、两种执子、重启续局、手动归档和原围棋复盘等回归。另跑既有复盘脚本，验证分析、取消与试走隔离。
+
+全仓测试 231 项通过、2 项跳过，围棋规则和人机专项共 25 项通过，前端和 Windows 原生调试构建通过。Android 真机 WebView 和安装包由统筹串行验收，本轮未连接设备；macOS 和正式发行包待验证。
 
 使用相同引擎目录和权重可复现既有复盘回归。
 

@@ -25,6 +25,16 @@ export function restoreCpuMatch(raw: string): CpuMatch | null {
   }
 }
 
+export function hasUnfinishedCpu(storage?: Pick<Storage, "getItem">): boolean {
+  try {
+    const raw = (storage ?? localStorage).getItem(goCpuStorageKey);
+    const phase = raw === null ? undefined : restoreCpuMatch(raw)?.game.phase;
+    return phase === "play" || phase === "review";
+  } catch {
+    return false;
+  }
+}
+
 export const isCpuTurn = (match: CpuMatch | null) => match !== null &&
   match.game.phase === "play" && match.game.turn !== match.human;
 
@@ -33,51 +43,69 @@ interface Transport {
   cancel(requestId: string): Promise<unknown>;
 }
 
+export type CpuPlayer = (game: Game, requestId: string, signal: AbortSignal) => Promise<Action>;
+
+export function createKataGoPlayer(transport: Transport): CpuPlayer {
+  return async (game, requestId, signal) => {
+    const cancel = () => { void transport.cancel(requestId).catch(() => {}); };
+    signal.throwIfAborted();
+    signal.addEventListener("abort", cancel, { once: true });
+    try {
+      const raw = await transport.search({ ...searchInput(game), requestId });
+      signal.throwIfAborted();
+      const candidate = readReviewResult(raw, game).candidates[0];
+      if (!candidate) throw new Error("KataGo 没有返回本桌可走的候选。");
+      return candidate.action;
+    } finally {
+      signal.removeEventListener("abort", cancel);
+    }
+  };
+}
+
 type CpuState = { status: "idle" } | { status: "thinking" } | { status: "error"; message: string };
 
 export function createCpuOpponent(options: {
   match(): CpuMatch | null;
-  transport: Transport;
+  player: CpuPlayer;
   commit(match: CpuMatch): void;
   changed(): void;
   nextId?: () => string;
 }) {
-  const { match, transport, commit, changed, nextId = () => crypto.randomUUID() } = options;
+  const { match, player, commit, changed, nextId = () => crypto.randomUUID() } = options;
   let state: CpuState = { status: "idle" };
-  let pending: string | null = null;
+  let pending: AbortController | null = null;
 
   function reset() {
     const previous = pending;
     pending = null;
     state = { status: "idle" };
-    if (previous) void transport.cancel(previous).catch(() => {});
+    previous?.abort();
   }
 
   async function play() {
     const original = match();
     if (!original || !isCpuTurn(original) || state.status !== "idle") return;
     const { id, game: { moves, turn } } = original;
-    const requestId = pending = nextId();
+    const requestId = nextId();
+    const request = pending = new AbortController();
     state = { status: "thinking" };
     changed();
     const current = () => {
       const active = match();
-      return pending === requestId && active === original && active.id === id &&
+      return pending === request && active === original && active.id === id &&
         active.game.moves === moves && active.game.turn === turn && isCpuTurn(active) ? active : null;
     };
     try {
-      const raw = await transport.search({ ...searchInput(original.game), requestId });
+      const action = await player(original.game, requestId, request.signal);
       const active = current();
       if (!active) return;
-      const candidate = readReviewResult(raw, active.game).candidates[0];
-      if (!candidate) throw new Error("KataGo 没有返回本桌可走的候选。");
-      commit(advanceCpuMatch(active, candidate.action));
+      commit(advanceCpuMatch(active, action));
       state = { status: "idle" };
     } catch (error) {
       if (!current()) return;
       state = { status: "error", message: error instanceof Error ? error.message : String(error) };
     } finally {
-      if (pending === requestId) {
+      if (pending === request) {
         pending = null;
         if (state.status === "thinking") state = { status: "idle" };
         changed();
