@@ -265,7 +265,7 @@ dialog p { line-height: 1.5; color: var(--muted); }
 .desk-option .desk-unfinished { color: var(--gold); }
 .desk-cards [data-action="desk-resume"] { border-color: #a77945; }
 .desk-cards [data-action="desk-resume"] strong { color: var(--gold); }
-.desk-mode-note, .settings-panel > p, .desk-language-note { color: var(--muted); }
+.settings-panel > p, .desk-language-note { color: var(--muted); }
 .desk-language-note { margin: 0 0 8px; font-size: .85rem; }
 .settings-panel { max-width: 540px; }
 .settings-panel .field { margin-top: 18px; }

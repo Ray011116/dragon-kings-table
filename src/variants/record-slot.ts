@@ -14,6 +14,8 @@ export interface GameSlot {
 
 export interface GameModule {
   mount(root: HTMLElement, slot: GameSlot): () => void;
+  mountCpu?(root: HTMLElement): () => void;
+  hasUnfinishedCpu?(): boolean;
   mountReplay(root: HTMLElement, raw: string): () => void;
   describeRecord(raw: string): RecordInfo;
   canonicalRecord?(raw: string): string;

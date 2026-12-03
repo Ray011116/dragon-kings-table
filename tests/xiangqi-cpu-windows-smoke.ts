@@ -3,7 +3,7 @@ import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { closeWindow, connectToApp, openPort, spawnPreview, wait } from "../scripts/windows-app-test";
+import { closeWindow, connectToApp, openPort, spawnPreview, switchTable, wait } from "../scripts/windows-app-test";
 import { cpuStorageKey, restoreCpu, saveCpu } from "../src/variants/xiangqi/cpu";
 import { formatIccs, iccsPoint, importRecord } from "../src/variants/xiangqi/record";
 import { legalMoves, restore } from "../src/variants/xiangqi/rules";
@@ -35,7 +35,9 @@ try {
   const archive = () => evaluate<{id: number; moves: number; finished: boolean}[]>(`window.__TAURI_INTERNALS__.invoke(
     "list_table_records", { variant: "xiangqi" })`);
 
-  await click('main [data-route="xiangqi"]');
+  const sameScreen = () => click('main [data-action="navigate"][data-route="variant-play"]');
+  await switchTable(browser, "xiangqi");
+  await sameScreen();
   await wait(() => count(live + " .xq-point"), "Xiangqi board");
   await move(live, "b2", "e2");
   const shared = await getSlot("dragon-kings-table.variant.xiangqi");
@@ -77,7 +79,7 @@ try {
   await wait(async () => await count(cpu) === 0, "table unmounted");
   await sleep(400);
   assert.equal(await history(), 4);
-  await click('main [data-route="xiangqi"]');
+  await sameScreen();
   await enterCpu();
   await wait(async () => await history() === 5 && await source() === "对手 · 皮卡鱼", "return resumes once");
   await action("back");

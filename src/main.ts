@@ -31,8 +31,8 @@ import {
 import "./style.css";
 
 import { deskIds, isDesk, isTable, type DeskId } from "./variants/catalog";
-import { hasUnfinishedGame, openTable } from "./variants/host";
-import { deskPickerHTML, isVariantPage, overviewHTML, settingsHTML, shellHTML, type ShellView } from "./table-shell";
+import { openTable, readUnfinishedGames, type UnfinishedGames } from "./variants/host";
+import { deskPickerHTML, isVariantPage, isVariantPlay, isVariantPractice, overviewHTML, settingsHTML, shellHTML, type ShellView } from "./table-shell";
 import { defaultPreferences, deskPlaque, preferencesKey, readPreferences, t, type Preferences } from "./table-preferences";
 
 const root = document.querySelector<HTMLDivElement>("#app")!;
@@ -50,7 +50,7 @@ let deferredDraw = false;
 let practiceScroll = 0;
 let historyScroll = 0;
 let desktopTitle = "";
-const unfinished = new Set<DeskId>();
+const unfinished = new Map<DeskId, UnfinishedGames>();
 let game: Game | undefined;
 let position: Position | undefined;
 let selection: Source | undefined;
@@ -188,7 +188,7 @@ function drawAfterChoice() {
 
 
 function shellView(): ShellView {
-  const detail = replay || detailReplay ? "detailReplay" : game || route === "variant-play" ? "detailMatch" : undefined;
+  const detail = replay || detailReplay ? "detailReplay" : game || isVariantPlay(route) ? "detailMatch" : undefined;
   return { desk, route, preferences, detail };
 }
 
@@ -281,7 +281,7 @@ function draw() {
       canReturnToReplay: replayReturn?.gameId === game.id });
   } else {
     content = isMode(route) ? setupHTML(route, active[route], Boolean(loading || loadError || pending))
-      : overviewHTML(shellView(), active, unfinished.has(desk));
+      : overviewHTML(shellView(), active, unfinished.get(desk));
   }
 
   const nativeContent = route === "home" || route === "practice" || route === "settings";
@@ -555,7 +555,7 @@ async function navigate(target: Route, nextDesk = desk): Promise<boolean> {
 
   if (route === "practice") practiceScroll = window.scrollY;
   if (target === "settings" && route !== "settings" && route !== "archive") {
-    settingsReturn = route === "variant-play" || isMode(route) ? "home" : route;
+    settingsReturn = isVariantPlay(route) || isMode(route) ? "home" : route;
   }
   if (desk !== nextDesk) {
     practiceScroll = 0;
@@ -599,18 +599,23 @@ async function navigate(target: Route, nextDesk = desk): Promise<boolean> {
 async function updateDeskOverview(id: DeskId) {
   if (!isTable(id)) return;
   const token = navigationRequest;
-  const saved = await hasUnfinishedGame(id);
+  const saved = await readUnfinishedGames(id);
   if (token !== navigationRequest || desk !== id || route !== "home") return;
-  if (saved === unfinished.has(id)) return;
-  if (saved) unfinished.add(id); else unfinished.delete(id);
+  const previous = unfinished.get(id);
+  unfinished.set(id, saved);
+  if (saved.local === Boolean(previous?.local) && saved.cpu === Boolean(previous?.cpu)) return;
   draw();
 }
 
 function openDeskPicker() {
   const picker = root.querySelector<HTMLDialogElement>(".desk-picker")!;
   if (picker.open) return;
-  if (active.cpu || active.local) unfinished.add("shogi"); else unfinished.delete("shogi");
-  picker.innerHTML = deskPickerHTML(shellView(), unfinished);
+  unfinished.set("shogi", { local: Boolean(active.local), cpu: Boolean(active.cpu) });
+  const withSaves = new Set(deskIds.filter(id => {
+    const saved = unfinished.get(id);
+    return saved?.local || saved?.cpu;
+  }));
+  picker.innerHTML = deskPickerHTML(shellView(), withSaves);
   picker.addEventListener("close", () => {
     if (!picker.isConnected) return;
     if (deferredDraw) { deferredDraw = false; draw(); }
@@ -618,13 +623,14 @@ function openDeskPicker() {
   }, { once: true });
   picker.showModal();
   updateAndroidBack();
-  void Promise.all(deskIds.filter(isTable).map(async id => [id, await hasUnfinishedGame(id)] as const)).then(states => {
+  void Promise.all(deskIds.filter(isTable).map(async id => [id, await readUnfinishedGames(id)] as const)).then(states => {
     if (!picker.isConnected || !picker.open) return;
     for (const [id, saved] of states) {
-      if (saved) unfinished.add(id); else unfinished.delete(id);
+      // The home page owns its own refresh so picker results cannot swallow its update.
+      if (route !== "home" || desk !== id) unfinished.set(id, saved);
       const option = picker.querySelector<HTMLButtonElement>(`[data-desk="${id}"]`);
       const badge = option?.querySelector(".desk-unfinished");
-      if (!saved) badge?.remove();
+      if (!saved.local && !saved.cpu) badge?.remove();
       else if (option && !badge) {
         const label = document.createElement("small");
         label.className = "desk-unfinished";
@@ -668,7 +674,7 @@ function goBack(): boolean {
   else if (replay) void navigate("history");
   else if (training.session || training.reviewingMistakes) {
     root.querySelector<HTMLButtonElement>('[data-action="training-back"], [data-action="mistake-exit"]')?.click();
-  } else if (route === "variant-practice" || route === "variant-practice-extra" || route === "daily" || isTrainingRoute(route)) {
+  } else if (isVariantPractice(route) || route === "daily" || isTrainingRoute(route)) {
     void navigate("practice");
   } else void navigate("home");
   return true;

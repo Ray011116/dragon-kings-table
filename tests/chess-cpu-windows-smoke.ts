@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { copyFile, mkdir, mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { closeWindow, connectToApp, openPort, spawnPreview, wait } from "../scripts/windows-app-test";
+import { closeWindow, connectToApp, openPort, spawnPreview, switchTable, wait } from "../scripts/windows-app-test";
 import { cpuSlotKey, encodeCpu } from "../src/variants/chess/cpu";
 import { ChessMatch } from "../src/variants/chess/game";
 
@@ -25,7 +25,8 @@ async function launch() {
   const port = await openPort();
   app = spawnPreview(exe, data, port);
   browser = await connectToApp(port);
-  await browser.click('button[data-route="chess"]');
+  await switchTable(browser, "chess");
+  await browser.click('main [data-action="navigate"][data-route="variant-play"]');
 }
 
 async function openCpu() {

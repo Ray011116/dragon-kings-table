@@ -1,6 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { TableId } from "./catalog";
+import type { VariantRoute } from "../match-ui";
 import { t, type Language } from "../table-preferences";
+import { isVariantPractice } from "../table-shell";
 import { mountLibrary } from "./record-library";
 import { RecordSlot, tableSlotKey, type GameModule } from "./record-slot";
 import "./library.css";
@@ -12,15 +14,23 @@ const loaders: Record<TableId, () => Promise<GameModule>> = {
   mahjong: () => import("./mahjong"),
 };
 
-export async function hasUnfinishedGame(id: TableId): Promise<boolean> {
+export interface UnfinishedGames { local: boolean; cpu: boolean }
+
+export async function readUnfinishedGames(id: TableId): Promise<UnfinishedGames> {
+  const saved = { local: false, cpu: false };
+  const game = await loaders[id]().catch(() => undefined);
+  if (!game) return saved;
   try {
     const raw = localStorage.getItem(tableSlotKey(id));
-    return raw !== null && !(await loaders[id]()).describeRecord(raw).finished;
-  } catch { return false; }
+    saved.local = raw !== null && !game.describeRecord(raw).finished;
+  } catch { /* An invalid local snapshot does not affect the CPU slot. */ }
+  try { saved.cpu = game.hasUnfinishedCpu?.() ?? false; }
+  catch { /* An invalid CPU snapshot does not affect the local slot. */ }
+  return saved;
 }
 
 interface TableView {
-  page: "variant-play" | "variant-records" | "variant-practice" | "variant-practice-extra";
+  page: VariantRoute;
   language: Language;
   openPlay: () => void;
   openRecords: () => void;
@@ -58,13 +68,16 @@ export function openTable(id: TableId, container: HTMLElement, view: TableView) 
       toolbar.append(button);
     }
 
-    if (page === "variant-practice" || page === "variant-practice-extra") {
+    if (isVariantPractice(page)) {
       const leave = view.leavePractice;
       if (id === "go") {
         const { mountLessons } = await import("./go/lesson-ui");
         if (!closed) cleanup = mountLessons(body, leave);
       } else if (id === "xiangqi") {
-        if (page === "variant-practice-extra") {
+        if (page === "variant-rules") {
+          const { mountRuleLessons } = await import("./xiangqi/rule-lessons-view");
+          if (!closed) cleanup = mountRuleLessons(body, leave);
+        } else if (page === "variant-practice-extra") {
           const { mountPractice } = await import("./xiangqi/practice-view");
           if (!closed) cleanup = mountPractice(body, leave);
         } else {
@@ -72,16 +85,25 @@ export function openTable(id: TableId, container: HTMLElement, view: TableView) 
           if (!closed) cleanup = mountDaily(body, leave);
         }
       } else if (id === "chess") {
-        const { openPractice } = await import("./chess/practice-ui");
+        const { mountRuleLessons, openPractice } = await import("./chess/practice-ui");
         if (!closed) {
           body.className = "chess-table";
-          cleanup = openPractice(body, leave);
+          cleanup = page === "variant-rules" ? mountRuleLessons(body, leave) : openPractice(body, leave);
         }
       } else {
         const { mount } = await import("./mahjong");
-        if (!closed) cleanup = mount(body, slot, { kind: page === "variant-practice-extra" ? "naki" : "practice", leave });
+        const kind = page === "variant-rules" ? "beginner" : page === "variant-practice-extra" ? "naki" : "practice";
+        if (!closed) cleanup = mount(body, slot, { kind, leave });
       }
       if (!closed) container.dataset.ready = "true";
+      return;
+    }
+
+    if (page === "variant-cpu") {
+      if (!game.mountCpu) throw new Error(msg("openError"));
+      control("library", msg("records"), view.openRecords);
+      cleanup = game.mountCpu(body);
+      container.dataset.ready = "true";
       return;
     }
 

@@ -20,7 +20,9 @@ export async function verifyGoLessons(browser: Browser) {
     `window.__TAURI_INTERNALS__.invoke("read_table_record", {variant:"go",id:${id}})`);
   const recordId = () => evaluate<number>("Number(document.querySelector('[data-table-open]').dataset.tableOpen)");
 
-  await click("main .card[data-route=go]");
+  await click(".mobile-desk");
+  await click('.desk-picker[open] [data-desk="go"]');
+  await click('main [data-action="navigate"][data-route="variant-play"]');
   await wait(() => count(liveBoard), "live Go");
   await command(liveBoard, "start");
   await point(liveBoard, 0);

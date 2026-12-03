@@ -1,5 +1,5 @@
 import type { Mode } from "./game";
-import type { Route } from "./match-ui";
+import type { Route, VariantPlayRoute, VariantPracticeRoute, VariantRoute } from "./match-ui";
 import { deskName, deskPlaque, t, type MessageKey, type Preferences } from "./table-preferences";
 import { desks, deskIds, type DeskId } from "./variants/catalog";
 
@@ -8,21 +8,25 @@ type Entry = [route: Route, label: MessageKey, detail?: MessageKey];
 const practiceEntries: Record<DeskId, Entry[]> = {
   shogi: [["tsume", "tsume"], ["daily", "daily"], ["endgame", "endgame"], ["rules", "rules"], ["lessons", "lessons"]],
   go: [["variant-practice", "goLesson"]],
-  chess: [["variant-practice", "chessPractice"]],
-  xiangqi: [["variant-practice", "xqDaily"], ["variant-practice-extra", "xqPractice"]],
-  mahjong: [["variant-practice", "mjDiscard"], ["variant-practice-extra", "mjCall"]],
+  chess: [["variant-rules", "beginnerRules"], ["variant-practice", "chessPractice"]],
+  xiangqi: [["variant-rules", "beginnerRules"], ["variant-practice", "xqDaily"], ["variant-practice-extra", "xqPractice"]],
+  mahjong: [["variant-rules", "beginnerRules"], ["variant-practice", "mjDiscard"], ["variant-practice-extra", "mjCall"]],
 };
 
 const playEntries = (desk: DeskId): Entry[] => desk === "shogi"
   ? [["local", "local", "localDetail"], ["cpu", "cpu", "cpuDetail"]]
-  : desk === "mahjong" ? [["variant-play", "cpu", "mahjongDetail"]] : [["variant-play", "local", "localDetail"]];
+  : desk === "mahjong" ? [["variant-play", "cpu", "mahjongDetail"]]
+    : [["variant-play", "local", "localDetail"], ["variant-cpu", "cpu", "variantCpuDetail"]];
 
 const sectionEntries = (desk: DeskId): Entry[] => [
   ["home", "play"], ["practice", "practice"], [desk === "shogi" ? "history" : "variant-records", "records"],
 ];
 
-export const isVariantPage = (route: Route) => route === "variant-play" || route === "variant-records" ||
-  route === "variant-practice" || route === "variant-practice-extra";
+export const isVariantPlay = (route: Route): route is VariantPlayRoute => route === "variant-play" || route === "variant-cpu";
+export const isVariantPractice = (route: Route): route is VariantPracticeRoute =>
+  route === "variant-practice" || route === "variant-practice-extra" || route === "variant-rules";
+export const isVariantPage = (route: Route): route is VariantRoute =>
+  isVariantPlay(route) || isVariantPractice(route) || route === "variant-records";
 
 export interface ShellView {
   desk: DeskId;
@@ -93,7 +97,8 @@ export function deskPickerHTML(view: ShellView, unfinished: ReadonlySet<DeskId>)
 
 const pageHeading = (title: string) => `<header class="page-heading"><h1>${title}</h1></header>`;
 
-export function overviewHTML(view: ShellView, shogiSaves: Partial<Record<Mode, unknown>>, unfinished: boolean): string {
+export function overviewHTML(view: ShellView, shogiSaves: Partial<Record<Mode, unknown>>,
+                             unfinished: { local: boolean; cpu: boolean } | undefined): string {
   const { desk, route, preferences: { language } } = view;
   const msg = (key: MessageKey) => t(language, key);
   const card = ([page, label, detail]: Entry, action = "navigate") => `<button type="button" class="card"
@@ -105,11 +110,13 @@ export function overviewHTML(view: ShellView, shogiSaves: Partial<Record<Mode, u
   if (desk === "shogi") {
     if (shogiSaves.local) resumes.push(["local", "resumeLocal"]);
     if (shogiSaves.cpu) resumes.push(["cpu", "resumeCpu"]);
-  } else if (unfinished) resumes.push(["variant-play", "resume"]);
+  } else {
+    if (unfinished?.local) resumes.push(["variant-play", desk === "mahjong" ? "resumeCpu" : "resumeLocal"]);
+    if (unfinished?.cpu) resumes.push(["variant-cpu", "resumeCpu"]);
+  }
   return pageHeading(msg("play")) +
     `<div class="cards desk-cards">${resumes.map(item => card(item, "desk-resume")).join("")}
-    ${playEntries(desk).map(item => card(item)).join("")}</div>` +
-    (desk !== "shogi" && desk !== "mahjong" ? `<p class="desk-mode-note">${msg("cpuUnavailable")}</p>` : "");
+    ${playEntries(desk).map(item => card(item)).join("")}</div>`;
 }
 
 export function settingsHTML(preferences: Preferences, failed: boolean): string {
