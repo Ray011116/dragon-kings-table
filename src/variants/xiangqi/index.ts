@@ -1,4 +1,4 @@
-import { boardMarkup, createPoints, drawPoints } from "./board";
+import { boardMarkup, createPoints, drawPoints, focusPoint } from "./board";
 import { resultText, sideText } from "./record";
 import { XiangqiGame, inCheck, legalMoves, nameOf, opposing, restore } from "./rules";
 import "./style.css";
@@ -155,19 +155,7 @@ export function mount(root: HTMLElement, slot: Slot): () => void {
     dialog.querySelector("p")!.textContent = "确认后将覆盖当前中国象棋存档，由红方先行。";
   }, { signal: listeners.signal });
   points.addEventListener("keydown", event => {
-    const directions: Record<string, readonly [number, number]> = {
-      ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0],
-    };
-    const step = directions[event.key];
-    if (!step || !(event.target instanceof HTMLButtonElement)) return;
-    event.preventDefault();
-    const from = Number(event.target.dataset.xqPoint);
-    const x = Math.min(8, Math.max(0, from % 9 + step[0]));
-    const y = Math.min(9, Math.max(0, Math.floor(from / 9) + step[1]));
-    cells[cursor]!.tabIndex = -1;
-    cursor = y * 9 + x;
-    cells[cursor]!.tabIndex = 0;
-    cells[cursor]!.focus();
+    cursor = focusPoint(event, cells, cursor);
   }, { signal: listeners.signal });
   load();
   render();

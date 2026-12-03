@@ -112,6 +112,14 @@
 }
 .xq-replay .xq-replay-controls button { padding-inline: 5px; }
 .xq-replay .xq-replay-controls button:disabled { opacity: .45; cursor: default; }
+.xq-replay .xq-analysis { border-top: 1px solid var(--xq-line); padding: 12px 0; }
+.xq-replay .xq-analysis-controls { display: flex; flex-wrap: wrap; gap: 6px; }
+.xq-replay .xq-analysis p { color: var(--xq-muted); font-size: 13px; line-height: 1.5; margin: 8px 0 0; overflow-wrap: anywhere; }
+.xq-replay .xq-analysis [data-xq-analysis-status]:empty { display: none; }
+.xq-replay .xq-candidates li { align-items: center; justify-content: space-between; gap: 8px; padding: 8px 0; }
+.xq-replay .xq-candidates li + li { border-top: 1px solid var(--xq-line); }
+.xq-replay .xq-candidates small { color: var(--xq-muted); }
+.xq-replay .xq-candidates button { flex-shrink: 0; padding-inline: 9px; }
 .xq-replay .xq-replay-moves { position: relative; overflow: auto; max-height: 240px; }
 .xq-replay .xq-replay-moves li { display: block; padding: 0; }
 .xq-replay .xq-replay-moves button {

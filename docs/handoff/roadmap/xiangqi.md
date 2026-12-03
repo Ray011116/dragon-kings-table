@@ -32,6 +32,48 @@ pnpm exec tsc --noEmit
 
 在 Mac 或其他主机重跑可将 `XIANGQI_REPLAY_BROWSER` 指向本机 Chromium 或 Chrome 可执行文件。未设置时仅跳过浏览器测试。
 
+## 阶段 3 · 归档局面分析与试走
+
+从「中国象棋 → 本桌棋谱 → 复盘」跳到想看的手数，再点「分析当前局面」。候选显示中文着法、变化、搜索深度和固定红方视角的 `cp` 或将杀分数。黑方行棋时反转原始分数和上下界。点击候选「试走」先走第一手，可用「续走候选」逐手继续，也可直接「自由试走」。返回正谱时恢复原局面。临时分支不写入棋谱库或实战续局。
+
+每次搜索发送从标准开局到当前手的完整 ICCS 行棋历史，包含已经走过的临时分支。原生桥以 `position startpos moves ...` 设置局面，固定单线程、16 MiB Hash、30,000 节点和 MultiPV 3。换局面、退出复盘或点击取消都会向原生桥取消请求，迟到的结果会丢弃。候选的每手在提供试走前按桌规验证，超出桌规终局的后续着法不显示。引擎的重复局面分数只作为局面评估，本桌仍按第四次重复及单方长将规则裁定。原生分析支持最多 4,096 手历史。
+
+### 安装皮卡鱼
+
+下载下节固定的官方发行包并核对哈希，把本机可执行文件和同包 `pikafish.nnue` 放在应用用户数据目录下的 `engines/pikafish/`。Windows 将可执行文件命名为 `pikafish.exe`，macOS 命名为 `pikafish` 并赋予执行权限。应用也会在资源目录的 `engine/pikafish/` 查找这两个文件。引擎或权重缺失时，分析面板会显示本机用户数据路径。[官方发行页](https://github.com/official-pikafish/Pikafish/releases/tag/Pikafish-2026-09-06)
+
+Windows 在正常应用中使用以下命令，`$pikafish` 指向下节解压目录。
+
+```powershell
+$dest = Join-Path $env:APPDATA 'com.ray011116.dragon-kings-table/engines/pikafish'
+New-Item -ItemType Directory -Force -Path $dest | Out-Null
+Copy-Item (Join-Path $pikafish 'Pikafish-Windows-x86-64-universal.exe') (Join-Path $dest 'pikafish.exe')
+Copy-Item (Join-Path $pikafish 'pikafish.nnue') (Join-Path $dest 'pikafish.nnue')
+```
+
+macOS 使用下节解压目录中的双架构可执行文件。
+
+```sh
+dest="$HOME/Library/Application Support/com.ray011116.dragon-kings-table/engines/pikafish"
+mkdir -p "$dest"
+install -m 755 "$pikafish/Pikafish-MacOS-universal" "$dest/pikafish"
+cp "$pikafish/pikafish.nnue" "$dest/pikafish.nnue"
+```
+
+### 实测与重跑
+
+Windows x64 原生 Tauri WebView 通过离线验收。以官方 Pikafish 2026-09-06 和配套 NNUE 实测，同下节记录的文件哈希一致。原生验收覆盖直接搜索、取消、归档复盘、候选续走、返回正谱和实战槽未更改。脚本使用独立临时用户数据目录，重跑时可用以下资源目录放置引擎。命令从仓库根目录执行，需已构建 Windows 调试应用。
+
+```powershell
+$dest = 'src-tauri/target/debug/engine/pikafish'
+New-Item -ItemType Directory -Force -Path $dest | Out-Null
+Copy-Item (Join-Path $pikafish 'Pikafish-Windows-x86-64-universal.exe') (Join-Path $dest 'pikafish.exe')
+Copy-Item (Join-Path $pikafish 'pikafish.nnue') (Join-Path $dest 'pikafish.nnue')
+pnpm exec tsx scripts/table-analysis-windows-smoke.ts src-tauri/target/debug/dragon-kings-table.exe xiangqi
+```
+
+29 项象棋测试通过。Chromium 模拟 IPC 另验证红方视角及将杀标签、非法候选过滤、请求取消、过期响应和试走历史。Mac 尚未实际运行，Android 当前可回看与手动试走，原生分析桥仅支持 Windows 和 macOS。
+
 ## 官方引擎与权重
 
 使用官方 `Pikafish-2026-09-06` 发行版，UCI 握手返回 `Pikafish 2026-09-06`。源码固定至 `4c17cee11f888ae1d48a9494f2e2239f019f0a1f`。同一压缩包内含 Windows x86-64 和 macOS 双架构可执行文件、配套 `pikafish.nnue`、许可和使用说明。取发行包内的匹配权重，滚动更新的 `master-net` 适用于随 master 更新的构建。[官方发行页](https://github.com/official-pikafish/Pikafish/releases/tag/Pikafish-2026-09-06) · [官方源码](https://github.com/official-pikafish/Pikafish/tree/4c17cee11f888ae1d48a9494f2e2239f019f0a1f) · [权重版本说明](https://github.com/official-pikafish/Pikafish/issues/130)

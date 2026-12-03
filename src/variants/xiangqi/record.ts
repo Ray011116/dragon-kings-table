@@ -31,11 +31,16 @@ export function replayRecord(raw: string) {
   return { history, result, positions };
 }
 
-function parseIccs(token: string): Move | null {
+export function parseIccs(token: string): Move | null {
   const match = /^([a-i][0-9])-?([a-i][0-9])$/i.exec(token);
   if (!match) return null;
   const point = (square: string) => (9 - Number(square[1])) * 9 + square.toLowerCase().charCodeAt(0) - 97;
   return [point(match[1]!), point(match[2]!)];
+}
+
+export function formatIccs([from, to]: Move): string {
+  const square = (point: number) => String.fromCharCode(97 + point % 9) + (9 - Math.floor(point / 9));
+  return square(from) + square(to);
 }
 
 export function importRecord(text: string): string {

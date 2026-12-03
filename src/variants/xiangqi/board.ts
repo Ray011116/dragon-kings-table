@@ -38,6 +38,24 @@ export function createPoints(container: HTMLElement): HTMLButtonElement[] {
   });
 }
 
+const directions: Record<string, readonly [number, number]> = {
+  ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0],
+};
+
+export function focusPoint(event: KeyboardEvent, cells: readonly HTMLButtonElement[], cursor: number): number {
+  const step = directions[event.key];
+  if (!step || !(event.target instanceof HTMLButtonElement) || event.target.disabled) return cursor;
+  event.preventDefault();
+  const from = Number(event.target.dataset.xqPoint);
+  const x = Math.min(8, Math.max(0, from % 9 + step[0]));
+  const y = Math.min(9, Math.max(0, Math.floor(from / 9) + step[1]));
+  const next = y * 9 + x;
+  cells[cursor]!.tabIndex = -1;
+  cells[next]!.tabIndex = 0;
+  cells[next]!.focus();
+  return next;
+}
+
 interface BoardMarks {
   checked: boolean;
   last?: Move;
@@ -57,6 +75,7 @@ export function drawPoints(cells: readonly HTMLButtonElement[], { board, turn }:
     button.tabIndex = marks.cursor === i ? 0 : -1;
     button.disabled = marks.cursor === undefined;
     if (marks.selection) button.setAttribute("aria-pressed", String(selected));
+    else button.removeAttribute("aria-pressed");
     button.setAttribute("aria-label", "左起第" + (i % 9 + 1) + "列，上起第" + (Math.floor(i / 9) + 1) + "行，" +
       (occupant ? sideText(occupant.side) + nameOf[occupant.side][occupant.kind] : "空位") + (target ? "，可落子" : ""));
   });

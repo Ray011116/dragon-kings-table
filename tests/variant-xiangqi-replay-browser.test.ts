@@ -23,8 +23,23 @@ const seek = step => get('[data-xq-seek="' + step + '"]');
 const status = () => get(".xq-status h2").textContent;
 const text = index => point(index).textContent;
 const ply = index => get('[data-xq-ply="' + index + '"]');
+const analyze = () => get("[data-xq-analyze]").click();
+const candidate = rank => get('[data-xq-candidate="' + rank + '"]');
+const analysisStatus = () => get("[data-xq-analysis-status]").textContent;
+const searches = [];
+const cancelled = [];
+window.__TAURI_INTERNALS__ = {
+  invoke: (command, args) => {
+    if (command === "xiangqi_review_search") {
+      return new Promise((resolve, reject) => searches.push({ ...args, resolve, reject }));
+    }
+    if (command !== "cancel_table_analysis") throw new Error("Unexpected IPC command " + command);
+    cancelled.push(args.requestId);
+  }
+};
+const tick = () => new Promise(resolve => setTimeout(resolve, 0));
 
-try {
+void (async () => { try {
   root.style.width = "304px";
   let release = mountReplay(root, importRecord("B2-B9 a9b9"));
   eq(get("h1").textContent, "中国象棋棋谱", "heading");
@@ -89,11 +104,68 @@ try {
   eq(status(), "和棋 · 四次重复", "live table restores after review");
   eq(saved.length, 14, "review and reopening do not write the slot");
   release();
+
+  release = mountReplay(root, importRecord("b2b9 a9b9"));
+  ply(1).click();
+  analyze();
+  eq(searches[0].moves.join(" "), "b2b9", "analysis sends full mainline history");
+  seek("next").click();
+  eq(cancelled[0], searches[0].requestId, "navigating cancels obsolete search");
+  analyze();
+  eq(searches[1].moves.join(" "), "b2b9 a9b9", "new position has full history");
+  eq(searches[0].requestId === searches[1].requestId, false, "requests have separate IDs");
+  searches[0].resolve(["info depth 10 score cp 84 pv a9b9"]);
+  await tick();
+  eq(candidate(1), null, "stale reply is ignored during a new search");
+  eq(analysisStatus(), "正在分析当前局面…", "newer search stays pending");
+  get("[data-xq-cancel]").click();
+  eq(cancelled[1], searches[1].requestId, "explicit cancel uses request ID");
+  searches[1].reject("cancelled");
+  await tick();
+  eq(analysisStatus(), "已取消分析。", "cancelled reply cannot show an error");
+
+  seek("prev").click();
+  analyze();
+  searches[2].resolve([
+    "info depth 10 multipv 1 score cp 84 pv a9b9 b0c2",
+    "info depth 10 multipv 2 score mate -3 pv b7e7",
+    "info depth 10 multipv 3 score cp -8 pv h9g7 a9b9",
+    "bestmove a9b9",
+  ]);
+  await tick();
+  eq(candidate(1).closest("li").textContent.includes("车1平2 · -84 cp"), true, "Black's score is shown from Red");
+  eq(candidate(2).closest("li").textContent.includes("红方将杀 3 步"), true, "mate is labeled from Red");
+  eq(candidate(3), null, "invalid continuation has no trial control");
+  candidate(1).click();
+  eq(text(1), "车", "candidate capture applied in trial");
+  eq(ply(1).getAttribute("aria-current"), "step", "record stays at trial root");
+  get("[data-xq-branch-next]").click();
+  eq(text(82), "", "trial can continue along candidate");
+  analyze();
+  eq(searches[3].moves.join(" "), "b2b9 a9b9 b0c2", "trial analysis includes mainline and branch");
+  get("[data-xq-return]").click();
+  eq(cancelled[2], searches[3].requestId, "leaving trial cancels search");
+  eq(text(1), "炮", "return restores the original capture");
+  eq(text(82), "马", "return removes trial continuation");
+  eq(root.querySelectorAll(".xq-point:disabled").length, 90, "mainline stays read-only");
+  searches[3].resolve(["info depth 8 score cp 1 pv h9g7", "bestmove h9g7"]);
+  await tick();
+  eq(candidate(1), null, "late trial reply cannot leak to mainline");
+
+  seek("first").click();
+  get("[data-xq-branch]").click();
+  point(64).click();
+  point(67).click();
+  analyze();
+  eq(searches[4].moves.join(" "), "b2e2", "free trial sends the entered move");
+  release();
+  eq(cancelled[3], searches[4].requestId, "unmount cancels active search");
+  eq(saved.length, 14, "engine trials do not change saved records");
   result.dataset.result = "pass";
 } catch (error) {
   result.textContent = error.message;
   result.dataset.result = "fail";
-}
+} })();
 `;
 
 test("Chromium shows read-only Xiangqi replay and signals terminal archives", { skip: !browser, timeout: 30000 }, async () => {
