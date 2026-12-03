@@ -77,6 +77,8 @@ void (async () => { try {
   eq(status(), "黑方行棋", "third occurrence stays live");
   seek("last").click();
   eq(status(), "和棋 · 四次重复", "fourth occurrence is a draw");
+  eq(get("[data-xq-analyze]").disabled, true, "analysis stops at the table adjudication");
+  eq(get("[data-xq-branch]").disabled, true, "trial cannot start after table game ends");
   point(27).click();
   eq(status(), "和棋 · 四次重复", "cannot play in replay");
   seek("prev").click();

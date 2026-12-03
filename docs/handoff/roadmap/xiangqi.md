@@ -72,7 +72,7 @@ Copy-Item (Join-Path $pikafish 'pikafish.nnue') (Join-Path $dest 'pikafish.nnue'
 pnpm exec tsx scripts/table-analysis-windows-smoke.ts src-tauri/target/debug/dragon-kings-table.exe xiangqi
 ```
 
-29 项象棋测试通过。Chromium 模拟 IPC 另验证红方视角及将杀标签、非法候选过滤、请求取消、过期响应和试走历史。Mac 尚未实际运行，Android 当前可回看与手动试走，原生分析桥仅支持 Windows 和 macOS。
+29 项象棋测试通过。Chromium 模拟 IPC 另验证红方视角及将杀标签、非法候选过滤、请求取消、过期响应和试走历史。本轮未在 macOS 或 Android 真机运行。原生分析桥支持 Windows 和 macOS。
 
 ## 官方引擎与权重
 

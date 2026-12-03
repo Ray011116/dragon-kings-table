@@ -135,7 +135,8 @@ export function mountReplay(root: HTMLElement, raw: string): () => void {
     const interactive = branch !== null && ending === null;
     const targets = new Set(selected === null || !interactive ? [] :
       Array.from(legalMoves(position, selected), move => move[1]));
-    board.setAttribute("aria-label", interactive ? "中国象棋试走局面，方向键选择交点" : "中国象棋棋谱局面，红方在下");
+    board.setAttribute("aria-label", branch ? "中国象棋试走局面" + (interactive ? "，方向键选择交点" : "，已终局") :
+      "中国象棋棋谱局面，红方在下");
     drawPoints(cells, position, {
       checked, last: last?.move, cursor: interactive ? cursor : undefined,
       selection: interactive ? { point: selected, targets } : undefined,
