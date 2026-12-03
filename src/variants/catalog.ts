@@ -6,6 +6,7 @@ export const tables = {
 } as const;
 
 export type TableId = keyof typeof tables;
+export const tableIds = Object.keys(tables) as TableId[];
 
 export function isTable(route: string): route is TableId {
   return Object.hasOwn(tables, route);

@@ -52,6 +52,9 @@ function validateGame(game: unknown) {
 export function validateArchive(text: string) {
   let archive: unknown;
   try { archive = JSON.parse(text); } catch { throw new Error("文件不是有效的竜王の卓档案"); }
+  if (object(archive) && archive.kind === "dragon-kings-table/variant-backup") {
+    throw new Error("这是四桌备份，请使用「选择四桌备份」。");
+  }
   if (!object(archive) || archive.format !== "dragon-kings-table.archive" ||
       (archive.version !== 1 && archive.version !== 2 && archive.version !== 3 && archive.version !== 4 && archive.version !== 5) ||
       !Array.isArray(archive.games) || !Array.isArray(archive.progress) ||

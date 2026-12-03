@@ -4,13 +4,16 @@ import { tables, type TableId } from "./catalog";
 import type { GameModule, RecordInfo, RecordSlot } from "./record-slot";
 
 interface Entry extends RecordInfo { id: number; savedAt: number }
+type Cursor = Pick<Entry, "id" | "savedAt">;
+const pageSize = 20;
 
 export function mountLibrary(root: HTMLElement, variant: TableId, game: GameModule,
                              slot: RecordSlot, openReplay: (raw: string) => void): () => void {
   let request = 0;
   let closed = false;
-  let before: number | null = null;
-  const previous: (number | null)[] = [];
+  let before: Cursor | null = null;
+  let next: Cursor | null = null;
+  const previous: (Cursor | null)[] = [];
   const events = new AbortController();
   root.innerHTML = `<header class="page-heading"><h1>${tables[variant].title}棋谱</h1></header>
     <section class="panel record-library">
@@ -39,20 +42,23 @@ export function mountLibrary(root: HTMLElement, variant: TableId, game: GameModu
       const start = date.value ? new Date(date.value + "T00:00:00") : null;
       const end = start ? new Date(start.getTime()) : null;
       if (end) end.setDate(end.getDate() + 1);
-      const rows = await invoke<Entry[]>("list_table_records", { variant, before,
+      const rows = await invoke<Entry[]>("list_table_records", {
+        variant, before: before?.id ?? null, beforeSavedAt: before?.savedAt ?? null,
         finished: filter.value ? filter.value === "yes" : null,
         since: start ? start.getTime()/1000 : null, until: end ? end.getTime()/1000 : null });
       if (closed || request !== token) return;
-      const items = rows.slice(0, 20).map(row => `<li><div><strong>${escapeHTML(row.title)}</strong>
+      const visible = rows.slice(0, pageSize);
+      next = rows.length > pageSize ? visible[pageSize - 1]! : null;
+      const items = visible.map(row => `<li><div><strong>${escapeHTML(row.title)}</strong>
         <p>${escapeHTML(new Date(row.savedAt * 1000).toLocaleString())} · ${row.moves} 步 · ${escapeHTML(row.result || (row.finished ? "已结束" : "进行中"))}</p></div>
         <button type="button" class="button" data-table-open="${row.id}">复盘</button>
         <button type="button" class="button" data-table-remove="${row.id}">移除</button></li>`);
       list.innerHTML = (syncError ? '<p class="notice" role="alert">' + escapeHTML(syncError) + '</p>' : '') +
         (items.length ? '<ul class="table-records">' + items.join("") + '</ul>' :
           '<p>暂无符合条件的棋谱。可回到棋桌保存本局，终局时也会自动归档。</p>') +
-        (previous.length || rows.length > 20 ? `<div class="actions">
+        (previous.length || next ? `<div class="actions">
         <button class="button" type="button" data-record-prev ${previous.length ? "" : "disabled"}>上一页</button>
-        <button class="button" type="button" data-record-next="${rows[19]?.id ?? 0}" ${rows.length > 20 ? "" : "disabled"}>下一页</button></div>` : "");
+        <button class="button" type="button" data-record-next ${next ? "" : "disabled"}>下一页</button></div>` : "");
     } catch (error) { if (!closed && request === token) report("读取棋谱失败。 " + String(error)); }
   }
   const resetPage = () => { before = null; previous.length = 0; void refresh(); };
@@ -88,7 +94,7 @@ export function mountLibrary(root: HTMLElement, variant: TableId, game: GameModu
         }, { once:true });
         dialog.showModal();
       } else if (d.recordPrev !== undefined) { before = previous.pop() ?? null; await refresh(); }
-      else if (d.recordNext) { previous.push(before); before = Number(d.recordNext); await refresh(); }
+      else if (d.recordNext !== undefined && next) { previous.push(before); before = next; await refresh(); }
     } catch (error) { if (!closed && request === token) report(error); }
   }, eventOptions);
 

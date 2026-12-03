@@ -23,6 +23,8 @@ export interface GameModule {
 
 export type StoreRecord = (raw: string, info: RecordInfo) => Promise<number>;
 
+export const tableSlotKey = (id: TableId) => "dragon-kings-table.variant." + id;
+
 // The current game keeps its original key and wire format. A finished game gets a
 // durable pending copy before the next game can replace that key.
 export class RecordSlot implements GameSlot {
@@ -32,7 +34,7 @@ export class RecordSlot implements GameSlot {
 
   constructor(id: TableId, private storage: Storage, private game: Pick<GameModule, "describeRecord" | "canonicalRecord">,
               private storeRecord: StoreRecord, private onError: (error: unknown) => void) {
-    this.key = "dragon-kings-table.variant." + id;
+    this.key = tableSlotKey(id);
     this.prefix = this.key + ".pending.";
   }
 

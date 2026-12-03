@@ -23,8 +23,8 @@ async function* fileChunks(path: string, maxBytes: number, limitError: string) {
   }
 }
 
-export async function openArchiveFile(): Promise<string | undefined> {
-  const path = await open({ title: "选择本机档案", filters: [archiveFilter], pickerMode: "document" });
+export async function openArchiveFile(title = "选择本机档案"): Promise<string | undefined> {
+  const path = await open({ title, filters: [archiveFilter], pickerMode: "document" });
   if (!path) return;
   const decoder = new TextDecoder("utf-8", { fatal: true });
   const text = [];
@@ -43,9 +43,10 @@ export async function openRecordFile(): Promise<string | undefined> {
   return decodeRecord(await new Blob(chunks).arrayBuffer());
 }
 
-export async function saveArchiveFile(text: string): Promise<boolean> {
+export async function saveArchiveFile(text: string, scope?: "tables"): Promise<boolean> {
   const date = new Date().toISOString().slice(0, 10);
-  const path = await save({ title: "导出本机档案", defaultPath: `dragon-kings-table-${date}.json`, filters: [archiveFilter] });
+  const name = scope === "tables" ? "dragon-kings-table-four-tables" : "dragon-kings-table";
+  const path = await save({ title: scope === "tables" ? "导出四桌备份" : "导出本机档案", defaultPath: `${name}-${date}.json`, filters: [archiveFilter] });
   if (!path) return false;
   await writeTextFile(path, text);
   return true;

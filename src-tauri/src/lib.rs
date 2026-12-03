@@ -59,6 +59,8 @@ pub fn run_with_data(ui_check: Option<std::path::PathBuf>, test_data: Option<std
             chess_review::chess_review_search,
             record_file::encode_shift_jis,
             table_records::store_table_record,
+            table_records::export_table_backup_records,
+            table_records::merge_table_backup_records,
             table_records::list_table_records,
             table_records::read_table_record,
             table_records::delete_table_record,

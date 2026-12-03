@@ -491,6 +491,7 @@ async function navigate(target: Route) {
   exportNotice = undefined;
   recordNotice = undefined;
   archiveView.incoming = undefined;
+  archiveView.tablePreview = undefined;
   archiveView.notice = undefined;
   kifuImport.pasteOpen = false;
   kifuImport.draft = "";
@@ -681,6 +682,7 @@ async function transferArchive(action: "archive-export" | "archive-select" | "ar
       archiveView.notice = undefined;
       if (data === undefined) return;
       archiveView.incoming = undefined;
+      archiveView.tablePreview = undefined;
       validateArchive(data);
       const preview = await invoke<ArchivePreview>("preview_archive", { data });
       archiveView.incoming = { data, preview };
@@ -697,6 +699,52 @@ async function transferArchive(action: "archive-export" | "archive-select" | "ar
   } catch (error) {
     if (action === "archive-import") archiveView.incoming = undefined;
     archiveView.notice = { text: "处理档案失败。" + (error instanceof Error ? error.message : String(error)), error: true };
+  } finally {
+    archiveView.busy = false;
+    draw();
+  }
+}
+
+async function transferTables(action: "tables-export" | "tables-select" | "tables-import") {
+  if (route !== "archive" || archiveView.busy) return;
+  archiveView.busy = true;
+  archiveView.notice = { text: "正在处理四桌备份…" };
+  draw();
+  try {
+    const { exportTables, applyTables, prepareTableBackup, previewTables } = await import("./variants/table-backup");
+    if (action === "tables-export") {
+      const text = await exportTables(localStorage);
+      archiveView.notice = await saveArchiveFile(text, "tables") ? { text: "四桌备份已导出。" } : undefined;
+    } else if (action === "tables-select") {
+      const text = await openArchiveFile("选择四桌备份");
+      archiveView.notice = undefined;
+      if (text === undefined) return;
+      archiveView.tablePreview = undefined;
+      archiveView.incoming = undefined;
+      archiveView.tablePreview = await previewTables(await prepareTableBackup(text), localStorage);
+    } else if (archiveView.tablePreview) {
+      const preview = archiveView.tablePreview;
+      try {
+        const result = await applyTables(preview, localStorage);
+        archiveView.tablePreview = undefined;
+        const text = `已新增 ${result.added} 份棋谱，跳过 ${result.existing} 份已有棋谱。已恢复 ${result.restored} 个续局。` +
+          (result.conflicts ? `保留了 ${result.conflicts} 个不同的本机续局，来档副本可在本桌棋谱查看。` : "");
+        archiveView.notice = { text };
+        if (result.failed.length) {
+          // The SQLite merge has committed. Keep that result visible even when a
+          // second preview cannot be loaded (for example, inaccessible WebView storage).
+          archiveView.tablePreview = await previewTables(preview.prepared, localStorage).catch(() => undefined);
+          const retry = archiveView.tablePreview ? "可在下方重试。" : "可重新选择此备份重试。";
+          archiveView.notice = { text: text + " 部分续局写入失败。" + result.failed.join("、") + "。" + retry, error: true };
+        }
+      } catch (error) {
+        // Keep the selection, but never approve a stale plan after local changes.
+        archiveView.tablePreview = await previewTables(preview.prepared, localStorage).catch(() => undefined);
+        throw error;
+      }
+    }
+  } catch (error) {
+    archiveView.notice = { text: "处理四桌备份失败。 " + (error instanceof Error ? error.message : String(error)), error: true };
   } finally {
     archiveView.busy = false;
     draw();
@@ -1056,6 +1104,10 @@ root.addEventListener("click", event => {
     case "archive-select":
     case "archive-import": void transferArchive(action); break;
     case "archive-cancel": archiveView.incoming = undefined; archiveView.notice = undefined; draw(); break;
+    case "tables-export":
+    case "tables-select":
+    case "tables-import": void transferTables(action); break;
+    case "tables-cancel": archiveView.tablePreview = undefined; archiveView.notice = undefined; draw(); break;
     case "review-first":
     case "review-prev":
     case "review-next":
