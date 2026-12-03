@@ -81,6 +81,36 @@ test("Mino castle lesson starts from a legal opening and assembles the king, sil
   }
 });
 
+test("fourth-file rook lesson derives its four frames from a legal opening and both plans are playable", () => {
+  const lesson = lessons.find(item => item.id === "opening-against-fourth-file")!;
+  function follow(initial: Position, moves: readonly string[]) {
+    return moves.reduce((position, usi) => {
+      const move = findLegalMove(position, usi);
+      assert(move, usi);
+      return afterMove(position, move);
+    }, initial);
+  }
+  let position = follow(readPosition(InitialPositionSFEN.STANDARD), ["7g7f", "3c3d", "2g2f", "4c4d", "3i4h", "8b4b"]);
+  assert.equal(position.board.at(new Square(4, 2))?.color, WHITE);
+  assert.equal(position.board.at(new Square(4, 2))?.type, "rook");
+  assert.equal(position.board.at(new Square(2, 8))?.color, BLACK);
+  assert.equal(position.board.at(new Square(2, 8))?.type, "rook");
+  for (const step of lesson.steps.slice(0, -1)) {
+    assert.equal(position.sfen, step.initial);
+    assert(step.reply);
+    position = follow(position, [step.accepted[0]!, step.reply]);
+  }
+  assert.equal(lesson.steps.length, 4);
+  assert.equal(position.sfen, lesson.steps.at(-1)?.initial);
+  assert.deepEqual(lesson.steps.at(-1)?.accepted, ["8h7g"]);
+  const castle = follow(position, ["8h7g", "7b8b", "7h8h"]);
+  const quick = follow(position, ["4g4f", "7b8b", "4f4e"]);
+  const opensDiagonal = follow(position, ["8h7g", "4d4e"]);
+  assert.equal(castle.board.at(new Square(8, 8))?.type, "king");
+  assert.equal(quick.board.at(new Square(4, 5))?.color, BLACK);
+  assert(findLegalMove(opensDiagonal, "7g3c+"), "white's push permits a bishop exchange");
+});
+
 test("mate search limit is distinguishable from a wrong move", () => {
   const position = readPosition(puzzles[0]!.initial);
   assert.deepEqual(analyzeMate(position, BLACK, 1, { nodeLimit: 0 }), { status: "limit" });

@@ -138,6 +138,11 @@ try {
           await notice("这一步可以走");
           assert.equal(await visible('[data-action="training-step"]'), 0);
         }
+        if (lesson.id === "opening-against-fourth-file" && index === 3) {
+          await play(findLegalMove(position, "4g4f")!);
+          await notice("这一步可以走");
+          assert(!(await completed()).includes(lesson.id + "@" + lesson.version));
+        }
         if (lesson.id === "tactic-interpose") {
           if (index === 0) {
             await play(findLegalMove(position, "5i4i")!);
@@ -159,7 +164,7 @@ try {
       }
       await hasProgress(lesson);
       if (lesson.id === "tactic-pawn") await screenshot("lesson");
-      if (lesson.id === "tactic-interpose" || lesson.id === "opening-mino") {
+      if (["tactic-interpose", "opening-mino", "opening-against-fourth-file"].includes(lesson.id)) {
         await action("training-retry");
         await wait(async () => (await client.text(".training-detail h2"))?.includes(`第 1 / ${lesson.steps.length} 步`), "restart " + lesson.id);
       }
@@ -219,7 +224,7 @@ try {
   const courses = [...rules, ...lessons];
   const report = { puzzlesSolved: puzzles.length, alternativeSolution: true,
     lessonSteps: courses.reduce((total, lesson) => total + lesson.steps.length, 0), coursesCompleted: courses.length,
-    interpositionAndRetry: true, minoAndRetry: true,
+    interpositionAndRetry: true, minoAndRetry: true, fourthFileRookAndRetry: true,
     endgamesPlayed: 5, endgamesWon: 1, nativeEndgameResponses: 4, persistedCompletions: marks.length,
     migratedFrom: original?.version, preservedMatchRows: after.games.length,
     openedPreservedGame: Boolean(ongoing), openedPreservedReplay: Boolean(finished), offline: true, evidence };
