@@ -3,15 +3,16 @@ import type { MatchAdvice } from "./cpu";
 import type { Evaluation } from "./engine";
 import { findLegalMove, levels, modeNames, type Game, type Mode } from "./game";
 import { trainingTitles, type TrainingRoute } from "./training-content";
+import { isTable, tables, type TableId } from "./variants/catalog";
 import {
   BLACK, WHITE, canAgreeImpasse, moveLabel, readPosition, resultLabel, reverseColor, sideName,
   type Color, type Move, type Position,
 } from "./shogi";
 
-const otherGames = { chess: "国际象棋", go: "围棋", xiangqi: "中国象棋", mahjong: "日本麻将" };
-export type Route = "home" | "history" | "archive" | "daily" | Mode | TrainingRoute | keyof typeof otherGames;
-const titles: Record<Route, string> = { home: "棋桌", history: "棋谱复盘", archive: "本机档案", daily: "每日诘将棋",
-  ...modeNames, ...trainingTitles, ...otherGames };
+export type Route = "home" | "history" | "archive" | "daily" | Mode | TrainingRoute | TableId;
+const titles = { home: "棋桌", history: "棋谱复盘", archive: "本机档案", daily: "每日诘将棋",
+  ...modeNames, ...trainingTitles };
+const routeTitle = (route: Route) => isTable(route) ? tables[route].title : titles[route];
 export const button = (action: string, label: string, options: { primary?: boolean; disabled?: boolean; pressed?: boolean } = {}) =>
   '<button class="button' + (options.primary ? ' primary' : '') + '" type="button" data-action="' +
   action + '"' + (options.disabled ? ' disabled' : '') +
@@ -21,7 +22,7 @@ export function shellHTML(route: Route, content: string, notice: string): string
   const nav = (page: Route, glyph: string) => '<button type="button" class="nav-item' +
     (route === page ? ' current' : '') + '" data-action="navigate" data-route="' + page + '"' +
     (route === page ? ' aria-current="page"' : '') + '><span class="nav-icon" aria-hidden="true">' +
-    glyph + '</span>' + titles[page] + '</button>';
+    glyph + '</span>' + routeTitle(page) + '</button>';
   return `<div class="shell"><aside class="sidebar"><div class="brand">
     <div class="brand-mark" aria-hidden="true">竜</div>
     <div><div class="brand-name">竜王の卓</div><div class="brand-en">Dragon King’s Table</div></div>
@@ -31,7 +32,7 @@ export function shellHTML(route: Route, content: string, notice: string): string
     ${nav("tsume", "詰")}${nav("daily", "日")}${nav("endgame", "終")}${nav("rules", "初")}${nav("lessons", "習")}</div>
     <div class="nav-section">${nav("history", "譜")}</div>
     </nav></aside><div class="workspace"><header class="topbar"><span>竜王の卓</span><span class="slash">/</span>
-    <strong>${titles[route]}</strong><span class="offline"><span class="dot"></span>${route === "daily" ? "本地解题" : "离线"}</span></header>
+    <strong>${routeTitle(route)}</strong><span class="offline"><span class="dot"></span>${route === "daily" ? "本地解题" : "离线"}</span></header>
     <main class="main">${notice}${content}</main></div></div>`;
 }
 
@@ -44,10 +45,9 @@ export function movePanelHTML(title: string, body: string, expanded: boolean): s
     <div id="move-panel-content" class="move-panel-content"${expanded ? " data-expanded" : ""}>${body}</div></section>`;
 }
 
-export function landingHTML(route: Route, active: Partial<Record<Mode, Game>>): string {
-  if (route !== "home") return heading(titles[route]) + '<p class="notice">计划中</p>';
+export function landingHTML(active: Partial<Record<Mode, Game>>): string {
   const card = (page: Route, detail: string) => `<button type="button" class="card" data-action="navigate" data-route="${page}">
-    <strong>${titles[page]}</strong><span>${detail}</span></button>`;
+    <strong>${routeTitle(page)}</strong><span>${detail}</span></button>`;
   return heading("棋桌") + `<h2 class="section-title">将棋对弈</h2><div class="cards">
     ${card("local", active.local ? "有一局可继续" : "两人在同一块棋盘上对弈")}
     ${card("cpu", active.cpu ? "有一局可继续" : "选择先后手与电脑难度")}
@@ -59,7 +59,7 @@ export function landingHTML(route: Route, active: Partial<Record<Mode, Game>>): 
     ${card("lessons", "学习双攻、串刺和垂步")}
     ${card("daily", "每天七道，从一手诘到十三手诘")}
     </div><h2 class="section-title">其他棋桌</h2><div class="cards">
-    ${Object.keys(otherGames).map(page => card(page as keyof typeof otherGames, "计划中")).join("")}
+    ${(Object.keys(tables) as TableId[]).map(page => card(page, tables[page].detail)).join("")}
     </div><div class="actions"><button type="button" class="button" data-action="navigate" data-route="archive">本机档案</button></div>`;
 }
 

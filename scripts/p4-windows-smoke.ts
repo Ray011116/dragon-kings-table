@@ -18,10 +18,10 @@ const routes = [
   ["rules", "新手规则", ".training-card"],
   ["lessons", "将棋教程", ".training-card"],
   ["daily", "每日诘将棋", "[data-action=daily-load], [data-action=daily-start]"],
-  ["chess", "国际象棋", ".notice"],
-  ["go", "围棋", ".notice"],
-  ["xiangqi", "中国象棋", ".notice"],
-  ["mahjong", "日本麻将", ".notice"],
+  ["chess", "国际象棋", "[data-table-root][data-ready] button"],
+  ["go", "围棋", "[data-table-root][data-ready] button"],
+  ["xiangqi", "中国象棋", "[data-table-root][data-ready] button"],
+  ["mahjong", "日本麻将", "[data-table-root][data-ready] button"],
 ] as const;
 
 const watchdog = setTimeout(() => {
@@ -50,8 +50,9 @@ try {
     await wait(() => window.count(`main :is(${content})`), route + " content");
     if (route === "daily") {
       if (await window.count("[data-action=daily-load]")) assert((await window.text("main .notice"))?.includes("检查网络"));
-    } else if (content === ".notice") assert.equal(await window.text("main .notice"), "计划中");
-    else assert.equal(await window.count('main [role="alert"]'), 0);
+    } else assert.equal(await window.evaluate(
+      "Array.from(document.querySelectorAll('main [role=alert]')).filter(el => el.getClientRects().length).length"
+    ), 0);
     await window.click('nav [data-route="home"]');
     await wait(async () => await window.count("main .card[data-route]") === routes.length, "back to the table");
   }

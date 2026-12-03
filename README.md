@@ -1,8 +1,12 @@
 # Dragon King’s Table · 竜王の卓
 
-An offline board game app, starting with Japanese shogi. Windows is the first target.
+An offline board game app for shogi, chess, Go, xiangqi and four-player riichi mahjong. Windows is the first target.
 
 See the [platform handoff](docs/handoff/README.md) for the latest verification results and follow-up checks.
+
+## Other tables
+
+Open **其他棋桌** on the home screen to play same-screen chess, Go or xiangqi, or take the East seat against three local computer players in a single East 1 mahjong hand. Chess includes move-by-move review. Go offers 9×9, 13×13 and 19×19 boards with area scoring and agreed dead stones. Xiangqi explains its simplified repetition ruling at the table. Each table saves its most recent game independently in the local WebView profile. The JSON archive in **本机档案** covers shogi.
 
 ## Current milestone · P6 data portability
 

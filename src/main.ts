@@ -27,10 +27,13 @@ import {
   settleImpasse, sideName, type Color, type Move, type Position,
 } from "./shogi";
 import "./style.css";
+import { isTable, type TableId } from "./variants/catalog";
+import { openTable } from "./variants/host";
 
 const root = document.querySelector<HTMLDivElement>("#app")!;
 const active: Partial<Record<Mode, Game>> = {};
 let route: Route = "home";
+let table: { id: TableId; close: () => void } | undefined;
 let game: Game | undefined;
 let position: Position | undefined;
 let selection: Source | undefined;
@@ -153,6 +156,14 @@ function drawAfterChoice() {
 function draw() {
   syncMatchAdvice();
   syncReviewAnalysis();
+  if (table && table.id === route) return;
+  table?.close();
+  table = undefined;
+  if (isTable(route)) {
+    root.innerHTML = shellHTML(route, '<div data-table-root><p role="status">正在打开棋桌…</p></div>', "");
+    table = { id: route, close: openTable(route, root.querySelector<HTMLElement>("[data-table-root]")!) };
+    return;
+  }
   const focus = document.activeElement instanceof HTMLButtonElement ? document.activeElement.dataset : undefined;
   const boardIndex = focus?.action === "square" ? focus.index : undefined;
   const notice = loading ? '<p class="notice" role="status">正在读取本地存档…</p>'
@@ -187,7 +198,7 @@ function draw() {
       canReturnToReplay: replayReturn?.gameId === game.id });
   } else {
     content = isMode(route) ? setupHTML(route, active[route], Boolean(loading || loadError || pending))
-      : landingHTML(route, active);
+      : landingHTML(active);
   }
   root.innerHTML = shellHTML(route, content, notice + progressNotice);
   const moves = root.querySelector(".match-moves");

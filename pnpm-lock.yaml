@@ -20,6 +20,9 @@ importers:
       '@tauri-apps/plugin-fs':
         specifier: 2.8.0
         version: 2.8.0
+      chess.js:
+        specifier: 1.4.0
+        version: 1.4.0
       tsshogi:
         specifier: 2.3.4
         version: 2.3.4
@@ -429,6 +432,9 @@ packages:
   '@types/estree@1.0.11':
     resolution: {integrity: sha512-YBdNe5JcjYR0sPhJW1QIeRCmI11YhYvaRuGCs9+WCeTTb+Yhb2BE2XMe5/wAqF10FK5g3+q1PDhQABfT7aX0gg==}
 
+  chess.js@1.4.0:
+    resolution: {integrity: sha512-BBJgrrtKQOzFLonR0l+k64A98NLemPwNsCskwb+29bRwobUa4iTm51E1kwGPbWXAcfdDa18nad6vpPPKPWarqw==}
+
   esbuild@0.28.2:
     resolution: {integrity: sha512-HKVLS8dvII+xoKW9kmqxbRKrnWEXfJJr/FZhhJmiqIB0e053QNYFqOBouTMO/k5sID4MvCiUCvv8b9M4h32wIA==}
     engines: {node: '>=18'}
@@ -531,6 +537,8 @@ packages:
         optional: true
 
 snapshots:
+
+  chess.js@1.4.0: {}
 
   '@esbuild/aix-ppc64@0.28.2':
     optional: true

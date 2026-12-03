@@ -1,0 +1,78 @@
+.go-table { color: #eee5d5; container-type: inline-size; }
+.go-table .go-heading { margin-bottom: 22px; }
+.go-table h1 { margin: 0; font: 700 clamp(31px, 4vw, 47px)/1.1 var(--serif, serif); }
+.go-table .go-heading p, .go-table .go-status p, .go-table .go-note,
+.go-table .go-rules p, .go-table .go-dialog p { color: #c2b4a3; line-height: 1.6; }
+.go-table .go-heading p { margin: 8px 0 0; }
+.go-table .go-layout { display: grid; gap: 18px; grid-template-columns: minmax(0, 1fr) minmax(220px, 285px); align-items: start; }
+.go-table .go-board-panel, .go-table .go-panel { min-width: 0; background: #2b2620; border: 1px solid #514437; border-radius: 10px; padding: clamp(10px, 2.2cqw, 18px); }
+.go-table .go-board-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 10px; }
+.go-table .go-board-head strong { font: 600 17px var(--serif, serif); }
+.go-table .go-scroll { overflow: auto; }
+.go-table .go-wood {
+  --rail: clamp(14px, 3%, 24px);
+  display: grid; grid-template-columns: var(--rail) minmax(0, 1fr);
+  grid-template-rows: var(--rail) minmax(0, 1fr); aspect-ratio: 1; padding: 1.5%;
+  color: #3e2916; background: linear-gradient(108deg, #edc58a, #deb274 57%, #e6be81);
+  border: 1px solid #ab834d; border-radius: 5px; user-select: none;
+}
+.go-table .go-size-9 { --lines: 9; }
+.go-table .go-size-13 { --lines: 13; }
+.go-table .go-size-19 { --lines: 19; }
+.go-table.go-zoom .go-wood { min-width: calc(var(--lines) * 38px + 32px); }
+.go-table .go-cols, .go-table .go-rows { display: grid; align-items: center; justify-items: center; font: 600 clamp(9px, 1.45cqw, 13px)/1 system-ui, sans-serif; }
+.go-table .go-cols { grid-column: 2; grid-template-columns: repeat(var(--lines), 1fr); }
+.go-table .go-rows { grid-column: 1; grid-row: 2; grid-template-rows: repeat(var(--lines), 1fr); }
+.go-table .go-grid { display: grid; grid-column: 2; grid-row: 2; grid-template-columns: repeat(var(--lines), minmax(0, 1fr)); grid-template-rows: repeat(var(--lines), minmax(0, 1fr)); }
+.go-table .go-point { display: grid; place-items: center; position: relative; padding: 0; border: 0; min-width: 0; min-height: 0; background: transparent; color: #644824; touch-action: manipulation; }
+.go-table .go-point::before, .go-table .go-point::after { position: absolute; content: ""; background: currentColor; pointer-events: none; }
+.go-table .go-point::before { left: 0; right: 0; top: 50%; height: 1px; }
+.go-table .go-point::after { top: 0; bottom: 0; left: 50%; width: 1px; }
+.go-table .go-west::before { left: 50%; }
+.go-table .go-east::before { right: calc(50% - 1px); }
+.go-table .go-north::after { top: 50%; }
+.go-table .go-south::after { bottom: calc(50% - 1px); }
+.go-table .go-point > span { position: absolute; inset: 0; z-index: 1; display: grid; place-items: center; }
+.go-table .go-star > span::before { content: ""; position: absolute; width: 17%; aspect-ratio: 1; border-radius: 50%; background: #51391e; }
+.go-table .go-point:focus-visible { outline: 2px solid #12596b; outline-offset: -2px; z-index: 2; }
+@media (hover: hover) {
+  .go-table .go-point:enabled:hover { background: #fff1ce52; }
+}
+.go-table .go-stone, .go-table .go-turn { border-radius: 50%; box-shadow: 0 1px 2px #1d130991; }
+.go-table .go-stone { position: relative; width: 90%; height: 90%; display: grid; place-items: center; }
+.go-table .go-c1 { background: radial-gradient(circle at 32% 28%, #52504c, #232323 50%, #10100f 90%); border: 1px solid #211e18; }
+.go-table .go-c2 { background: radial-gradient(circle at 34% 25%, #fffef9, #f1eada 55%, #c9bba4 95%); border: 1px solid #998c75; }
+.go-table .go-last::after { content: ""; width: 30%; height: 30%; border-radius: 50%; border: 1.5px solid #f6c889; }
+.go-table .go-last.go-c2::after { border-color: #664c35; }
+.go-table .go-dead::after { content: "×"; position: absolute; inset: 0; color: #e9a499; display: grid; place-items: center; font: bold min(3cqw, 20px)/1 system-ui; }
+.go-table .go-dead.go-c2::after { color: #863522; }
+.go-table .go-area { width: 24%; height: 24%; z-index: 1; }
+.go-table .go-status h2 { display: flex; align-items: center; gap: 9px; font: 600 22px var(--serif, serif); margin: 0; }
+.go-table .go-turn { width: 20px; height: 20px; }
+.go-table .go-status p, .go-table .go-note { font-size: 13px; margin: 8px 0 13px; }
+.go-table .go-actions, .go-table .go-stats { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.go-table .go-stats { gap: 12px; padding-block: 11px; border-top: 1px solid #534539; font-size: 12px; color: #c4b4a2; }
+.go-table .go-stats b { color: #f0debf; }
+.go-table .go-btn, .go-table .go-select select { background: #3b3228; color: #f1e3cc; border: 1px solid #6c5943; border-radius: 6px; padding: 8px 12px; font: inherit; }
+.go-table .go-btn:hover { background: #4b3e30; }
+.go-table .go-btn.go-primary { background: #e4b574; color: #332515; border-color: #ddb173; font-weight: 650; }
+.go-table .go-board-head .go-btn { padding: 4px 9px; font-size: 12px; }
+.go-table [data-go-cmd="new"] { margin-top: 10px; }
+.go-table .go-select { display: flex; align-items: center; gap: 9px; font-size: 13px; color: #cfc1ad; }
+.go-table .go-agreed { color: #bed0a5; }
+.go-table .go-count { border-collapse: collapse; width: 100%; margin-top: 8px; text-align: right; font-variant-numeric: tabular-nums; }
+.go-table .go-count caption { text-align: left; font-weight: 650; margin-bottom: 5px; }
+.go-table .go-count th, .go-table .go-count td { font-size: 13px; border-bottom: 1px solid #524638; padding: 6px 2px; }
+.go-table .go-count th:first-child { text-align: left; }
+.go-table .go-feedback { color: #f0c891; font-size: 13px; }
+.go-table .go-feedback:empty { display: none; }
+.go-table .go-rules { margin-top: 16px; border-top: 1px solid #514437; padding-top: 12px; }
+.go-table .go-rules summary { cursor: pointer; color: #dbc29f; }
+.go-table .go-rules p { font-size: 13px; margin-bottom: 0; }
+.go-table .go-dialog { color: #eee5d5; background: #302921; border: 1px solid #755f45; border-radius: 8px; max-width: min(360px, 88vw); padding: 20px; }
+.go-table .go-dialog::backdrop { background: #140f0bb5; }
+.go-table .go-dialog .go-actions { margin-top: 15px; }
+@container (max-width: 650px) {
+  .go-table .go-layout { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .go-table .go-heading { margin-bottom: 12px; }
+}
