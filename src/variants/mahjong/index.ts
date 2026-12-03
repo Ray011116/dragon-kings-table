@@ -5,11 +5,23 @@ import { meldName, meldText, tileFace, tileName } from './tiles';
 import { boardPanel, names, resultPanel } from './table-view';
 import { practiceDiscards, practiceHtml, practicePuzzles } from './practice';
 import { callPracticeHtml, callPracticeView, callPuzzleCount } from './call-practice';
+import { beginnerChoices, beginnerCount, beginnerHtml } from './beginner';
 export { describeRecord, mountReplay } from './replay';
 
 type Slot = { read(): string | null; write(value: string, finished?: boolean): void };
 const button = (id: string, text: string, strong = false) =>
   `<button type="button" class="mj-button${strong ? ' mj-primary' : ''}" data-mj="${id}">${text}</button>`;
+
+const training = {
+  practice:{count:practicePuzzles.length, prefix:'tile:',
+    render:(index: number, answer?: string) => practiceHtml({index, discard:answer}),
+    choices:(index: number) => practiceDiscards(practicePuzzles[index]!)},
+  naki:{count:callPuzzleCount, prefix:'answer:', render:callPracticeHtml,
+    choices:(index: number) => callPracticeView(index).legal},
+  beginner:{count:beginnerCount, prefix:'answer:', render:beginnerHtml,
+    choices:(index: number) => beginnerChoices(index).map(choice => choice.move)},
+};
+type TrainingKind = keyof typeof training;
 
 function rules() {
   return `<details class="mj-rules"><summary>玩法与桌规</summary><div>
@@ -69,7 +81,7 @@ export function mount(root: HTMLElement, slot: Slot): () => void {
   let round: Round | null = null, storageError = '', readError = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let overwrite = false, riichi = false, disposed = false;
-  let practice: {kind:'discard' | 'call'; index:number; answer?:string} | null = null;
+  let practice: {kind:TrainingKind; index:number; answer?:string} | null = null;
   let showRules = false;
 
   function save() {
@@ -96,12 +108,11 @@ export function mount(root: HTMLElement, slot: Slot): () => void {
     if (disposed) return;
     showRules = host.querySelector<HTMLDetailsElement>('.mj-rules')?.open ?? showRules;
     if (practice) {
-      host.innerHTML = practice.kind === 'call' ? callPracticeHtml(practice.index, practice.answer) :
-        practiceHtml({index:practice.index, discard:practice.answer});
+      host.innerHTML = training[practice.kind].render(practice.index, practice.answer);
       return;
     }
     const header = `<header class="mj-header"><div><h1>日本麻将</h1><p>四人立直 · 东一局</p></div>
-      ${!overwrite ? `<div class="mj-heading-controls">${button('practice', '离线何切')}${button('naki', '离线何鸣')}${round ? button('new', '重新开局') : ''}</div>` : ''}</header>`;
+      ${!overwrite ? `<div class="mj-heading-controls">${button('beginner', '新手规则')}${button('practice', '离线何切')}${button('naki', '离线何鸣')}${round ? button('new', '重新开局') : ''}</div>` : ''}</header>`;
     if (readError || !round) {
       host.innerHTML = header + (readError ? `<p role="alert">未能读取本局存档。</p>${button('reload','重试读取')}` :
         `<p role="alert">无法恢复此存档。确认开新局将覆盖原记录。</p>${button('replace','确认覆盖并开局')}`);
@@ -125,24 +136,24 @@ export function mount(root: HTMLElement, slot: Slot): () => void {
   function practiceClick(action: string) {
     if (!practice) return;
     const {index, kind, answer} = practice;
+    const {count, prefix, choices} = training[kind];
     if (action === 'back') {
       practice = null;
       paint();
-      host.querySelector<HTMLElement>(kind === 'call' ? '[data-mj="naki"]' : '[data-mj="practice"]')?.focus();
+      host.querySelector<HTMLElement>(`[data-mj="${kind}"]`)?.focus();
       return;
     }
-    const prefix = kind === 'call' ? 'answer:' : 'tile:';
     if (action.startsWith(prefix)) {
       const selected = action.slice(prefix.length);
-      const legal: readonly string[] = kind === 'call' ? callPracticeView(index).legal : practiceDiscards(practicePuzzles[index]!);
-      if (answer !== undefined || !legal.includes(selected)) return;
+      const valid: readonly string[] = choices(index);
+      if (answer !== undefined || !valid.includes(selected)) return;
       practice = {index, kind, answer:selected};
       paint();
       host.querySelector<HTMLElement>('.mj-practice-answer h2')?.focus();
       return;
     }
     const next = index + (action === 'next' ? 1 : action === 'prev' ? -1 : 0);
-    if (next < 0 || next >= (kind === 'call' ? callPuzzleCount : practicePuzzles.length)) return;
+    if (next < 0 || next >= count) return;
     practice = {kind, index:next};
     paint();
     host.querySelector<HTMLElement>('.mj-practice-heading h1')?.focus();
@@ -155,8 +166,8 @@ export function mount(root: HTMLElement, slot: Slot): () => void {
       return;
     }
     const id = btn.dataset.mj!;
-    if (id === 'practice' || id === 'naki') {
-      practice = {kind:id === 'naki' ? 'call' : 'discard', index:0};
+    if (id === 'practice' || id === 'naki' || id === 'beginner') {
+      practice = {kind:id, index:0};
       paint();
       host.querySelector<HTMLElement>('.mj-practice-heading h1')?.focus();
       return;

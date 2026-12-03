@@ -1,5 +1,20 @@
 # 日本麻将开发交接
 
+## 新手规则首版
+
+- 从「日本麻将」桌内选择「新手规则」。三课依次练习摸切与手切、立直的听牌门槛、自舍牌振听。作答后显示原因，可重做或翻课；练习期间暂停电脑。返回本局后继续原有一人对三家 CPU 的东一局。何切、何鸣和本桌棋谱入口照常可用。[课程实现](../../../src/variants/mahjong/beginner.ts) · [桌内入口](../../../src/variants/mahjong/index.ts)
+- 局面使用 majiang-core 1.4.1 和本桌 `Round`。首课展示两种合法弃牌后手牌和牌河的区别；立直课演示打一万会破坏听牌，打红中后仍听二索、五索，并在宣告成立后显示 1,000 点供托；振听课仅凭东家手牌、自己打过的一索和南家公开的四索判断。练习只读取东家可见信息，不访问外部引擎。
+- Windows x64 实测。麻将专项 34 项通过，全仓 215 项通过、2 项外部引擎用例按条件跳过，前端和 Tauri Debug 原生构建均通过。断网的 360 像素 WebView2 验证了三课答题与重做、练习暂停 CPU、旧存档和旧入口保留、返回后 CPU 续局以及从真实 SQLite 打开旧棋谱。[专项测试](../../../tests/variant-mahjong.test.ts) · [Windows 原生脚本](../../../scripts/analysis/mahjong/windows-beginner-smoke.ts)
+- 本轮仍是本机东一局课程，不记录跨会话学习进度；单课聚焦自舍振听，临时振听和立直后错过荣和留待后续。macOS、Android 和 Windows 安装版待测。
+
+```powershell
+pnpm exec tsx --test tests/variant-mahjong.test.ts
+pnpm test
+pnpm build
+pnpm tauri build --debug --no-bundle
+pnpm exec tsx scripts/analysis/mahjong/windows-beginner-smoke.ts src-tauri/target/debug/dragon-kings-table.exe
+```
+
 ## 离线何鸣首版
 
 - 在「日本麻将」桌内选择「离线何鸣」，入口与「离线何切」并列。看到上家或他家弃牌后可选过、吃或碰，作答后才显示各选项的向听、有效张数，以及吃碰后允许打出的牌和按牌效优先的弃牌。支持上一题、下一题和重做。练习期间暂停电脑，返回原局恢复，牌谱仍可打开。[题面与规则重放](../../../src/variants/mahjong/call-practice.ts) · [桌内入口](../../../src/variants/mahjong/index.ts)

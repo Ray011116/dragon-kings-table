@@ -152,6 +152,8 @@
 .mj-table .mj-practice-answer th small { display: block; }
 .mj-table .mj-practice-answer th small:last-child { color: var(--mj-gold); }
 .mj-table .mj-call-board { margin-top: 12px; }
+.mj-table .mj-beginner p { margin-top: 6px; color: var(--mj-muted); }
+.mj-table .mj-beginner .mj-button, .mj-table .mj-practice-heading .mj-button, .mj-table .mj-practice-nav .mj-button { min-height: 48px; }
 @container (max-width: 600px) {
   .mj-table .mj-board {
     grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-areas: "center center" "north west" "east south";

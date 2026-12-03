@@ -1,6 +1,7 @@
 import type { Move } from './decision-view';
 import { compareEfficiency, evaluateEfficiency } from './efficiency';
-import { concealed, Round, seats } from './round';
+import { concealed, seats } from './round';
+import { trainingRound } from './training-round';
 import { boardPanel, names } from './table-view';
 import { meldName, meldText, tileFace, tileName } from './tiles';
 import { Shoupai } from './vendor/core.js';
@@ -17,21 +18,7 @@ export const callPuzzleCount = puzzles.length;
 
 export function callPracticeRound(index: number) {
   const puzzle = puzzles[index]!;
-  const own = (puzzle.hand.match(/[mpsz]\d+/g) ?? [])
-    .flatMap(group => [...group.slice(1)].map(n => group.charAt(0) + n));
-  const pool = [...'mpsz'].flatMap(suit =>
-    Array.from({length:suit === 'z' ? 7 : 9}, (_, i) => Array<string>(4).fill(suit + (i + 1))).flat());
-  const wall: string[] = new Array(136).fill('');
-  function place(i: number, tile: string) {
-    const copy = pool.indexOf(tile);
-    if (copy < 0 || wall[i]) throw new Error('何鸣题牌张分配有误');
-    wall[i] = tile;
-    pool.splice(copy, 1);
-  }
-  own.forEach((tile, i) => place(135 - i, tile));
-  puzzle.discards.forEach((tile, i) => place(83 - i, tile));
-  place(4, 'p6');
-  const round = new Round(wall.map(tile => tile || pool.pop()!));
+  const round = trainingRound(puzzle.hand, puzzle.discards);
   const act = (seat: number, move: Move) => round.step(seats.map(s => s === seat ? move : 'pass'));
   for (const [i, tile] of puzzle.discards.entries()) {
     act(round.board.lunban, `discard:${tile}_`);
