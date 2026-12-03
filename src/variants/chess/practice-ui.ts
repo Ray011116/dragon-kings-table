@@ -3,8 +3,8 @@ import { boardCells, moveBoardFocus, names, side } from "./board";
 import { exercises, Practice, solutions, type Exercise } from "./practice";
 import { ruleLessons } from "./rule-lessons";
 
-export function openPractice(host: HTMLElement, opener: HTMLButtonElement) {
-  openExerciseDialog(host, opener, "离线练习", exercises);
+export function openPractice(host: HTMLElement, opener: HTMLButtonElement | (() => void)) {
+  return openExerciseDialog(host, opener, "离线练习", exercises);
 }
 
 export function openRuleLessons(host: HTMLElement, opener: HTMLButtonElement) {
@@ -24,7 +24,7 @@ export function mountRuleLessons(root: HTMLElement, onExit: () => void): () => v
   return () => { dispose(); shell.remove(); };
 }
 
-function openExerciseDialog(host: HTMLElement, opener: HTMLButtonElement, title: string, collection: readonly Exercise[]) {
+function openExerciseDialog(host: HTMLElement, opener: HTMLButtonElement | (() => void), title: string, collection: readonly Exercise[]) {
   const dialog = document.createElement("dialog");
   dialog.className = "ch-practice";
   dialog.setAttribute("aria-labelledby", "ch-practice-title");
@@ -32,11 +32,14 @@ function openExerciseDialog(host: HTMLElement, opener: HTMLButtonElement, title:
   dialog.addEventListener("close", () => {
     dispose();
     dialog.remove();
-    if (opener.isConnected) opener.focus();
+    if (typeof opener === "function") {
+      if (host.isConnected) opener();
+    } else if (opener.isConnected) opener.focus();
   }, { once: true });
   host.append(dialog);
   dialog.showModal();
   dialog.querySelector<HTMLSelectElement>("[data-practice-exercise]")!.focus();
+  return () => { dispose(); dialog.remove(); };
 }
 
 function mountExercises(dialog: HTMLElement, title: string, collection: readonly Exercise[], onExit: () => void) {

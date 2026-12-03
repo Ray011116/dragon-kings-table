@@ -74,14 +74,14 @@ function handPanel(round: Round, riichi: boolean) {
   </section>`;
 }
 
-export function mount(root: HTMLElement, slot: Slot): () => void {
+export function mount(root: HTMLElement, slot: Slot, exercise?: { kind: TrainingKind; leave: () => void }): () => void {
   const host = document.createElement('div');
   host.className = 'mj-table';
   root.replaceChildren(host);
   let round: Round | null = null, storageError = '', readError = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let overwrite = false, riichi = false, disposed = false;
-  let practice: {kind:TrainingKind; index:number; answer?:string} | null = null;
+  let practice: {kind:TrainingKind; index:number; answer?:string} | null = exercise ? { kind: exercise.kind, index: 0 } : null;
   let showRules = false;
 
   function save() {
@@ -138,6 +138,7 @@ export function mount(root: HTMLElement, slot: Slot): () => void {
     const {index, kind, answer} = practice;
     const {count, prefix, choices} = training[kind];
     if (action === 'back') {
+      if (exercise) return exercise.leave();
       practice = null;
       paint();
       host.querySelector<HTMLElement>(`[data-mj="${kind}"]`)?.focus();
@@ -185,7 +186,7 @@ export function mount(root: HTMLElement, slot: Slot): () => void {
     }
     paint();
   }
-  load();
+  if (!exercise) load();
   host.addEventListener('click', click);
   paint();
   return () => {

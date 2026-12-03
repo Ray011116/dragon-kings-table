@@ -1,5 +1,9 @@
 # Android 验证交接
 
+## 五棋桌公共导航试用版
+
+Windows 构建主机通过 ARM64 Debug APK，Android 系统返回通过 Tauri 应用事件接公共导航。根页取消监听以交还系统。320、390 和 430 CSS px 的触控和应用内返回验证使用 Windows WebView2。调试包留待统筹的真机验收。[公共导航交接](roadmap/table-shell.md)
+
 ## 0.9.1 真机验证结果
 
 2026-12-03，PNM-AN10、Android 17、ARM64，构建提交 `8c5ac96`。从 0.6.2 覆盖安装标准调试 APK，随后覆盖安装 YaneuraOu 引擎预览 APK，验收后恢复标准 APK。

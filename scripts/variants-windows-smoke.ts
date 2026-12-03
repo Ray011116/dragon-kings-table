@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { closeWindow, connectToApp, openPort, spawnPreview, wait } from "./windows-app-test";
+import { closeWindow, connectToApp, openPort, spawnPreview, switchTable, wait } from "./windows-app-test";
 
 // Relaunch against the same isolated SQLite database and WebView profile.
 const exe = process.argv[2];
@@ -35,12 +35,13 @@ const saved = new Map<Id, string>();
 const snapshot = (w: Client, id: Id) =>
   w.evaluate<string | null>(`localStorage.getItem("dragon-kings-table.variant.${id}")`);
 async function open(w: Client, id: Id) {
-  await w.click(`main .card[data-route=${id}]`);
+  await switchTable(w, id);
+  await w.click('main [data-route="variant-play"]');
   await wait(() => w.count("[data-table-root][data-ready]"), id + " mounted");
 }
 async function home(w: Client) {
   await w.click('nav [data-route="home"]');
-  await wait(() => w.count("main .card[data-route=chess]"), "home");
+  await wait(() => w.count('.shell[data-page="home"]'), "home");
 }
 
 await launch(async w => {
@@ -79,8 +80,9 @@ await launch(async w => {
     saved.set(id, await wait(() => snapshot(w, id), id + " saved"));
   }
   // A quick return can race a pending dynamic import.
-  await w.evaluate(`document.querySelector('main [data-route=go]').click(); queueMicrotask(() => document.querySelector('nav [data-route=home]').click())`);
-  await wait(() => w.count("main .card[data-route=go]"), "returned during load");
+  await switchTable(w, "go");
+  await w.evaluate(`document.querySelector('main [data-route=variant-play]').click(); queueMicrotask(() => document.querySelector('nav [data-route=home]').click())`);
+  await wait(() => w.count('.shell[data-desk="go"][data-page="home"]'), "returned during load");
 });
 
 await launch(async w => {
@@ -142,7 +144,10 @@ await launch(async w => {
       await w.click(next);
     }
     assert.equal(await snapshot(w, id), live, id + " archived replay preserved active slot");
-    await openLibrary(w, 2);
+    await openLibrary(w, 1);
+    assert.equal(await w.evaluate(`document.querySelector("[data-record-filter]").value`), "yes");
+    await w.evaluate(`(() => {const f=document.querySelector("[data-record-filter]");f.value="";f.dispatchEvent(new Event("change"));})()`);
+    await wait(async () => await w.count("[data-table-open]") === 2, "all records");
     if (id !== "mahjong") {
       const input = {chess:"1. d4 d5 2. c4 *",go:"(;GM[1]FF[4]SZ[9]KM[7.5];B[dd];W[ee])",xiangqi:"b2b9 a9b9"}[id];
       if (id === "go") {
@@ -166,10 +171,10 @@ await launch(async w => {
       assert.equal(await snapshot(w, id), live, id + " import preserved active slot");
       await openLibrary(w, 3);
       await w.click("[data-table-remove]");
-      await w.click("[data-keep-record]");
+      await w.click("dialog[open] [data-keep-record]");
       assert.equal(await w.count("[data-table-open]"), 3);
       await w.click("[data-table-remove]");
-      await w.click("[data-confirm-remove]");
+      await w.click("dialog[open] [data-confirm-remove]");
       await wait(async () => await w.count("[data-table-open]") === 2, "removed only the imported record");
     }
     await home(w);

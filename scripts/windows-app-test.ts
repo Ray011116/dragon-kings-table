@@ -84,3 +84,9 @@ export async function connectToApp(port: number) {
     "app and database");
   return { ws, call, evaluate, click, text, count };
 }
+
+export async function switchTable(client: Awaited<ReturnType<typeof connectToApp>>, id: string) {
+  await client.click(".desktop-desk");
+  await client.click(`.desk-picker[open] [data-desk="${id}"]`);
+  await wait(() => client.count(`.shell[data-desk="${id}"][data-page="home"]`), id + " overview");
+}

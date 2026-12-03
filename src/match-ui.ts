@@ -9,32 +9,12 @@ import {
   type Color, type Move, type Position,
 } from "./shogi";
 
-export type Route = "home" | "history" | "archive" | "daily" | Mode | TrainingRoute | TableId;
-const titles = { home: "棋桌", history: "棋谱复盘", archive: "本机档案", daily: "每日诘将棋",
-  ...modeNames, ...trainingTitles };
-const routeTitle = (route: Route) => isTable(route) ? tables[route].title : titles[route];
+export type Route = "home" | "practice" | "history" | "settings" | "archive" | "daily" | Mode | TrainingRoute |
+  "variant-play" | "variant-records" | "variant-practice" | "variant-practice-extra";
 export const button = (action: string, label: string, options: { primary?: boolean; disabled?: boolean; pressed?: boolean } = {}) =>
   '<button class="button' + (options.primary ? ' primary' : '') + '" type="button" data-action="' +
   action + '"' + (options.disabled ? ' disabled' : '') +
   (options.pressed === undefined ? '' : ' aria-pressed="' + options.pressed + '"') + '>' + label + '</button>';
-
-export function shellHTML(route: Route, content: string, notice: string): string {
-  const nav = (page: Route, glyph: string) => '<button type="button" class="nav-item' +
-    (route === page ? ' current' : '') + '" data-action="navigate" data-route="' + page + '"' +
-    (route === page ? ' aria-current="page"' : '') + '><span class="nav-icon" aria-hidden="true">' +
-    glyph + '</span>' + routeTitle(page) + '</button>';
-  return `<div class="shell"><aside class="sidebar"><div class="brand">
-    <div class="brand-mark" aria-hidden="true">竜</div>
-    <div><div class="brand-name">竜王の卓</div><div class="brand-en">Dragon King’s Table</div></div>
-    </div><nav class="nav" aria-label="主导航">
-    <div class="nav-section">${nav("home", "⌂")}${nav("local", "☗")}${nav("cpu", "☖")}</div>
-    <div class="nav-section nav-practice"><p class="nav-label">练习</p>
-    ${nav("tsume", "詰")}${nav("daily", "日")}${nav("endgame", "終")}${nav("rules", "初")}${nav("lessons", "習")}</div>
-    <div class="nav-section">${nav("history", "譜")}</div>
-    </nav></aside><div class="workspace"><header class="topbar"><span>竜王の卓</span><span class="slash">/</span>
-    <strong>${routeTitle(route)}</strong><span class="offline"><span class="dot"></span>${route === "daily" ? "本地解题" : "离线"}</span></header>
-    <main class="main">${notice}${content}</main></div></div>`;
-}
 
 export const heading = (title: string) => `<header class="page-heading"><h1>${title}</h1></header>`;
 
@@ -43,24 +23,6 @@ export function movePanelHTML(title: string, body: string, expanded: boolean): s
     <button class="button move-panel-toggle" type="button" data-action="toggle-moves"
       aria-expanded="${expanded}" aria-controls="move-panel-content">${expanded ? "收起" : "查看"}${title}</button>
     <div id="move-panel-content" class="move-panel-content"${expanded ? " data-expanded" : ""}>${body}</div></section>`;
-}
-
-export function landingHTML(active: Partial<Record<Mode, Game>>): string {
-  const card = (page: Route, detail: string) => `<button type="button" class="card" data-action="navigate" data-route="${page}">
-    <strong>${routeTitle(page)}</strong><span>${detail}</span></button>`;
-  return heading("棋桌") + `<h2 class="section-title">将棋对弈</h2><div class="cards">
-    ${card("local", active.local ? "有一局可继续" : "两人在同一块棋盘上对弈")}
-    ${card("cpu", active.cpu ? "有一局可继续" : "选择先后手与电脑难度")}
-    ${card("history", "回看已结束的对局，试走变化")}
-    </div><h2 class="section-title">练习与教程</h2><div class="cards">
-    ${card("tsume", "挑战一手、三手和五手将死")}
-    ${card("endgame", "从指定局面与电脑续下")}
-    ${card("rules", "练习走子、升变、打入和将死")}
-    ${card("lessons", "学习双攻、串刺和垂步")}
-    ${card("daily", "每天七道，从一手诘到十三手诘")}
-    </div><h2 class="section-title">其他棋桌</h2><div class="cards">
-    ${(Object.keys(tables) as TableId[]).map(page => card(page, tables[page].detail)).join("")}
-    </div><div class="actions"><button type="button" class="button" data-action="navigate" data-route="archive">本机档案</button></div>`;
 }
 
 function gameOptionsHTML(mode: Mode, human: Color = BLACK): string {
@@ -152,13 +114,13 @@ export function matchHTML(view: MatchView): string {
     </div>
     ${view.showEvaluation ? `<p class="match-evaluation" role="status">${escapeHTML(evaluationStatus)}</p>` : ""}
     ${view.showHint && canPlay ? `<p class="match-hint" role="status">${escapeHTML(hintStatus)}</p>` : ""}`;
-  const controls = game.result ? button("review-finished", "复盘本局", { primary: true, disabled: busy }) +
+  const primaryControls = game.result ? button("review-finished", "复盘本局", { primary: true, disabled: busy }) +
     button("new-setup", "新开一局", { disabled: busy }) +
     (!game.result.winner ? button("rematch", "交换先后手重开", { disabled: busy }) : "")
-    : (running ? button("pause", "暂停") : button("resume", "继续对局", { primary: true, disabled: busy })) +
-      button("resign", "认输", { disabled: !canPlay }) +
+    : running ? button("pause", "暂停") : button("resume", "继续对局", { primary: true, disabled: busy });
+  const secondaryControls = !game.result ? button("resign", "认输", { disabled: !canPlay }) +
       button("declare", "入玉宣言", { disabled: !canPlay || game.moves.length >= 500 }) +
-      (canAgreeImpasse(position) ? button("impasse", "合意持将棋", { disabled: !canPlay }) : "");
+      (canAgreeImpasse(position) ? button("impasse", "合意持将棋", { disabled: !canPlay }) : "") : "";
   const history = game.moves.length
     ? `<ol class="match-moves" aria-label="本局着法">${game.moves.map((ply, index) =>
       `<li${index === game.moves.length - 1 ? ' class="latest"' : ""}><span>${index + 1}</span>
@@ -170,7 +132,8 @@ export function matchHTML(view: MatchView): string {
     </section><aside><section class="panel">
     ${score}${game.mode === "cpu" ? `<p>你执${sideName(game.human)} · ${levels[game.level]}</p>` : ""}
     ${notice ? `<p role="status">${escapeHTML(notice)}</p>` : ""}
-    <div class="actions">${controls}${button("flip", "翻转棋盘", { disabled: busy })}
+    <div class="actions match-primary-controls">${primaryControls}</div>
+    <div class="actions">${secondaryControls}${button("flip", "翻转棋盘", { disabled: busy })}
       ${view.canReturnToReplay ? button("return-to-replay", "返回原复盘", { disabled: busy }) : ""}</div>
     ${assistance}
     </section>${movePanelHTML("本局着法", history, view.movesExpanded)}

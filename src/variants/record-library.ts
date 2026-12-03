@@ -8,7 +8,7 @@ type Cursor = Pick<Entry, "id" | "savedAt">;
 const pageSize = 20;
 
 export function mountLibrary(root: HTMLElement, variant: TableId, game: GameModule,
-                             slot: RecordSlot, openReplay: (raw: string) => void): () => void {
+                             slot: RecordSlot, openReplay: (raw: string, opener: HTMLButtonElement) => void): () => void {
   let request = 0;
   let closed = false;
   let before: Cursor | null = null;
@@ -74,7 +74,7 @@ export function mountLibrary(root: HTMLElement, variant: TableId, game: GameModu
       if (d.tableOpen) {
         button.disabled = true;
         const raw = await invoke<string>("read_table_record", { variant, id: Number(d.tableOpen) });
-        if (!closed && request === token) openReplay(raw);
+        if (!closed && request === token) openReplay(raw, button);
       } else if (d.tableRemove) {
         const row = button.closest("li")!;
         const dialog = document.createElement("dialog");
@@ -96,6 +96,7 @@ export function mountLibrary(root: HTMLElement, variant: TableId, game: GameModu
       } else if (d.recordPrev !== undefined) { before = previous.pop() ?? null; await refresh(); }
       else if (d.recordNext !== undefined && next) { previous.push(before); before = next; await refresh(); }
     } catch (error) { if (!closed && request === token) report(error); }
+    finally { if (d.tableOpen) button.disabled = false; }
   }, eventOptions);
 
   if (game.importRecord) {
@@ -136,7 +137,10 @@ export function mountLibrary(root: HTMLElement, variant: TableId, game: GameModu
       try {
         const raw = game.importRecord!(input.value);
         await slot.save(raw);
-        if (!closed) openReplay(raw);
+        if (!closed) {
+          openReplay(raw, submit);
+          void refresh();
+        }
       } catch (error) { if (!closed) status.textContent = "导入失败。 " + String(error); }
       finally { fileInput.disabled = submit.disabled = false; }
     }, eventOptions);

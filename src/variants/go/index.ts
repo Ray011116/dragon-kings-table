@@ -78,7 +78,7 @@ export function mount(root: HTMLElement, slot: Slot): () => void {
         heading = `${names[game.turn]}落子`;
         description = game.passes ? `${names[other(game.turn)]}已停着。再次停着将进入死子确认。` :
           game.last !== null ? `上一手 · ${names[other(game.turn)]} ${coord(game.last, game.size)}` : "点击交叉点落子。";
-        actions = button("pass", "停着") + button("resign", "认输");
+        actions = button("pass", "停着");
       } else if (game.phase === "review") {
         heading = "确认死子";
         description = "点击棋串标记或取消死子。修改标记后，双方需重新确认。";
@@ -95,7 +95,8 @@ export function mount(root: HTMLElement, slot: Slot): () => void {
       <p>${description}</p></div>
       ${game ? stats(game) : ""}
       ${result ? counts(state, result) : ""}
-      <div class="go-actions">${actions}</div>${game ? button("new", "重新开局") : ""}`;
+      <div class="go-actions${game && !isFinished(game) ? " go-live-actions" : ""}">${actions}</div>
+      ${game?.phase === "play" ? button("resign", "认输") : ""}${game ? button("new", "重新开局") : ""}`;
     feedback.textContent = message;
     if (activePoint) view.querySelector<HTMLElement>(`[data-go-point="${cursor}"]:enabled`)?.focus({ preventScroll: true });
     else if (command) view.querySelector<HTMLElement>(`[data-go-cmd="${command}"]`)?.focus({ preventScroll: true });
