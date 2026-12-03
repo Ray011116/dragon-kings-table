@@ -44,6 +44,8 @@
 
 题目和棋谱统一记录来源 URL、外部 ID、获取时间、版本、署名、许可、允许的缓存和分发范围。获取任务按来源限速、去重、退避并校验答案，可离线重放。第三方资源暂不可用时从已授权离线题池出题。认证资料、私有牌谱和未获再分发许可的模型留在用户指定位置。
 
+可先做三个输入样例：将棋从上游数据集选择带署名的一题；象棋用玩家从 PyChess 导出的本人对局验证 PGN 方言；围棋按 SGF FF[4] 处理设置子、贴目和停着。JGDB 保留段位、让子、贴目与结果等有限信息，发布者还说明有些终局停着经过补齐，因此分析终局手数时保留这项来源标记。[将棋原始题集](https://huggingface.co/datasets/tokoroten-jp/generated-tsume-shogi) · [PyChess 导出能力](https://www.pychess.org/features) · [SGF FF[4]](https://www.red-bean.com/sgf/) · [JGDB 数据说明](https://pjreddie.com/projects/jgdb/)
+
 ## 可借鉴的成熟产品
 
 - Lichess 的专题学习、战术标签和局面评估库可以串起课程、训练与复盘。优先做按主题找题及从谱面开始试走。[Study](https://lichess.org/study) · [数据库](https://database.lichess.org/)
