@@ -88,3 +88,26 @@ pnpm exec tsx --test tests/variant-chess.test.ts tests/variant-chess-replay.test
 19 项规则与归档测试通过。Windows Chrome 对 Vite 生产构建的 320 像素宽界面检查通过，覆盖只读走谱、黑方 FEN 起局、试走升变、复制 PGN、返回主线以及当前对局隔离。分析界面的模拟桌面桥验证了请求前缀、评分显示、采用建议、缺引擎错误与过期响应丢弃。[归档与分析测试](../../../tests/variant-chess-replay.test.ts)
 
 2026-12-03，统筹在 Windows Debug、WebView2 和官方 Stockfish 19 中完成 PGN 导入、分析、采用整条推荐变化及返回主线，确认当前对局保持原样。同日 Windows Release 原生复测通过，Stockfish 从三手后的局面返回黑方 `mate +1`，首选 `Qh4#`。复测还覆盖缺引擎路径提示、SQLite 归档重开、重复导入去重、复制主线 PGN 及应用重启后保留当前对局。macOS 待实测。
+
+## 阶段 4 · 离线战术与基础残局练习首版
+
+从「国际象棋」或归档复盘页点击「离线练习」，选择例题并在棋盘上走棋。走完可看反馈、提示和解法，也可重试。「返回棋桌」恢复进入练习前的对局、复盘或试走位置。练习使用独立局面，原棋谱与当前对局保持原样。
+
+| 自制例题 | 判定目标 |
+| --- | --- |
+| 底线一手杀 | 白方任意合法一手将死，接受 `Ra8#` 和 `Rd8#` |
+| 王车收网 | 白方使用王车配合立刻将死，`Rh8#` |
+| 升变避免逼和 | 白兵升为后或车，且黑方仍有合法着法。升后造成逼和，升车后黑王可走 `Ka6` |
+
+可落点、升变和终局由 `chess.js@1.4.0` 判定。练习棋盘复用对局的渲染、坐标标注和方向键操作。三道例题及讲解随应用本地提供，练习进度保留在当次窗口。本批为固定的单手练习，多手残局、每日题和错题记录留待后续。[国际棋联规则第 3、5 条](https://handbook.fide.com/chapter/E012023) · [题目与判题](../../../src/variants/chess/practice.ts)
+
+```powershell
+pnpm install --frozen-lockfile --offline
+pnpm test
+$env:TAURI_ENV_PLATFORM = "windows"
+pnpm build
+cargo build --offline --locked --features tauri/custom-protocol --manifest-path src-tauri/Cargo.toml
+pnpm exec tsx tests/chess-practice-windows-smoke.ts
+```
+
+Windows 11 x64 实测通过，项目测试 186 项通过、2 项按现有配置跳过，前端生产构建和原生 Debug 构建通过。WebView2 回归在练习期间模拟断网，验证提示、失败重试、等价将杀、王车将死、升变逼和和返回后对局游标相同。恢复连接后，又验证归档试走分支往返和主线保留。[规则测试](../../../tests/variant-chess-practice.test.ts) · [Windows 交互回归](../../../tests/chess-practice-windows-smoke.ts)
