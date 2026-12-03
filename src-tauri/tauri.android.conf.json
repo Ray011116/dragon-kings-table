@@ -1,6 +1,6 @@
 {
   "productName": "竜王の卓",
   "build": {
-    "beforeBuildCommand": "pnpm android:icons && pnpm build"
+    "beforeBuildCommand": "pnpm android:resources && pnpm build"
   }
 }

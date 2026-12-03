@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "vite --host 127.0.0.1",
     "build": "tsc --noEmit && vite build",
-    "android:icons": "tauri icon src-tauri/icons/icon.png --output src-tauri/target/android-icons && node -e \"require('node:fs').cpSync('src-tauri/target/android-icons/android', 'src-tauri/gen/android/app/src/main/res', { recursive: true })\"",
+    "android:resources": "tauri icon src-tauri/icons/icon.png --output src-tauri/target/android-icons && node scripts/prepare-android-resources.mjs",
     "test": "tsx --test tests/*.test.ts",
     "tauri": "tauri"
   },
