@@ -8,6 +8,7 @@
 - 围棋验证九路教程、边角触控、同屏续局、基础 CPU 应手、SQLite 归档和逐手复盘。国际象棋及中国象棋均验证新手规则、同屏落子和基础 CPU 应手。日本麻将验证新手规则与三家 CPU 对局。将棋验证离线 CPU 应手、战术教程及对四间飞车的入口。
 - 调试时紧贴语言变更强制结束进程，Chromium 的 WebView 存储曾保留上一次语言。正常退到后台再重启通过。五桌最新版覆盖升级、旋转、系统字号与手势返回待后续专项。
 - 构建使用 Android Studio JBR、SDK Platform 37、NDK 30.0.16248370。可用独立包名重跑。 [真机脚本](../../scripts/five-table-android-smoke.ts) · [公共导航](roadmap/table-shell.md)
+- 启动器资源在 `117e64f` 复验。常规 APK 与 QA APK 的应用及启动活动名称均为「竜王の卓」，常规图标和自适应前景沿用仓库原龙图标。常规 ARM64 Debug APK 的 SHA-256 为 `2f7c7dce3558c7213fd4341fb77a365285f3b769f77e2eeb2cbf50a04c1e4e3c`。真机升级的是独立 QA 包。
 
 ## 0.9.1 真机验证结果
 
