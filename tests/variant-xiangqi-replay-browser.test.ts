@@ -163,6 +163,51 @@ void (async () => { try {
   release();
   eq(cancelled[3], searches[4].requestId, "unmount cancels active search");
   eq(saved.length, 14, "engine trials do not change saved records");
+
+  const initialSlot = importRecord("b2b9 a9b9");
+  let liveWrites = 0;
+  const RealDate = Date;
+  window.Date = class extends RealDate {
+    constructor(...args) { super(...(args.length ? args : [2026, 11, 4, 23])); }
+  };
+  const searchesBeforeDaily = searches.length;
+  release = mount(root, { read: () => initialSlot, write: () => liveWrites++ });
+  point(54).click();
+  get('[data-xq-cmd="daily"]').click();
+  const daily = get(".xq-daily");
+  const dailyButton = name => daily.querySelector('[data-xq-daily="' + name + '"]');
+  const dailyPoint = number => daily.querySelector('[data-xq-point="' + number + '"]');
+  const dailyFeedback = () => daily.querySelector('[role="status"]').textContent;
+  eq(daily.querySelector("time").dateTime, "2026-12-04", "local date used each time");
+  eq(daily.querySelector(".xq-header p").textContent.startsWith("本机每日题"), true, "day is marked local");
+  eq(root.scrollWidth <= root.clientWidth, true, "daily fits a 304px host");
+  dailyPoint(18).click();
+  dailyPoint(19).click();
+  eq(dailyFeedback().includes("未将死"), true, "legal non-mate gives feedback");
+  dailyButton("answers").click();
+  eq(daily.querySelectorAll(".xq-record li").length, 2, "answers explain both mates");
+  eq(daily.querySelector(".xq-record p").textContent.length > 0, true, "answer includes an explanation");
+  dailyButton("retry").click();
+  eq(daily.querySelector(".xq-record").hidden, true, "retry hides answers and resets");
+  dailyPoint(18).click();
+  dailyPoint(22).click();
+  eq(dailyFeedback().includes("答对了"), true, "sideways mate solves the puzzle");
+  dailyButton("retry").click();
+  dailyPoint(18).click();
+  dailyPoint(0).click();
+  eq(dailyFeedback().includes("答对了"), true, "forward mate is also accepted");
+  dailyButton("return").click();
+  eq(get(".xq-daily"), null, "return removes the exercise");
+  eq(point(54).getAttribute("aria-pressed"), "true", "live selection preserved");
+  eq(text(1), "车", "live board preserved");
+  eq(liveWrites, 0, "daily exercise does not write the game slot");
+  eq(searches.length, searchesBeforeDaily, "daily exercise uses no engine");
+  get('[data-xq-cmd="daily"]').click();
+  eq(get(".xq-daily time").dateTime, "2026-12-04", "reentering keeps the same puzzle date");
+  eq(get(".xq-daily .xq-status h2").textContent, "车马两路", "reentering keeps the same puzzle");
+  release();
+  eq(root.childElementCount, 0, "leaving the table also cleans up the exercise");
+  window.Date = RealDate;
   result.dataset.result = "pass";
 } catch (error) {
   result.textContent = error.message;
@@ -170,7 +215,7 @@ void (async () => { try {
 } })();
 `;
 
-test("Chromium shows read-only Xiangqi replay and signals terminal archives", { skip: !browser, timeout: 30000 }, async () => {
+test("Chromium plays daily Xiangqi mates, preserves the live slot, and reviews archives", { skip: !browser, timeout: 30000 }, async () => {
   const entry = "virtual:xiangqi-replay-smoke";
   const result = await build({
     configFile: false, logLevel: "silent",

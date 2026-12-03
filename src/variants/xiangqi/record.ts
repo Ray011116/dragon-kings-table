@@ -34,8 +34,11 @@ export function replayRecord(raw: string) {
 export function parseIccs(token: string): Move | null {
   const match = /^([a-i][0-9])-?([a-i][0-9])$/i.exec(token);
   if (!match) return null;
-  const point = (square: string) => (9 - Number(square[1])) * 9 + square.toLowerCase().charCodeAt(0) - 97;
-  return [point(match[1]!), point(match[2]!)];
+  return [iccsPoint(match[1]!), iccsPoint(match[2]!)];
+}
+
+export function iccsPoint(square: string): number {
+  return (9 - Number(square[1])) * 9 + square.toLowerCase().charCodeAt(0) - 97;
 }
 
 export function formatIccs([from, to]: Move): string {

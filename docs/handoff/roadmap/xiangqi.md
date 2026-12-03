@@ -74,6 +74,21 @@ pnpm exec tsx scripts/table-analysis-windows-smoke.ts src-tauri/target/debug/dra
 
 29 项象棋测试通过。Chromium 模拟 IPC 另验证红方视角及将杀标签、非法候选过滤、请求取消、过期响应和试走历史。本轮未在 macOS 或 Android 真机运行。原生分析桥支持 Windows 和 macOS。
 
+## 阶段 4 · 本机每日杀局
+
+入口为「中国象棋 → 每日杀局」。首版收录三道原创小局面「双车封锁」「车马两路」「马车接力」，均为红方先行的一步杀。棋桌规则枚举得到的五种正确着法都可以作答，成功后显示答案和封锁退路的原因。合法但未将死的着法会显示结果，点「重试」回到初始局面，也可随时查看答案。
+
+标记为「本机每日题」。从 2026-12-03 起按设备本地日历轮换三题，同日本机进入始终选同一题。已进入的练习在跨日时保留当前局面，再次进入才按新日期选题。题库内置，使用象棋桌的合法着与将死规则。练习尝试只保留在当前画面，返回对局会恢复当时的棋面与选中棋子，练习期间无续局或归档写入。
+
+Windows x64 生产前端构建通过。启用 Chrome 交互测试后，全仓 186 项通过，跳过 1 项外置 Stockfish 测试。界面回归验证错着、重试、两种等价答案、同日重进与返回对局，另从首页在 320 像素宽的 Chromium 断网会话中实测解题及返回后续局一致。当前未运行 Tauri 原生、macOS 或 Android 验收，首版仅含三道一步杀，未保存完成历史。
+
+```powershell
+$env:XIANGQI_REPLAY_BROWSER = 'C:/Program Files/Google/Chrome/Application/chrome.exe'
+pnpm test
+pnpm build
+pnpm exec tsx --test tests/variant-xiangqi-daily.test.ts tests/variant-xiangqi-replay-browser.test.ts
+```
+
 ## 官方引擎与权重
 
 使用官方 `Pikafish-2026-09-06` 发行版，UCI 握手返回 `Pikafish 2026-09-06`。源码固定至 `4c17cee11f888ae1d48a9494f2e2239f019f0a1f`。同一压缩包内含 Windows x86-64 和 macOS 双架构可执行文件、配套 `pikafish.nnue`、许可和使用说明。取发行包内的匹配权重，滚动更新的 `master-net` 适用于随 master 更新的构建。[官方发行页](https://github.com/official-pikafish/Pikafish/releases/tag/Pikafish-2026-09-06) · [官方源码](https://github.com/official-pikafish/Pikafish/tree/4c17cee11f888ae1d48a9494f2e2239f019f0a1f) · [权重版本说明](https://github.com/official-pikafish/Pikafish/issues/130)

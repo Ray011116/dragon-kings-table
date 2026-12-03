@@ -1,4 +1,5 @@
 import { boardMarkup, createPoints, drawPoints, focusPoint } from "./board";
+import { mountDaily } from "./daily-view";
 import { resultText, sideText } from "./record";
 import { XiangqiGame, inCheck, legalMoves, nameOf, opposing, restore } from "./rules";
 import "./style.css";
@@ -13,7 +14,10 @@ export function mount(root: HTMLElement, slot: Slot): () => void {
   view.className = "xq-table";
   view.innerHTML = `
     <header class="xq-header"><div><p>同屏双人</p><h1>中国象棋</h1></div>
-      <button type="button" class="xq-command" data-xq-cmd="restart">重新开局</button></header>
+      <div class="xq-table-controls">
+        <button type="button" class="xq-command" data-xq-cmd="daily">每日杀局</button>
+        <button type="button" class="xq-command" data-xq-cmd="restart">重新开局</button>
+      </div></header>
     <div class="xq-notice" role="alert" hidden><span></span>
       <button type="button" class="xq-command" data-xq-cmd="retry">重试</button></div>
     <div class="xq-layout">
@@ -45,6 +49,7 @@ export function mount(root: HTMLElement, slot: Slot): () => void {
   let cursor = 64;
   let problem: "read" | "invalid" | "write" | null = null;
   let feedback = "";
+  let closeDaily: (() => void) | undefined;
 
   function save(next: XiangqiGame): boolean {
     try {
@@ -131,7 +136,15 @@ export function mount(root: HTMLElement, slot: Slot): () => void {
     const button = event.target instanceof Element ? event.target.closest("button") : null;
     if (!button) return;
     const command = button.dataset.xqCmd;
-    if (command === "restart") dialog.showModal();
+    if (command === "daily" && !closeDaily) {
+      view.hidden = true;
+      closeDaily = mountDaily(root, () => {
+        closeDaily?.();
+        closeDaily = undefined;
+        view.hidden = false;
+        button.focus();
+      });
+    } else if (command === "restart") dialog.showModal();
     else if (command === "cancel") dialog.close();
     else if (command === "confirm") {
       const fresh = new XiangqiGame();
@@ -161,6 +174,7 @@ export function mount(root: HTMLElement, slot: Slot): () => void {
   render();
   return () => {
     listeners.abort();
+    closeDaily?.();
     if (dialog.open) dialog.close();
     view.remove();
   };
