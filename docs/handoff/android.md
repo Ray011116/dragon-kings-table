@@ -1,0 +1,13 @@
+# Android 验证交接
+
+2026-12-03。用户在 Android 真机上看不到复盘页的「分析当前局面」。当前前端只为 Windows 和 macOS 启用此入口。Android 的原生引擎预览可用于人机对局、对弈中的形势分和提示，以及残局的 CPU 应手。请先核对手机上 APK 的构建提交，再用最新版确认功能差异。 [平台判断](../../src/platform.ts)
+
+## 优先检查
+
+- 分别安装标准 APK 和 ARM64 引擎预览 APK，从本机棋谱及导入的 KIF、CSA 进入复盘，记录分析入口状态。若将桌面复盘分析补到 Android，复用现有试走流程，分别验证内置引擎的一手推荐和 YaneuraOu 的最多三条候选。检查切换手数更新、进入与退出分支、旋转屏幕和切到后台时的取消行为。
+- 分别验证人机对局和残局中的 CPU 应手。标准 APK 走 TypeScript Worker，ARM64 原生预览可使用 YaneuraOu V9.00，原生搜索失败后继续使用 Worker。当前残局页面缺少给玩家的「提示下一手」，请把这一项和复盘入口一起标记为待补齐。 [Android 引擎检查脚本](../../scripts/p7-android-engine-smoke.ts)
+- 在两种 APK 上回归安装或升级、暂停续局和旋转、棋谱收藏筛选、删除、JSON 恢复、KIF 与 CSA 导入导出。每日题检查断网缓存和恢复联网后的重试。历史真机结果可以作为参考，本轮请补上新 APK 的结果。 [既有 Android 真机记录](../../README.md#current-milestone--p6-data-portability)
+
+## 构建和制品
+
+标准 APK 用 `pnpm tauri android build --debug --target aarch64 --apk`。ARM64 原生引擎预览用 `scripts/build-android-engine.ps1` 和 `scripts/package-android-engine.ps1` 生成，输出在 `src-tauri/target/p7/`。交接新 APK 时注明使用的引擎、设备和系统版本。 [Android 构建说明](../../README.md#android-development)

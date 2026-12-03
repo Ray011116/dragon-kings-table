@@ -2,6 +2,8 @@
 
 An offline board game app, starting with Japanese shogi. Windows is the first target.
 
+See the [platform handoff](docs/handoff/README.md) for the latest verification results and follow-up checks.
+
 ## Current milestone · P6 data portability
 
 The Windows app supports same-screen standard shogi and offline play against YaneuraOu. Choose either side, one of three CPU presets, and untimed play or 10 minutes per side followed by 30-second byoyomi. Each mode has a separate SQLite resume slot. Closing or switching away pauses the current game, and ongoing games need an explicit resume.
