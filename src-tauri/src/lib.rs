@@ -6,6 +6,7 @@ mod daily;
 mod games;
 pub mod p0;
 mod record_file;
+mod table_analysis;
 mod table_records;
 mod usi;
 
@@ -57,6 +58,9 @@ pub fn run_with_data(ui_check: Option<std::path::PathBuf>, test_data: Option<std
             archive::preview_archive,
             archive::import_archive,
             chess_review::chess_review_search,
+            table_analysis::go_review_search,
+            table_analysis::xiangqi_review_search,
+            table_analysis::cancel_table_analysis,
             record_file::encode_shift_jis,
             table_records::store_table_record,
             table_records::export_table_backup_records,
