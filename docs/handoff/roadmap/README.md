@@ -38,8 +38,8 @@
 | --- | --- | --- |
 | 将棋 | shogigame.org 有每日题和棋谱集；条款第 4 条限制自动化大量访问和收集，第 5 条保留投稿者等权利。Credits 仅对列明题集给出许可。[每日题](https://shogigame.org/puzzles/daily) · [棋谱集](https://shogigame.org/collections) · [条款](https://shogigame.org/terms) · [素材许可](https://shogigame.org/credits) | 已有每日题按日读取并缓存；逐项核对来源。优先从原作者取得署名许可明确的 Generated Tsume-Shogi 题集；公开棋谱先给原页链接和用户自有文件导入，批量镜像待权利人许可 |
 | 国际象棋 | Lichess 官方提供 CC0 的 PGN、谜题和局面评估下载。[开放数据库](https://database.lichess.org/) · [专题学习](https://lichess.org/study) | 先做小型离线题包，记录导出日期、题 ID、原谱链接、等级、主题与解；按数据格式先执行题目 FEN 后的对手引着，再由玩家作答。Study 的作者注释另核权利 |
-| 围棋 | JGDB 发布者提供去注释、去元数据的 SGF 并声明公有领域；KataGo 官方网络按具体模型列许可。[JGDB](https://pjreddie.com/projects/jgdb/) · [网络许可](https://katagotraining.org/network_license/) | 可以验证无注释 SGF 导入。因缺元数据，应避免凭空标职业棋手/赛事名。每日题首批原创并验证答案树；职业解说、商业题库单独谈来源 |
-| 中国象棋 | ChessDB 文档提供按 FEN 查候选、分数与残局指标的 API；Xiangqi.com 提供战术题和创题。[云库接口](https://www.chessdb.cn/cloudbook_api.html) · [Xiangqi.com](https://www.xiangqi.com/) | 云库可作按需联网查证的候选，先核服务条款、限流和缓存范围。未核实可自由再分发的名局/题库前，先用自有棋谱、原创杀局和自我对弈生成素材 |
+| 围棋 | JGDB 作者将清理过的无注释 SGF 声明为公有领域。Go Game Guru 提供 SGF 练习题，采用 CC BY-NC-SA 4.0；KataGo 按具体模型列许可。[JGDB](https://pjreddie.com/projects/jgdb/) · [Go Game Guru](https://github.com/gogameguru/go-problems) · [题库许可](https://github.com/gogameguru/go-problems/blob/master/LICENSE) · [网络许可](https://katagotraining.org/network_license/) | 棋谱优先 JGDB 小样与用户导入。Go Game Guru 可作符合署名、非商业和相同方式共享条件的内容包；默认分发先采用原创且验证过答案树的题目 |
+| 中国象棋 | Chinese Chess Practical Dataset 作者列出 53,953 盘完整棋局与中局、开局、杀局等素材，并在 LICENSE 标记 CC BY 4.0。ChessDB 提供按 FEN 查候选与残局指标的接口。[CCPD 数据与分类](https://github.com/Yvonne761/Chinese-Chess-Practical-Dataset) · [许可](https://github.com/Yvonne761/Chinese-Chess-Practical-Dataset/blob/main/LICENSE) · [云库接口](https://www.chessdb.cn/cloudbook_api.html) | 先固定 CCPD 版本，从实战和杀局各抽样，验证编码、重复、着法合法性、答案与署名；对来自第三方的评注单独核对。云库作按需查证候选，批量缓存范围待确认。每日杀局同时保留原创来源 |
 | 日本麻将 | 天凤有牌谱保存与解析服务，其解析页面明确限制程序访问；mjai-reviewer 可作为本地牌谱复盘参考。在线 Mortal 服务注明限半庄。[天凤](https://tenhou.net/) · [天凤解析说明](https://cdn.tenhou.net/7/) · [复盘工具](https://github.com/Equim-chan/mjai-reviewer) · [Mortal 服务范围](https://mjai.ekyu.moe/) | 先导入玩家自行导出的牌谱或自家自对局，每日何切用原创/授权局面。外部牌谱、站方 AI 解说与模型权重分别核权；保留来源，分享时可匿名 |
 
 题目和棋谱统一记录来源 URL、外部 ID、获取时间、版本、署名、许可、允许的缓存和分发范围。获取任务按来源限速、去重、退避并校验答案，可离线重放。第三方资源暂不可用时从已授权离线题池出题。认证资料、私有牌谱和未获再分发许可的模型留在用户指定位置。
@@ -62,6 +62,8 @@
 每完成一个功能，负责人在对应玩法文件上更新已实现入口、规则决策、涉及文件、运行命令、测试结果、引擎/模型版本和哈希、未通过项及下一步。统筹在进入下一个功能前核对上次交接与 Git 状态，统一维护公共路由、存储迁移和平台包。每个功能可以用源码、文档和合法取得的资源在新电脑重建。
 
 Mac 先还原交接提交，按仓库 README 准备 Node、pnpm、Rust、Xcode，运行 `pnpm install --frozen-lockfile`、`pnpm test`、`pnpm build` 和 `cargo test --locked --manifest-path src-tauri/Cargo.toml`。将棋原生打包命令与历史结果见 [macOS 交接](../macos.md)。逐项记录 Apple Silicon 原生、Intel 真机或 Rosetta、Metal/CPU 后端、权重路径、签名及离线启动结果；设备不可用的项目保留为待测。Windows 可执行文件不作为 Mac 输入。
+
+每次换机可在已提交且通过验收的版本运行 `git bundle create dragon-kings-table.bundle HEAD refs/heads/main`。把生成的文件复制到 Mac，在新目录执行 `git clone --branch main /path/to/dragon-kings-table.bundle dragon-kings-table`，进入目录后用 `git rev-parse HEAD` 与交接提交比对。这样可以携带尚在本地的提交和完整历史。如需在新电脑继续使用项目原有的 GitHub 远端，再运行 `git remote set-url origin git@github.com:Ray011116/dragon-kings-table.git`。引擎权重按各玩法文档另取并校验哈希。
 
 **当前派工**（阶段 1；以各线实测交接为准）
 
