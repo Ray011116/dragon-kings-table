@@ -3,8 +3,8 @@ import { copyFile, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { findLegalMove } from "../src/game";
-import { BLACK, afterMove, legalMoves, readPosition, type Move } from "../src/shogi";
+import { findLegalMove, type Game } from "../src/game";
+import { BLACK, Square, afterMove, legalMoves, readPosition, type Move } from "../src/shogi";
 import { endgames, lessons, puzzles, rules, type Content, type TrainingRoute } from "../src/training-content";
 import { analyzeMate, solveMate } from "../src/tsume";
 import { closeWindow, connectToApp, openPort, spawnPreview, wait } from "./windows-app-test";
@@ -131,7 +131,21 @@ try {
     for (const lesson of collection) {
       await choose(lesson.id);
       for (const [index, step] of lesson.steps.entries()) {
-        const move = findLegalMove(readPosition(step.initial), step.accepted[0]!);
+        const position = readPosition(step.initial);
+        if (lesson.id === "tactic-interpose") {
+          if (index === 0) {
+            await play(findLegalMove(position, "5i4i")!);
+            await notice("这一步可以走");
+            assert.equal(await visible('[data-action="training-step"]'), 0);
+          } else {
+            await client.click('[data-action="hand"][data-type="gold"]:enabled');
+            assert.equal(await visible(".square.target"), 0);
+            await client.click(`[data-action="square"][data-index="${new Square(5, 8).index}"]`);
+            assert(!(await client.text(".training-detail"))?.includes(step.explanation));
+            assert(!(await completed()).includes(lesson.id + "@" + lesson.version));
+          }
+        }
+        const move = findLegalMove(position, step.accepted.at(lesson.id === "tactic-interpose" ? -1 : 0)!);
         assert(move);
         await play(move);
         await notice(step.explanation);
@@ -139,6 +153,10 @@ try {
       }
       await hasProgress(lesson);
       if (lesson.id === "tactic-pawn") await screenshot("lesson");
+      if (lesson.id === "tactic-interpose") {
+        await action("training-retry");
+        await wait(async () => (await client.text(".training-detail h2"))?.includes("第 1 / 2 步"), "restart interposition lesson");
+      }
       await action("training-back");
     }
   }
@@ -169,18 +187,35 @@ try {
   client = await connectToApp(port);
   const marks = await completed();
   assert.equal(marks.length, puzzles.length + rules.length + lessons.length + 1);
-  for (const [route, count] of [["tsume", puzzles.length], ["rules", 4], ["lessons", 3], ["endgame", 1]] as [TrainingRoute, number][]) {
+  for (const [route, count] of [["tsume", puzzles.length], ["rules", rules.length], ["lessons", lessons.length], ["endgame", 1]] as [TrainingRoute, number][]) {
     await nav(route);
     await wait(async () => await client.count(".training-card .card-meta") === count, route + " badges after restart");
+  }
+  const oldGames = original?.games.map(raw => JSON.parse(String(raw)) as Game) ?? [];
+  const ongoing = oldGames.find(game => !game.result);
+  if (ongoing) {
+    await nav(ongoing.mode);
+    await action("open-save");
+    await wait(async () => (await client.text(".score"))?.includes("已暂停"), "open the preserved game");
+  }
+  const finished = oldGames.find(game => game.result);
+  if (finished) {
+    await nav("history");
+    await client.click(`[data-action="open-record"][data-id="${finished.id}"]`);
+    await wait(() => client.count(".review-position"), "open the preserved replay");
   }
   await closeWindow(app);
   client.ws.close();
   const after = databaseSnapshot(dbFile);
   assert.equal(after.version, 6);
   assert.deepEqual(after.games, original?.games ?? []);
-  const report = { puzzlesSolved: puzzles.length, alternativeSolution: true, lessonSteps: 18, coursesCompleted: 7,
+  const courses = [...rules, ...lessons];
+  const report = { puzzlesSolved: puzzles.length, alternativeSolution: true,
+    lessonSteps: courses.reduce((total, lesson) => total + lesson.steps.length, 0), coursesCompleted: courses.length,
+    interpositionAndRetry: true,
     endgamesPlayed: 5, endgamesWon: 1, nativeEndgameResponses: 4, persistedCompletions: marks.length,
-    migratedFrom: original?.version, preservedMatchRows: after.games.length, offline: true, evidence };
+    migratedFrom: original?.version, preservedMatchRows: after.games.length,
+    openedPreservedGame: Boolean(ongoing), openedPreservedReplay: Boolean(finished), offline: true, evidence };
   await writeFile(join(evidence, "result.json"), JSON.stringify(report, null, 2));
   console.log(JSON.stringify(report));
 } finally {
