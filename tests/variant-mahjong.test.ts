@@ -2,10 +2,54 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Round, concealed, cpuMove, seats, type Move } from '../src/variants/mahjong/round';
 import { evaluateEfficiency } from '../src/variants/mahjong/efficiency';
+import { callPracticeHtml, callPracticeRound, callPracticeView } from '../src/variants/mahjong/call-practice';
 import { practiceAnswer, practiceDiscards, practiceHtml, practicePuzzles } from '../src/variants/mahjong/practice';
 import { Shoupai, xiangting } from '../src/variants/mahjong/vendor/core.js';
 import { describeRecord, replayHtml } from '../src/variants/mahjong/replay';
 import { fixtureSave, fixtureWall, wall } from '../scripts/analysis/mahjong/fixture';
+
+test('call practice compares three real discard responses, with an open-hand pon', () => {
+  for (const [index, expected] of [
+    [['pass',0,8],['call:m12-3',1,35],['call:m2-34',1,15]],
+    [['pass',0,8],['call:m123-',0,8],['call:m23-4',1,15],['call:m3-45',1,37]],
+    [['pass',0,6],['call:z555+',0,6]],
+  ].entries()) {
+    const view = callPracticeView(index);
+    assert.equal(view.kind, 'replyDiscard');
+    assert.equal(view.melds[0]!.length, index === 2 ? 1 : 0);
+    assert.deepEqual(view.history.filter(e => 'zimo' in e && e.zimo.l !== 0).map(e => 'zimo' in e && e.zimo.p),
+      Array(index === 2 ? 4 : 3).fill(''));
+    const rows = evaluateEfficiency(view).filter(row => row.kind === 'efficiency');
+    assert.deepEqual(rows.map(row => [row.move,row.value.shanten,row.value.effectiveCopies]), expected);
+    for (const row of rows) {
+      if (row.move === 'pass') continue;
+      const round = callPracticeRound(index);
+      assert.ok(round.moves(0).includes(row.move));
+      act(round, {0:row.move});
+      assert.equal(round.phase, 'fulou');
+      assert.deepEqual(new Set(row.followUps), new Set(round.moves(0).map(move => move.slice(8))));
+    }
+  }
+  const tie = evaluateEfficiency(callPracticeView(1)).find(row => row.move === 'call:m123-');
+  assert.ok(tie?.kind === 'efficiency');
+  assert.deepEqual(tie.bestFollowUps, ['m6']);
+  assert.ok(!tie.followUps!.includes('m3'), 'cannot discard the claimed tile');
+  const edge = evaluateEfficiency(callPracticeView(0)).find(row => row.move === 'call:m2-34');
+  assert.ok(edge?.kind === 'efficiency');
+  assert.ok(!edge.followUps!.includes('m5'), 'cannot swap the opposite edge of chi');
+});
+
+test('call practice hides comparisons before an offered choice and explains tied answers equally', () => {
+  const before = callPracticeHtml(1);
+  assert.match(before, /北家打出三万/);
+  assert.doesNotMatch(before, /何鸣牌效结果|合法后续弃牌|有效 8 张/);
+  assert.equal(callPracticeHtml(1,'call:z555+'), before);
+  for (const move of ['pass','call:m123-']) {
+    assert.match(callPracticeHtml(1,move), /选中了并列首选/);
+  }
+  assert.match(callPracticeHtml(0,'call:m12-3'), /还有牌效更好的选项/);
+  assert.match(callPracticeHtml(2,'call:z555+'), /合法后续弃牌/);
+});
 
 test('every original practice puzzle is a legal closed fourteen-tile turn and accepts every legal discard', () => {
   for (const puzzle of practicePuzzles) {

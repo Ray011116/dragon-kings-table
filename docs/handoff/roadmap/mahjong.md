@@ -1,5 +1,20 @@
 # 日本麻将开发交接
 
+## 离线何鸣首版
+
+- 在「日本麻将」桌内选择「离线何鸣」，入口与「离线何切」并列。看到上家或他家弃牌后可选过、吃或碰，作答后才显示各选项的向听、有效张数，以及吃碰后允许打出的牌和按牌效优先的弃牌。支持上一题、下一题和重做。练习期间暂停电脑，返回原局恢复，牌谱仍可打开。[题面与规则重放](../../../src/variants/mahjong/call-practice.ts) · [桌内入口](../../../src/variants/mahjong/index.ts)
+- 三道原创小局面由 majiang-core 1.4.1 用 `Round` 重放到弃牌响应点，从东家 `DecisionView` 取得合法动作和已见牌。第一题过可保留听牌与 8 张有效牌，吃后为 1 向听。第二题过与吃一二三万同为听牌、8 张，吃后以六万为牌效优先弃牌。第三题已有一组副露，过与碰白板同为听牌、6 张。食替随桌规处理。评价只用可见牌和向听、有效张数，局收入、役、押引及杠牌练习留待后续。无需外部引擎或权重。[共享牌效](../../../src/variants/mahjong/efficiency.ts)
+- Windows x64 构建与测试命令见下。麻将专项 31 项通过，全仓 199 项通过、2 项外部引擎用例按条件跳过。自动测试将题目显示的每组合法后续弃牌与实际鸣牌后的规则列表比较，并检查并列、食替和答题前的遮蔽。macOS、Android 与 Windows 安装版尚待实测。[麻将专项](../../../tests/variant-mahjong.test.ts) · [原生回归脚本](../../../scripts/analysis/mahjong/windows-call-practice-smoke.ts)
+- Windows x64 Tauri Debug 构建通过，Rust 1.100.1 下 24 项测试通过。原生回归在断网、360 像素 WebView2 验证了揭晓、重做、切题、吃碰并列、练习暂停 CPU、退出时存档一致、返回后 CPU 续局，以及真实 SQLite 中的旧谱仍能打开。
+
+```powershell
+pnpm exec tsx --test tests/variant-mahjong.test.ts
+pnpm test
+pnpm tauri build --debug --no-bundle
+cargo test --locked --manifest-path src-tauri/Cargo.toml
+pnpm exec tsx scripts/analysis/mahjong/windows-call-practice-smoke.ts src-tauri/target/debug/dragon-kings-table.exe
+```
+
 ## 离线何切首版
 
 - 从「日本麻将」桌内进入「离线何切」。四道原创门前题均显示 14 张手牌、四家可见牌河和宝牌指示。点击任一合法弃牌揭晓，可换题或重做。练习期间暂停电脑出牌。返回本局继续原对局，练习进度在退出时清除。[题目与答案](../../../src/variants/mahjong/practice.ts) · [桌内入口](../../../src/variants/mahjong/index.ts)

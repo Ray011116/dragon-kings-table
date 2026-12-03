@@ -8,7 +8,7 @@ export interface Efficiency {
 }
 
 export type Candidate =
-  | { move: Move; kind: 'efficiency'; value: Efficiency; bestFollowUps?: readonly string[] }
+  | { move: Move; kind: 'efficiency'; value: Efficiency; bestFollowUps?: readonly string[]; followUps?: readonly string[] }
   | { move: Move; kind: 'win' | 'endHand' | 'replacementDraw' };
 
 type EfficiencyView = Pick<DecisionView, 'ownHand' | 'rivers' | 'melds' | 'doraIndicators' | 'legal'>;
@@ -63,6 +63,6 @@ export function evaluateEfficiency(view: EfficiencyView): Candidate[] {
     followUps.sort((a, b) => compareEfficiency(a.value, b.value));
     const value = followUps[0]!.value;
     const bestFollowUps = followUps.filter(option => compareEfficiency(option.value, value) === 0).map(option => option.tile);
-    return {move, kind: 'efficiency', value, bestFollowUps};
+    return {move, kind: 'efficiency', value, bestFollowUps, followUps:followUps.map(option => option.tile)};
   });
 }
