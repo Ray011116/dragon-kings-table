@@ -32,7 +32,7 @@
 .xq-daily .xq-record ul { list-style: none; padding: 0; margin: 0; }
 .xq-daily .xq-record li { display: block; }
 .xq-daily .xq-record p { margin: 4px 0 10px; }
-.xq-practice .xq-practice-picker { display: grid; gap: 6px; margin-bottom: 12px; }
+.xq-table .xq-practice-picker { display: grid; gap: 6px; margin-bottom: 12px; }
 .xq-practice .xq-practice-controls { display: flex; flex-wrap: wrap; gap: 6px; }
 .xq-practice .xq-record { margin-top: 12px; }
 .xq-practice .xq-record p + p { margin-top: 8px; }

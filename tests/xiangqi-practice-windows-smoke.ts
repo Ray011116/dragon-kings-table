@@ -86,6 +86,44 @@ try {
   await click('[data-xq-daily="return"]');
   assert.equal(await slot(), current);
 
+  await call("Emulation.setDeviceMetricsOverride", { width: 320, height: 850, deviceScaleFactor: 1, mobile: true });
+  await wait(() => evaluate("innerWidth === 320"), "320px viewport");
+  await click('[data-xq-cmd="rules"]');
+  const rules = ".xq-rule-lessons";
+  const lessonFeedback = () => text(rules + " [data-xq-rule-feedback]");
+  const retryRules = () => click(rules + ' [data-xq-rules="retry"]');
+  async function chooseRule(index: number) {
+    await evaluate(`(() => {
+      const picker = document.querySelector("[data-xq-rule-lesson]");
+      picker.value = "${index}";
+      picker.dispatchEvent(new Event("change", { bubbles: true }));
+    })()`);
+  }
+  assert.equal(await count(rules + " .xq-point"), 90);
+  assert.equal(await evaluate("document.documentElement.scrollWidth <= innerWidth"), true);
+  await move(rules, "b4", "b7");
+  assert.match((await lessonFeedback())!, /没有炮架/);
+  await point(rules, "h4");
+  assert.match((await lessonFeedback())!, /两个棋子/);
+  await retryRules();
+  await move(rules, "b4", "f4");
+  assert.match((await lessonFeedback())!, /答对了.*红兵/);
+  await chooseRule(1);
+  await move(rules, "e5", "g6");
+  assert.match((await lessonFeedback())!, /马腿被蹩住/);
+  await point(rules, "c6");
+  assert.match((await lessonFeedback())!, /答对了.*吃卒/);
+  await chooseRule(2);
+  await move(rules, "e4", "d4");
+  assert.match((await lessonFeedback())!, /将帅会照面/);
+  await point(rules, "e5");
+  assert.match((await lessonFeedback())!, /答对了.*隔开将帅/);
+  await click(rules + ' [data-xq-rules="return"]');
+  assert.equal(await count(rules), 0);
+  assert.equal(await slot(), current);
+  assert.equal(await evaluate(`document.querySelector('${live} [data-xq-point="${iccsPoint("a3")}"]').getAttribute("aria-pressed")`), "true");
+  assert.equal(await count('[data-xq-cmd="daily"],[data-xq-cmd="practice"],[data-xq-cmd="rules"]'), 3);
+
   await call("Network.emulateNetworkConditions", { offline: false, latency: 0, downloadThroughput: 0, uploadThroughput: 0 });
   await click('[data-record-tool="library"]');
   await wait(() => count("[data-table-open]"), "read SQLite archive");
@@ -96,7 +134,7 @@ try {
   assert.deepEqual(await archived(), [current]);
   assert.equal(await slot(), current);
   await closeWindow(app);
-  console.log("PASS: 360px offline Xiangqi drills with legal replies, daily mate, unchanged live slot and original SQLite archive");
+  console.log("PASS: offline 320px rule lessons, 360px drills and daily mate, unchanged live slot and SQLite archive");
 } finally {
   browser?.ws.close();
   if (app.exitCode === null) app.kill();
