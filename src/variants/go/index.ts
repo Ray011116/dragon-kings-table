@@ -13,7 +13,7 @@ import { comparisonGap, coordinateOf as coord, createReviewAnalysis, recordedMov
 export { describeRecord } from "./record";
 export { importLabel, importRecord } from "./sgf";
 export { mountCpu, type GoCpuOptions } from "./cpu-ui";
-export { goCpuStorageKey, restoreCpuMatch } from "./cpu";
+export { goCpuStorageKey, hasUnfinishedCpu, restoreCpuMatch } from "./cpu";
 
 interface Slot { read(): string | null; write(value: string, finished?: boolean): void }
 function sizeOptions(size: Size) {

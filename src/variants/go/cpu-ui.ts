@@ -1,6 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
+import { android } from "../../platform";
+import { playBasic, selectGoCpu } from "./basic-cpu";
 import { boardHtml, button, counts, moveBoardFocus, stats, toggleZoom } from "./board-ui";
-import { advanceCpuMatch, createCpuOpponent, goCpuStorageKey, isCpuTurn, newCpuMatch, restoreCpuMatch, saveCpuMatch, type CpuMatch } from "./cpu";
+import { advanceCpuMatch, createCpuOpponent, createKataGoPlayer, goCpuStorageKey, isCpuTurn, newCpuMatch, restoreCpuMatch, saveCpuMatch, type CpuMatch } from "./cpu";
 import { describeRecord, gameResult, names } from "./record";
 import { coordinateOf } from "./review-analysis";
 import { black, saveGame, score, white, type Action } from "./rules";
@@ -18,9 +20,10 @@ const archive = (snapshot: string) => invoke<number>("store_table_record", {
 
 export function mountCpu(root: HTMLElement, options: GoCpuOptions = {}): () => void {
   const storage = options.storage ?? localStorage;
+  const basic = selectGoCpu(android, navigator.userAgent) === "basic";
   const view = document.createElement("section");
   view.className = "go-table go-cpu";
-  view.innerHTML = `<header class="go-heading"><h1>围棋人机对弈</h1><p>九路 · 本机 KataGo</p>
+  view.innerHTML = `<header class="go-heading"><h1>围棋人机对弈</h1><p>九路 · ${basic ? "基础电脑" : "本机 KataGo"}</p>
     ${options.onBack ? button("leave-cpu", "返回同屏对弈") : ""}</header>
     <div class="go-layout"><div class="go-board-panel"><div class="go-board-head"><strong>9 路棋盘</strong>
     ${button("zoom", "放大棋盘")}</div><div class="go-scroll"><div data-go-cpu-board></div></div></div>
@@ -59,10 +62,10 @@ export function mountCpu(root: HTMLElement, options: GoCpuOptions = {}): () => v
   }
   const opponent = createCpuOpponent({
     match: () => disposed ? null : match,
-    transport: {
+    player: basic ? playBasic : createKataGoPlayer({
       search: input => invoke("go_review_search", { ...input }),
       cancel: requestId => invoke("cancel_table_analysis", { requestId }),
-    },
+    }),
     commit: persist,
     changed: render,
   });
