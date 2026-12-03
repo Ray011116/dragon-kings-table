@@ -1,0 +1,103 @@
+import assert from "node:assert/strict";
+import { mkdtemp } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { closeWindow, connectToApp, openPort, spawnPreview, wait } from "../scripts/windows-app-test";
+import { iccsPoint } from "../src/variants/xiangqi/record";
+
+const data = await mkdtemp(join(tmpdir(), "dkt-xiangqi-practice-"));
+const port = await openPort();
+const executable = resolve(process.argv[2] ?? "src-tauri/target/debug/dragon-kings-table.exe");
+const app = spawnPreview(executable, data, port);
+let browser: Awaited<ReturnType<typeof connectToApp>> | undefined;
+try {
+  browser = await connectToApp(port);
+  const { click, evaluate, text, count, call } = browser;
+  const live = ".xq-table:not([hidden])";
+  const practice = ".xq-practice";
+  const action = (name: string) => click(`${practice} [data-xq-practice="${name}"]`);
+  const feedback = () => text(practice + " .xq-hint");
+  const point = (root: string, square: string) => click(`${root} [data-xq-point="${iccsPoint(square)}"]`);
+  async function move(root: string, from: string, to: string) {
+    await point(root, from);
+    await point(root, to);
+  }
+  const slot = () => evaluate<string>('localStorage.getItem("dragon-kings-table.variant.xiangqi")');
+  const archived = () => evaluate<string[]>(`(() => {
+    const invoke = window.__TAURI_INTERNALS__.invoke;
+    return invoke("list_table_records", { variant: "xiangqi" }).then(rows => Promise.all(
+      rows.map(row => invoke("read_table_record", { variant: "xiangqi", id: row.id }))
+    ));
+  })()`);
+
+  await click('main [data-route="xiangqi"]');
+  await wait(() => count(live + " .xq-point"), "Xiangqi board");
+  await move(live, "b2", "e2");
+  await move(live, "h9", "g7");
+  const current = await slot();
+  assert.equal(JSON.parse(current).moves.length, 2);
+  await click('[data-record-tool="save"]');
+  await wait(() => text(".table-record-feedback").then(value => value?.includes("已保存")), "save original game");
+  assert.deepEqual(await archived(), [current]);
+  await point(live, "a3");
+
+  await call("Network.enable");
+  await call("Network.emulateNetworkConditions", { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 });
+  assert.equal(await evaluate("navigator.onLine"), false);
+  await call("Emulation.setDeviceMetricsOverride", { width: 360, height: 850, deviceScaleFactor: 1, mobile: true });
+  await wait(() => evaluate("innerWidth === 360"), "360px viewport");
+  await click('[data-xq-cmd="practice"]');
+  assert.equal(await count(practice + " .xq-point"), 90);
+  assert.equal(await evaluate("document.documentElement.scrollWidth <= innerWidth"), true);
+  assert.match((await text(practice + " .xq-status"))!, /红方应将/);
+  await move(practice, "a7", "a8");
+  assert.match((await feedback())!, /不合法/);
+  await move(practice, "e0", "f0");
+  assert.match((await feedback())!, /解除了将军，但黑炮仍在/);
+  await action("retry");
+  await action("answers");
+  assert.match((await text(practice + " .xq-record"))!, /马三退五、车九平五/);
+  await move(practice, "g8", "e7");
+  assert.match((await feedback())!, /吃掉将军的黑炮/);
+
+  await evaluate(`(() => {
+    const picker = document.querySelector("[data-xq-exercise]");
+    picker.value = "mate";
+    picker.dispatchEvent(new Event("change", { bubbles: true }));
+  })()`);
+  await move(practice, "a7", "a9");
+  assert.match((await feedback())!, /黑方只有将5进1/);
+  await move(practice, "f7", "e7");
+  assert.match((await feedback())!, /答对了.*将死/);
+  await action("retry");
+  await move(practice, "a7", "e7");
+  assert.match((await feedback())!, /黑方只有将5平6/);
+  await move(practice, "g6", "h8");
+  assert.match((await feedback())!, /答对了.*将死/);
+  await action("return");
+  assert.equal(await count(practice), 0);
+  assert.equal(await slot(), current);
+  assert.equal(await evaluate(`document.querySelector('${live} [data-xq-point="${iccsPoint("a3")}"]').getAttribute("aria-pressed")`), "true");
+
+  await click('[data-xq-cmd="daily"]');
+  const daily = ".xq-daily";
+  await move(daily, "a7", "a9");
+  assert.match((await text(daily + " .xq-hint"))!, /答对了/);
+  await click('[data-xq-daily="return"]');
+  assert.equal(await slot(), current);
+
+  await call("Network.emulateNetworkConditions", { offline: false, latency: 0, downloadThroughput: 0, uploadThroughput: 0 });
+  await click('[data-record-tool="library"]');
+  await wait(() => count("[data-table-open]"), "read SQLite archive");
+  assert.equal(await count("[data-table-open]"), 1);
+  await click("[data-table-open]");
+  await click('[data-xq-seek="last"]');
+  assert.match((await text(".xq-replay .xq-round"))!, /第 2 \/ 2 手/);
+  assert.deepEqual(await archived(), [current]);
+  assert.equal(await slot(), current);
+  await closeWindow(app);
+  console.log("PASS: 360px offline Xiangqi drills with legal replies, daily mate, unchanged live slot and original SQLite archive");
+} finally {
+  browser?.ws.close();
+  if (app.exitCode === null) app.kill();
+}

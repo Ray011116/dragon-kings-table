@@ -95,6 +95,10 @@ export function boardResult(position: Position): Result | null {
   return { reason: inCheck(position.board, position.turn) ? "mate" : "stalemate", winner: opposing(position.turn) };
 }
 
+export function mateInOne(position: Position): Move[] {
+  return [...legalMoves(position)].filter(move => boardResult(afterLegalMove(position, move))?.reason === "mate");
+}
+
 const chinese = "〇一二三四五六七八九";
 function moveName({ board, turn }: Position, from: number, to: number): string {
   const piece = board[from]!;

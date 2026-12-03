@@ -89,6 +89,24 @@ pnpm build
 pnpm exec tsx --test tests/variant-xiangqi-daily.test.ts tests/variant-xiangqi-replay-browser.test.ts
 ```
 
+## 阶段 4 · 解将与残局练习
+
+入口为「中国象棋 → 解将与残局练习」，与每日杀局分开。题目为原创固定局面，使用本桌走法与终局规则，断网可练。每步显示结果，可以查看原因和重试。返回对局保留原局面、选中棋子及棋谱。练习进度只保存在当前画面。
+
+- 「解炮将并吃炮」要求解将的同时吃掉黑炮。车九平五和马三退五都能完成。帅五平四也能解将，但未达到吃炮目标。界面把合法但未达成目标的着法与非法着分开提示。
+- 「车先将，兵马收官」要求首着将军，黑方只有一着可应，红方再一步将死。车九进二迫使黑将走 e8，车九平五迫使黑将走 f9，两条路线各有两种合法杀法，规则枚举均接受。练习验证这两条短路线，未使用残局表库裁定例胜或例和。
+
+Windows x64 的 Vite 生产构建及 Tauri 调试构建通过。全仓测试 201 项通过，跳过 1 项外置 Stockfish 测试。360 像素宽的 WebView2 断网回归通过，实操了非法着、合法但未达目标、重试、解将、两条残局应手、一局每日杀局以及返回原局。前后对比了续局和 SQLite 棋谱的原始内容。macOS 和 Android 尚未实测。
+
+```powershell
+pnpm exec tsx --test tests/variant-xiangqi-practice.test.ts tests/variant-xiangqi-daily.test.ts
+$env:XIANGQI_REPLAY_BROWSER = 'C:/Program Files/Google/Chrome/Application/chrome.exe'
+pnpm test
+pnpm build
+pnpm exec tauri build --debug --no-bundle
+pnpm exec tsx tests/xiangqi-practice-windows-smoke.ts src-tauri/target/debug/dragon-kings-table.exe
+```
+
 ## 官方引擎与权重
 
 使用官方 `Pikafish-2026-09-06` 发行版，UCI 握手返回 `Pikafish 2026-09-06`。源码固定至 `4c17cee11f888ae1d48a9494f2e2239f019f0a1f`。同一压缩包内含 Windows x86-64 和 macOS 双架构可执行文件、配套 `pikafish.nnue`、许可和使用说明。取发行包内的匹配权重，滚动更新的 `master-net` 适用于随 master 更新的构建。[官方发行页](https://github.com/official-pikafish/Pikafish/releases/tag/Pikafish-2026-09-06) · [官方源码](https://github.com/official-pikafish/Pikafish/tree/4c17cee11f888ae1d48a9494f2e2239f019f0a1f) · [权重版本说明](https://github.com/official-pikafish/Pikafish/issues/130)

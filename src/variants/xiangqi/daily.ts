@@ -1,5 +1,5 @@
 import { formatIccs, iccsPoint } from "./record";
-import { XiangqiGame, afterLegalMove, boardResult, legalMoves, type Piece, type Position } from "./rules";
+import { XiangqiGame, mateInOne, type Piece, type Position } from "./rules";
 
 interface Puzzle {
   title: string;
@@ -52,15 +52,13 @@ export function dailyMate(date = new Date()) {
 
 export function mateAnswers(puzzle: ReturnType<typeof dailyMate>) {
   const { position } = puzzle;
-  return [...legalMoves(position)]
-    .filter(move => boardResult(afterLegalMove(position, move))?.reason === "mate")
-    .map(move => {
-      const game = new XiangqiGame(position);
-      game.play(...move);
-      return {
-        move,
-        name: game.history[0]!.text,
-        explanation: puzzle.explanations[formatIccs(move)] ?? "黑将已被将军，且没有合法着法可以应将。",
-      };
-    });
+  return mateInOne(position).map(move => {
+    const game = new XiangqiGame(position);
+    game.play(...move);
+    return {
+      move,
+      name: game.history[0]!.text,
+      explanation: puzzle.explanations[formatIccs(move)] ?? "黑将已被将军，且没有合法着法可以应将。",
+    };
+  });
 }
