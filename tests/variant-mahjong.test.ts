@@ -2,11 +2,54 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Round, concealed, cpuMove, seats, type Move } from '../src/variants/mahjong/round';
 import { evaluateEfficiency } from '../src/variants/mahjong/efficiency';
+import { beginnerAnswer, beginnerHtml, beginnerRound } from '../src/variants/mahjong/beginner';
 import { callPracticeHtml, callPracticeRound, callPracticeView } from '../src/variants/mahjong/call-practice';
 import { practiceAnswer, practiceDiscards, practiceHtml, practicePuzzles } from '../src/variants/mahjong/practice';
 import { Shoupai, xiangting } from '../src/variants/mahjong/vendor/core.js';
 import { describeRecord, replayHtml } from '../src/variants/mahjong/replay';
 import { fixtureSave, fixtureWall, wall } from '../scripts/analysis/mahjong/fixture';
+
+test('beginner discard lesson applies both legal choices on different practice rounds', () => {
+  const r = beginnerRound(0);
+  assert.equal(concealed(r.board.shoupai[0]!).length, 14);
+  const hand = beginnerAnswer(0,'discard:m1')!;
+  const drawn = beginnerAnswer(0,'discard:z7_')!;
+  assert.equal(hand.correct, false);
+  assert.deepEqual(hand.after!.rivers[0], ['m1']);
+  assert.match(hand.after!.ownHand, /z557$/);
+  assert.equal(drawn.correct, true);
+  assert.deepEqual(drawn.after!.rivers[0], ['z7_']);
+  assert.equal(concealed(Shoupai.fromString(drawn.after!.ownHand)).length, 13);
+  assert.deepEqual(r.board.he[0]!._pai, []);
+});
+
+test('beginner riichi lesson requires tenpai after discard and shows the accepted deposit', () => {
+  const r = beginnerRound(1);
+  assert.ok(r.moves(0).includes('discard:m1'));
+  assert.deepEqual(r.moves(0).filter(m => m.startsWith('riichi:')), ['riichi:z7_']);
+  assert.equal(beginnerAnswer(1,'riichi:m1')!.after, undefined);
+  const riichi = beginnerAnswer(1,'riichi:z7_')!;
+  assert.ok(riichi.correct);
+  assert.equal(riichi.after!.deposit, 1000);
+  assert.equal(riichi.after!.scores[0], 24000);
+  assert.deepEqual(riichi.after!.rivers[0], ['z7_*']);
+  assert.match(riichi.explanation, /二索、五索/);
+});
+
+test('beginner furiten lesson uses only the current own hand, the offered tile and public river', () => {
+  const r = beginnerRound(2);
+  assert.equal(r.lastTile, 's4');
+  assert.ok(r.furiten(0));
+  assert.deepEqual(r.moves(0), ['pass']);
+  assert.deepEqual(r.tableView(0).rivers.slice(0,2), [['s1_'],['s4_']]);
+  assert.equal(beginnerAnswer(2,'win')!.correct, false);
+  assert.equal(beginnerAnswer(2,'pass')!.correct, true);
+  const before = beginnerHtml(2);
+  assert.doesNotMatch(before, /新手课程结果|所有听牌|仍可自摸/);
+  assert.equal((before.match(/class="mj-tile mj-large/g) ?? []).length, 13);
+  assert.equal(beginnerHtml(2,'discard:z1'), before);
+  assert.match(beginnerHtml(2,'win'), /自己打过一索.*仍可自摸/);
+});
 
 test('call practice compares three real discard responses, with an open-hand pon', () => {
   for (const [index, expected] of [
