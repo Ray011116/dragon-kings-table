@@ -70,10 +70,11 @@
 
 .chess-table .ch-heading-actions { display: flex; justify-content: end; flex-wrap: wrap; gap: 6px; }
 .chess-table .ch-heading-actions > button { white-space: nowrap; }
-.chess-table .ch-practice { width: min(850px, 95vw); max-height: 94dvh; overflow: auto; border: 1px solid #887557; border-radius: 9px; padding: clamp(8px, 2vw, 18px); color: inherit; background: #2c2923; container-type: inline-size; }
+.chess-table dialog.ch-practice { width: min(850px, 95vw); max-height: 94dvh; overflow: auto; border: 1px solid #887557; border-radius: 9px; padding: clamp(8px, 2vw, 18px); color: inherit; background: #2c2923; container-type: inline-size; }
 .chess-table .ch-practice::backdrop { background: #16140fc2; }
 .chess-table .ch-practice .ch-board { width: min(100%, max(230px, calc(100dvh - 174px))); margin-inline: auto; }
 .chess-table .ch-practice label { display: grid; gap: 5px; }
 .chess-table .ch-practice select { min-width: 0; width: 100%; }
 .chess-table .ch-practice p { margin-top: 10px; line-height: 1.5; }
 .chess-table .ch-practice [data-practice-feedback] { color: #f6d39a; }
+.chess-table .ch-lesson-rule { color: var(--ch-muted); }

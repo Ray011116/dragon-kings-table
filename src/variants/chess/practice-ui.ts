@@ -1,23 +1,60 @@
 import type { Move, Square } from "chess.js";
 import { boardCells, moveBoardFocus, names, side } from "./board";
-import { exercises, Practice, solutions } from "./practice";
+import { exercises, Practice, solutions, type Exercise } from "./practice";
+import { ruleLessons } from "./rule-lessons";
 
 export function openPractice(host: HTMLElement, opener: HTMLButtonElement) {
+  openExerciseDialog(host, opener, "离线练习", exercises);
+}
+
+export function openRuleLessons(host: HTMLElement, opener: HTMLButtonElement) {
+  openExerciseDialog(host, opener, "新手规则", ruleLessons);
+}
+
+export function mountRuleLessons(root: HTMLElement, onExit: () => void): () => void {
+  const shell = document.createElement("section");
+  shell.className = "chess-table";
+  const view = document.createElement("section");
+  view.className = "ch-practice";
+  view.setAttribute("aria-labelledby", "ch-practice-title");
+  shell.append(view);
+  root.replaceChildren(shell);
+  const dispose = mountExercises(view, "新手规则", ruleLessons, onExit);
+  view.querySelector<HTMLSelectElement>("[data-practice-exercise]")?.focus();
+  return () => { dispose(); shell.remove(); };
+}
+
+function openExerciseDialog(host: HTMLElement, opener: HTMLButtonElement, title: string, collection: readonly Exercise[]) {
   const dialog = document.createElement("dialog");
   dialog.className = "ch-practice";
   dialog.setAttribute("aria-labelledby", "ch-practice-title");
+  const dispose = mountExercises(dialog, title, collection, () => dialog.close());
+  dialog.addEventListener("close", () => {
+    dispose();
+    dialog.remove();
+    if (opener.isConnected) opener.focus();
+  }, { once: true });
+  host.append(dialog);
+  dialog.showModal();
+  dialog.querySelector<HTMLSelectElement>("[data-practice-exercise]")!.focus();
+}
+
+function mountExercises(dialog: HTMLElement, title: string, collection: readonly Exercise[], onExit: () => void) {
+  const events = new AbortController();
+  const options = { signal: events.signal };
   let index = 0;
-  let practice = new Practice(exercises[index]!);
+  let practice = new Practice(collection[index]!);
   let selected: Square | null = null;
   let focusSquare: Square = "a2";
   let promotion: Move[] = [];
   let hint = false;
   let revealed = false;
+  let blockedFeedback = "";
 
   function render(focus?: string) {
     const { exercise, position, attempt } = practice;
     dialog.innerHTML = `<header class="ch-heading">
-      <h2 id="ch-practice-title">离线练习</h2>
+      <h2 id="ch-practice-title">${title}</h2>
       <button type="button" data-practice="close">返回棋桌</button></header>
       <div class="ch-layout"><div>
         <div class="ch-board" role="group" aria-label="练习棋盘，白方在下，方向键移动焦点">
@@ -27,11 +64,13 @@ export function openPractice(host: HTMLElement, opener: HTMLButtonElement) {
           ${promotion.map(move => `<button type="button" data-promote="${move.lan}">${names[move.promotion!]}</button>`).join("")}
           <button type="button" data-practice="cancel-promotion">取消升变</button></div>` : ""}
       </div><section class="ch-panel">
-        <label>选择例题<select data-practice-exercise>${exercises.map((item, i) =>
+        <label>${exercise.rule ? "选择课程" : "选择例题"}<select data-practice-exercise>${collection.map((item, i) =>
           `<option value="${i}" ${i === index ? "selected" : ""}>${item.title}</option>`).join("")}</select></label>
+        ${exercise.rule ? `<p class="ch-lesson-rule">${exercise.rule}</p>` : ""}
         <p>${exercise.instruction}</p>
         <p data-practice-feedback role="status">${attempt ? `${attempt.move.san} · ${attempt.feedback}`
-          : promotion.length ? "请选择升变棋子。" : `${side(position.turn())}行棋`}</p>
+          : promotion.length ? "请选择升变棋子。" : blockedFeedback ||
+            `${side(position.turn())}行棋${position.isCheck() ? " · 被将军" : ""}`}</p>
         <div class="ch-choices">
           <button type="button" data-practice="hint" ${hint ? "disabled" : ""}>提示</button>
           <button type="button" data-practice="solution" ${revealed ? "disabled" : ""}>查看答案</button>
@@ -49,6 +88,7 @@ export function openPractice(host: HTMLElement, opener: HTMLButtonElement) {
     promotion = [];
     hint = false;
     revealed = false;
+    blockedFeedback = "";
   }
 
   function play(move: Move) {
@@ -61,6 +101,7 @@ export function openPractice(host: HTMLElement, opener: HTMLButtonElement) {
   function pick(square: Square) {
     if (practice.attempt || promotion.length) return;
     focusSquare = square;
+    blockedFeedback = "";
     if (selected) {
       const moves = practice.position.moves({ square: selected, verbose: true }).filter(move => move.to === square);
       if (moves.length > 1) {
@@ -68,6 +109,11 @@ export function openPractice(host: HTMLElement, opener: HTMLButtonElement) {
         return render("[data-promote]");
       }
       if (moves[0]) return play(moves[0]);
+      const blocked = practice.exercise.blocked;
+      if (blocked?.from === selected && blocked.to === square) {
+        blockedFeedback = blocked.feedback;
+        return render(`[data-chess-square="${square}"]`);
+      }
     }
     selected = selected !== square && practice.position.get(square)?.color === practice.position.turn() ? square : null;
     render(`[data-chess-square="${square}"]`);
@@ -83,7 +129,7 @@ export function openPractice(host: HTMLElement, opener: HTMLButtonElement) {
       if (choice) play(choice);
       return;
     }
-    if (action === "close") return dialog.close();
+    if (action === "close") return onExit();
     if (action === "retry") {
       reset();
       return render(`[data-chess-square="${focusSquare}"]`);
@@ -95,23 +141,17 @@ export function openPractice(host: HTMLElement, opener: HTMLButtonElement) {
     if (action === "hint") hint = true;
     if (action === "solution") revealed = true;
     render('[data-practice="retry"]');
-  });
+  }, options);
   dialog.addEventListener("change", event => {
     if (!(event.target instanceof HTMLSelectElement)) return;
     index = Number(event.target.value);
-    practice = new Practice(exercises[index]!);
+    practice = new Practice(collection[index]!);
     reset();
     render("[data-practice-exercise]");
-  });
+  }, options);
   dialog.addEventListener("keydown", event => {
     focusSquare = moveBoardFocus(dialog, event) ?? focusSquare;
-  });
-  dialog.addEventListener("close", () => {
-    dialog.remove();
-    if (opener.isConnected) opener.focus();
-  }, { once: true });
+  }, options);
   render();
-  host.append(dialog);
-  dialog.showModal();
-  dialog.querySelector<HTMLSelectElement>("[data-practice-exercise]")!.focus();
+  return () => events.abort();
 }

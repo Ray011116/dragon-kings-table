@@ -1,12 +1,14 @@
-import { Chess, type Move } from "chess.js";
+import { Chess, type Move, type Square } from "chess.js";
 
 export interface Exercise {
   title: string;
   fen: string;
-  goal: "mate" | "promote";
+  goal: "mate" | "promote" | "castle" | "en-passant" | "promotion";
   instruction: string;
   hint: string;
   explanation: string;
+  rule?: string;
+  blocked?: { from: Square; to: Square; feedback: string };
 }
 
 export const exercises: readonly Exercise[] = [
@@ -38,6 +40,9 @@ export const exercises: readonly Exercise[] = [
 
 function meetsGoal(exercise: Exercise, move: Move, position: Chess): boolean {
   if (exercise.goal === "mate") return position.isCheckmate();
+  if (exercise.goal === "castle") return move.isKingsideCastle() || move.isQueensideCastle();
+  if (exercise.goal === "en-passant") return move.isEnPassant();
+  if (exercise.goal === "promotion") return move.isPromotion();
   return (move.promotion === "q" || move.promotion === "r") && position.moves().length > 0;
 }
 
@@ -63,7 +68,8 @@ export class Practice {
     const feedback = solved ? "达成目标" : this.position.isStalemate()
       ? "这手造成逼和。对方无子可走，且没有被将军。"
       : this.exercise.goal === "mate" ? "这手没有将死。请再检查黑王的退路和应将方式。"
-        : "这手没有达成升变目标。请比较后和车控制的格子。";
+        : this.exercise.goal === "promote" ? "这手没有达成升变目标。请比较后和车控制的格子。"
+          : "这手合法。请按上面的目标再试一次。";
     this.attempt = { move: played, solved, feedback };
     return true;
   }

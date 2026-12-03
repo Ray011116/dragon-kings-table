@@ -8,10 +8,11 @@ import {
   type MoveComparison, type ReviewAnalysis, type ReviewSearchInput,
 } from "./review-analysis";
 import { boardCells, moveBoardFocus, names, side } from "./board";
-import { openPractice } from "./practice-ui";
+import { openPractice, openRuleLessons } from "./practice-ui";
 import "./style.css";
 
 export { canonicalRecord, describeRecord, exportRecord, importLabel, importRecord } from "./record";
+export { mountRuleLessons } from "./practice-ui";
 
 interface Slot {
   read(): string | null;
@@ -189,7 +190,7 @@ function mountChess(root: HTMLElement, options: { slot?: Slot; record?: ArchiveC
     const rulesOpen = host.querySelector("details")?.open ?? false;
     host.innerHTML = `<header class="ch-heading"><div><h1>${record ? "国际象棋复盘" : "国际象棋"}</h1>
       <p class="ch-subtitle">${record ? "" : "同屏双人 · 标准对局"}</p></div>
-      <div class="ch-heading-actions">${button("practice", "离线练习")}
+      <div class="ch-heading-actions">${button("rule-lessons", "新手规则")}${button("practice", "离线练习")}
       ${record ? button("pgn", "查看 PGN") : button("new", "重新开局")}</div></header>
       ${unreadable ? '<p role="alert" class="ch-warning">本局存档无法读取。可重新开局并确认覆盖。</p>' : ""}
       ${unsaved ? `<p role="alert" class="ch-warning">本局进度保存失败。${button("retry", "重试保存")}</p>` : ""}
@@ -290,6 +291,7 @@ function mountChess(root: HTMLElement, options: { slot?: Slot; record?: ArchiveC
     if (!target || !host.contains(target) || target.disabled || target.closest(".ch-practice")) return;
     const { chessSquare, chessPly, chessCmd: cmd } = target.dataset;
     if (cmd === "practice") return openPractice(host, target);
+    if (cmd === "rule-lessons") return openRuleLessons(host, target);
     if (chessSquare) return pick(chessSquare as Square);
     if (chessPly || ["first", "back", "next", "live"].includes(cmd ?? "")) {
       const destinations: Record<string, number> = { first: 0, back: game.cursor - 1, next: game.cursor + 1, live: game.moves.length };

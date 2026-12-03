@@ -132,3 +132,29 @@ pnpm exec tsx tests/chess-compare-windows-smoke.ts $env:CHESS_PROBE_STOCKFISH
 ```
 
 专项 12 项通过，全量 TypeScript 测试 203 项通过、1 项跳过，Rust 25 项通过，前端生产构建和 Windows 原生 Debug 构建通过。原生接缝为 `chess_review.rs` 的可选实走参数和 `usi.rs` 的共享 UCI 会话，Pikafish 调用沿用现有签名及命令。macOS 原生实跑待验证。分数及排序会随引擎版本和预算变化。
+
+## 新手规则课程
+
+从「国际象棋」对局页或归档复盘页点击「新手规则」。每课先介绍规则，再在棋盘上尝试。非法目标提供当场反馈，可查看提示、答案或重试。退出后恢复原对局、复盘游标或试走状态。课程使用本地局面与 `chess.js@1.4.0`，进入和判题均可断网完成，学习状态留在当前课程窗口。
+
+| 课程 | 实际操作 |
+| --- | --- |
+| 王车易位 | 黑车控制 f1，白方选择长易位，观察王到 c1、车到 d1 |
+| 吃过路兵 | 黑兵刚从 d7 到 d5，白兵走到 d6 吃它，并观察 d5 清空 |
+| 升变与解将 | 白王被将军，白兵只能斜吃 a8 的黑车来完成本课目标，四种升变均接受 |
+
+例题为专门构造的局面。测试另覆盖易位权丢失、王正在被将军、吃过路兵的时效，以及牵制导致的吃过路兵禁着。[国际棋联规则第 3.7–3.9 条](https://handbook.fide.com/chapter/E012023) · [课程题目](../../../src/variants/chess/rule-lessons.ts)
+
+公共练习路由可从棋桌模块的 `index.ts` 调用 `mountRuleLessons(root, onExit)`，获得清理函数。课程调用 `onExit` 报告返回操作，路由负责下一页与卸载。当前棋桌按钮使用同一课程界面的弹窗入口。独立页和弹窗都使用同一套棋盘交互。
+
+```powershell
+pnpm exec tsx --test tests/variant-chess-rule-lessons.test.ts tests/variant-chess-practice.test.ts tests/variant-chess-compare.test.ts
+pnpm test
+$env:TAURI_ENV_PLATFORM = 'windows'
+pnpm build
+cargo build --offline --locked --features tauri/custom-protocol --manifest-path src-tauri/Cargo.toml
+pnpm exec tsx tests/chess-rule-lessons-windows-smoke.ts
+pnpm exec tsx tests/chess-compare-windows-smoke.ts $env:CHESS_PROBE_STOCKFISH
+```
+
+Windows 11 x64 Debug 和 WebView2 原生通过。使用模拟断网完成三课、非法落点反馈和重试，核对退出后当前对局及归档试走原样保留，并验证独立挂载、返回回调和清理。原有离线战术、残局的原生回归通过。官方 Stockfish 19 的逐手比较原生回归也通过。专项 12 项通过，全量 216 项通过、1 项跳过，前端生产与原生 Debug 构建通过。macOS、Android 及公共壳接线待实测。
