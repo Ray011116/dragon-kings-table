@@ -1,5 +1,6 @@
 import { boardMarkup, createPoints, drawPoints, focusPoint } from "./board";
 import { mountDaily } from "./daily-view";
+import { mountPractice } from "./practice-view";
 import { resultText, sideText } from "./record";
 import { XiangqiGame, inCheck, legalMoves, nameOf, opposing, restore } from "./rules";
 import "./style.css";
@@ -16,6 +17,7 @@ export function mount(root: HTMLElement, slot: Slot): () => void {
     <header class="xq-header"><div><p>同屏双人</p><h1>中国象棋</h1></div>
       <div class="xq-table-controls">
         <button type="button" class="xq-command" data-xq-cmd="daily">每日杀局</button>
+        <button type="button" class="xq-command" data-xq-cmd="practice">解将与残局练习</button>
         <button type="button" class="xq-command" data-xq-cmd="restart">重新开局</button>
       </div></header>
     <div class="xq-notice" role="alert" hidden><span></span>
@@ -49,7 +51,7 @@ export function mount(root: HTMLElement, slot: Slot): () => void {
   let cursor = 64;
   let problem: "read" | "invalid" | "write" | null = null;
   let feedback = "";
-  let closeDaily: (() => void) | undefined;
+  let closeExercise: (() => void) | undefined;
 
   function save(next: XiangqiGame): boolean {
     try {
@@ -136,11 +138,12 @@ export function mount(root: HTMLElement, slot: Slot): () => void {
     const button = event.target instanceof Element ? event.target.closest("button") : null;
     if (!button) return;
     const command = button.dataset.xqCmd;
-    if (command === "daily" && !closeDaily) {
+    if ((command === "daily" || command === "practice") && !closeExercise) {
       view.hidden = true;
-      closeDaily = mountDaily(root, () => {
-        closeDaily?.();
-        closeDaily = undefined;
+      const open = command === "daily" ? mountDaily : mountPractice;
+      closeExercise = open(root, () => {
+        closeExercise?.();
+        closeExercise = undefined;
         view.hidden = false;
         button.focus();
       });
@@ -174,7 +177,7 @@ export function mount(root: HTMLElement, slot: Slot): () => void {
   render();
   return () => {
     listeners.abort();
-    closeDaily?.();
+    closeExercise?.();
     if (dialog.open) dialog.close();
     view.remove();
   };
