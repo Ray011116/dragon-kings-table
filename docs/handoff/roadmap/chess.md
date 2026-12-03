@@ -111,3 +111,24 @@ pnpm exec tsx tests/chess-practice-windows-smoke.ts
 ```
 
 Windows 11 x64 实测通过，项目测试 186 项通过、2 项按现有配置跳过，前端生产构建和原生 Debug 构建通过。WebView2 回归在练习期间模拟断网，验证提示、失败重试、等价将杀、王车将死、升变逼和和返回后对局游标相同。恢复连接后，又验证归档试走分支往返和主线保留。[规则测试](../../../tests/variant-chess-practice.test.ts) · [Windows 交互回归](../../../tests/chess-practice-windows-smoke.ts)
+
+## 阶段 3 · 比较归档主线的一手
+
+在国际象棋桌打开「本桌棋谱」，进入归档复盘，点选主线的一手，再点击「比较这一手」。棋盘仍展示该手走完的局面，评分取自该手走前的局面，按原行棋方显示。起始局面尚无实走时按钮停用，末手和造成终局的一手可比较。试走分支继续使用「分析当前局面」。
+
+两次搜索都从同一份起始 FEN 和同一份走前历史发出，分别使用单线程、MultiPV 1、30,000 节点预算。实走等于首选时复用同一评分，否则用 UCI `searchmoves` 单独限制到实走，校验 `bestmove` 和 PV 首着，并逐步校验 PV 的合法性。仅两项都为精确 `cp` 时显示「首选减实走」的估算差。将杀距离和分数上下界保留原单位与符号。换手、进入分支或离开后，旧结果被丢弃，已经开始的计算在预算或超时内结束。本批提供手动单手比较。[Stockfish UCI 命令](https://github.com/official-stockfish/Stockfish/wiki/UCI-Protocol-and-Stockfish-Commands)
+
+2026-12-03 在 Windows 11 x64 Debug、WebView2、官方 Stockfish 19 上通过原生回归。引擎 EXE 的 SHA-256 为 `45bc8e4969147db9c2eb533810637994619bff0eacc81ccfd9854394901bcbd0`，使用内置 `nn-1a298aa575a0.nnue`。卡罗–康防御样例 `1. e4 c6 2. d4 d5 3. Nc3 dxe4 4. Nxe4 Nf6 5. Nc3 *` 的第九手实测为首选 `Nxf6+` +18 cp、实走 `Nc3` 0 cp、差值 +18 cp。另一短谱验证了界值不生成差值、黑方终局一步杀复用评分。黑方 FEN 起局样例验证了 `e2e1n` 的升变后缀。回归还用真实 IPC 响应验证了切手、退出的结果隔离，以及分支原有分析。[官方引擎发布](https://github.com/official-stockfish/Stockfish/releases/tag/sf_19) · [Windows 回归](../../../tests/chess-compare-windows-smoke.ts)
+
+```powershell
+$env:CHESS_PROBE_STOCKFISH = 'D:/engines/stockfish.exe'
+$env:TAURI_ENV_PLATFORM = 'windows'
+pnpm exec tsx --test tests/variant-chess-compare.test.ts tests/variant-chess-replay.test.ts
+pnpm test
+pnpm build
+cargo build --offline --locked --features tauri/custom-protocol --manifest-path src-tauri/Cargo.toml
+cargo test --offline --locked --features tauri/custom-protocol --manifest-path src-tauri/Cargo.toml
+pnpm exec tsx tests/chess-compare-windows-smoke.ts $env:CHESS_PROBE_STOCKFISH
+```
+
+专项 12 项通过，全量 TypeScript 测试 203 项通过、1 项跳过，Rust 25 项通过，前端生产构建和 Windows 原生 Debug 构建通过。原生接缝为 `chess_review.rs` 的可选实走参数和 `usi.rs` 的共享 UCI 会话，Pikafish 调用沿用现有签名及命令。macOS 原生实跑待验证。分数及排序会随引擎版本和预算变化。
