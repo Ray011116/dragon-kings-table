@@ -5,9 +5,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use tauri::{AppHandle, State};
-#[cfg(not(target_os = "android"))]
-use tauri::{path::BaseDirectory, Manager};
+use tauri::{path::BaseDirectory, AppHandle, Manager, State};
 
 #[derive(Clone, Default)]
 pub struct Cpu(Arc<CpuState>);
@@ -179,14 +177,18 @@ pub fn bundled_search(path: &Path) -> Result<String, String> {
 
 #[tauri::command]
 pub fn cpu_native_enabled() -> bool {
-    cfg!(any(windows, all(target_os = "android", feature = "android-usi")))
+    cfg!(any(windows, target_os = "macos", all(target_os = "android", feature = "android-usi")))
+}
+
+pub(crate) fn bundled_engine_path(app: &AppHandle) -> Result<std::path::PathBuf, String> {
+    let executable = if cfg!(target_os = "macos") { "engine/shogi-engine" } else { "engine/shogi-engine.exe" };
+    app.path().resolve(executable, BaseDirectory::Resource).map_err(|error| error.to_string())
 }
 
 fn open_bundled(app: &AppHandle, cancelled: &impl Fn() -> bool) -> Result<Engine, String> {
     #[cfg(not(target_os = "android"))]
     {
-        let path = app.path().resolve("engine/shogi-engine.exe", BaseDirectory::Resource)
-            .map_err(|error| error.to_string())?;
+        let path = bundled_engine_path(app)?;
         Engine::open(&path, None, cancelled)
     }
     #[cfg(all(target_os = "android", feature = "android-usi"))]

@@ -14,7 +14,7 @@ In local history, use the star beside a record to favorite it and combine the fa
 
 An in-place upgrade on an ARM64 Android phone preserved existing history, cached daily puzzles, and practice progress. The phone test also covered changing favorites from history and replay, rotating with a filter applied, restarting with favorites saved, and restoring a deleted test record and its favorite marker.
 
-On Windows, **分析当前局面** in replay shows the position score from the first player's perspective or a forced-mate result. YaneuraOu can return up to three candidate lines. The built-in engine gives one suggested move when YaneuraOu is unavailable. Select a line to try it in a separate variation. Analysis follows the current position until you stop it or leave replay. This works both on local records and on imported KIF or CSA records.
+On Windows and macOS, **分析当前局面** in replay shows the position score from the first player's perspective or a forced-mate result. YaneuraOu can return up to three candidate lines. The built-in engine gives one suggested move when YaneuraOu is unavailable. Select a line to try it in a separate variation. Analysis follows the current position until you stop it or leave replay. This works both on local records and on imported KIF or CSA records.
 
 Practice includes 30 original tsume puzzles, five CPU endgame positions, four interactive rules lessons, and three tactics lessons. Tsume practice verifies forced mates, offers hints and a move-by-move answer, and accepts valid alternative solutions. The app saves completion locally and upgrades existing match archives in place.
 
@@ -61,6 +61,10 @@ The smoke scripts use isolated databases and report where their results are stor
 For a fast test build, set `VITE_DKT_INSTANT_MOVES=1` before building. It skips the live piece animation and CPU presentation gap. Run `pnpm exec tsx scripts/move-motion-windows-smoke.ts <exe>` on the regular build, or add `--instant` for the fast build.
 
 The engine executable, evaluation weights, and generated installers are local build inputs and outputs. A public package requires the corresponding source and notices for the GPL-3.0 engine, plus confirmed redistribution terms for the exact Suisho5 weight file. [YaneuraOu license](https://github.com/yaneurao/YaneuraOu/blob/V9.00/Copying.txt) · [Suisho5 weight release](https://github.com/yaneurao/YaneuraOu/releases/tag/suisho5)
+
+## macOS development
+
+With Xcode, pnpm, and the Rust `aarch64-apple-darwin` and `x86_64-apple-darwin` targets installed, run `bash scripts/package-macos.sh`. It builds an ad hoc signed universal `.app` for macOS 12 and later and a ZIP next to it under `src-tauri/target/universal-apple-darwin/release/bundle/macos`. The bundle includes the YaneuraOu V9.00 material evaluation engine and its corresponding source. macOS may ask recipients to allow the app in Privacy & Security. [Apple opening guide](https://support.apple.com/102445)
 
 ## Android development
 

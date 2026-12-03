@@ -15,7 +15,7 @@ import {
 import { exportFormats, exportOriginalCsa, exportOriginalKifu, importRecord, type ImportedRecord, type RecordExportFormat } from "./record-io";
 import { confirmHTML, landingHTML, matchHTML, promotionHTML, setupHTML, shellHTML, type Route } from "./match-ui";
 import { animateMove, captureMoveVisual, cpuReplyGap, waitForCpuReply, type MoveVisual } from "./move-animation";
-import { mobile, windows } from "./platform";
+import { desktopReviewAnalysis, mobile } from "./platform";
 import { Replay } from "./replay";
 import { historyDeleteHTML, historyHTML, historyPageSize, reviewHTML,
   type HistoryEntry, type HistoryView, type KifuImportView, type ReviewAnalysisView } from "./replay-ui";
@@ -116,7 +116,7 @@ function resetReviewAnalysis(enabled = false) {
 
 function syncReviewAnalysis() {
   const current = replay;
-  if (!windows || !current || !reviewAnalysis.enabled) return;
+  if (!desktopReviewAnalysis || !current || !reviewAnalysis.enabled) return;
   const position = current.current.position;
   if (reviewAnalysis.position !== position) {
     resetReviewAnalysis(true);
@@ -161,7 +161,8 @@ function draw() {
   let content: string;
   if (replay) {
     content = fileNoticeHTML(recordNotice) + fileNoticeHTML(exportNotice) +
-      reviewHTML(replay, selection, targets, movesExpanded, exportBusy, exportFormat, recordEditing, windows ? reviewAnalysis : undefined);
+      reviewHTML(replay, selection, targets, movesExpanded, exportBusy, exportFormat, recordEditing,
+        desktopReviewAnalysis ? reviewAnalysis : undefined);
   } else if (route === "history") {
     content = fileNoticeHTML(recordNotice) + historyHTML(history, kifuImport, recordEditing);
   } else if (route === "archive") {
@@ -934,7 +935,7 @@ root.addEventListener("click", event => {
     case "review-copy": void exportReplay("clipboard"); break;
     case "review-analyze":
     case "review-analyze-retry":
-      if (windows && replay) {
+      if (desktopReviewAnalysis && replay) {
         resetReviewAnalysis(action === "review-analyze-retry" || !reviewAnalysis.enabled);
         draw();
       }

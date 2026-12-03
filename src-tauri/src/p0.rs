@@ -1,7 +1,7 @@
-use crate::usi::bundled_search;
+use crate::usi::{bundled_engine_path, bundled_search};
 use rusqlite::{params, Connection};
 use std::path::{Path, PathBuf};
-use tauri::{path::BaseDirectory, AppHandle, Manager, State};
+use tauri::{AppHandle, Manager, State};
 
 pub struct UiCheck(pub Option<PathBuf>);
 fn db(path: &Path) -> rusqlite::Result<Connection> {
@@ -43,8 +43,7 @@ fn app_database(app: &AppHandle) -> Result<PathBuf, String> {
 
 #[tauri::command]
 pub async fn p0_search(app: AppHandle) -> Result<String, String> {
-    let path = app.path().resolve("engine/shogi-engine.exe", BaseDirectory::Resource)
-        .map_err(|error| error.to_string())?;
+    let path = bundled_engine_path(&app)?;
     tauri::async_runtime::spawn_blocking(move || bundled_search(&path)).await
         .map_err(|err| err.to_string())?
 }

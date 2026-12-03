@@ -1,5 +1,5 @@
 const platform = import.meta.env?.TAURI_ENV_PLATFORM;
 
 export const android = platform === "android";
-export const windows = platform === "windows";
+export const desktopReviewAnalysis = platform === "windows" || platform === "darwin" || platform === "macos";
 export const mobile = android || platform === "ios";
