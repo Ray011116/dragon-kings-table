@@ -80,7 +80,7 @@ pnpm exec tsx scripts/table-analysis-windows-smoke.ts src-tauri/target/debug/dra
 
 标记为「本机每日题」。从 2026-12-03 起按设备本地日历轮换三题，同日本机进入始终选同一题。已进入的练习在跨日时保留当前局面，再次进入才按新日期选题。题库内置，使用象棋桌的合法着与将死规则。练习尝试只保留在当前画面，返回对局会恢复当时的棋面与选中棋子，练习期间无续局或归档写入。
 
-Windows x64 生产前端构建通过。启用 Chrome 交互测试后，全仓 186 项通过，跳过 1 项外置 Stockfish 测试。界面回归验证错着、重试、两种等价答案、同日重进与返回对局，另从首页在 320 像素宽的 Chromium 断网会话中实测解题及返回后续局一致。当前未运行 Tauri 原生、macOS 或 Android 验收，首版仅含三道一步杀，未保存完成历史。
+Windows x64 生产前端构建通过。启用 Chromium 交互测试后，全仓 186 项通过，跳过 1 项外置 Stockfish 测试。界面回归验证错着、重试、两种等价答案、同日重进与返回对局，另从首页在 320 像素宽的 Chromium 断网会话中实测解题及返回后续局一致。统筹另用 `pnpm tauri build --debug --no-bundle` 生成的原生程序，在 360 像素宽的 WebView2 断网窗口验证每日题、重试、返回原局和真实 SQLite 归档。首版仅含三道一步杀，未保存完成历史。macOS 和 Android 待验。
 
 ```powershell
 $env:XIANGQI_REPLAY_BROWSER = 'C:/Program Files/Google/Chrome/Application/chrome.exe'
