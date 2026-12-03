@@ -78,3 +78,8 @@
 .chess-table .ch-practice p { margin-top: 10px; line-height: 1.5; }
 .chess-table .ch-practice [data-practice-feedback] { color: #f6d39a; }
 .chess-table .ch-lesson-rule { color: var(--ch-muted); }
+.chess-table dialog.ch-cpu-dialog { width: min(940px, 96vw); max-height: 95dvh; overflow: auto; background: #2c2923; color: inherit; border: 1px solid #887557; border-radius: 9px; }
+.chess-table .ch-cpu-dialog::backdrop { background: #16140fc2; }
+.ch-cpu .ch-cpu-moves { display: flex; flex-wrap: wrap; gap: 4px; }
+.ch-cpu .ch-cpu-error:not(:empty) { color: #f2c3a5; }
+.ch-cpu .ch-cpu-archive:not(:empty) { color: var(--ch-muted); }
