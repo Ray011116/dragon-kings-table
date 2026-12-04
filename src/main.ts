@@ -10,7 +10,7 @@ import { fetchDailyChallenges } from "./online-daily";
 import { clockText, escapeHTML, type Source } from "./board-ui";
 import { analyzePosition, analyzeReview, searchCpu, type MatchAdvice } from "./cpu";
 import {
-  commitMove, createGame, endGame, findLegalMove, positionOf, timeLeft, timedOut, turnTime,
+  commitMove, createGame, endGame, findLegalMove, positionOf, timeLeft, timedOut, turnTime, undoLastMove,
   type Difficulty, type Game, type GameOptions, type Mode,
 } from "./game";
 import { exportFormats, exportOriginalCsa, exportOriginalKifu, importRecord, type ImportedRecord, type RecordExportFormat } from "./record-io";
@@ -461,6 +461,24 @@ function resume() {
   gameNotice = "";
   draw();
   void startCpu();
+}
+
+function undoMove() {
+  if (!game || pending || writing) return;
+  const next = undoLastMove(game);
+  if (!next) return;
+  const cpuTurn = next.mode === "cpu" && positionOf(next).color !== next.human;
+  cancelCpu();
+  cpuLanding = undefined;
+  matchAdvice.task?.abort();
+  matchAdvice = { wantsHint: false };
+  dismissChoice();
+  gameNotice = "";
+  void persist(next, running && !cpuTurn).then(saved => {
+    if (!saved || game?.id !== next.id || game.revision !== next.revision + 1) return;
+    gameNotice = cpuTurn ? "已撤回一手。点击继续对局后，CPU 才会落子。" : "已撤回一手。";
+    drawAfterChoice();
+  });
 }
 
 function play(move: Move) {
@@ -1198,6 +1216,7 @@ root.addEventListener("click", event => {
       break;
     case "pause": void pause(); break;
     case "resume": resume(); break;
+    case "match-undo": undoMove(); break;
     case "retry": void savePending(); break;
     case "retry-load": void loadActive(); break;
     case "resign":

@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { chooseEngineReply } from "../src/cpu";
-import { BYOYOMI, MAIN_TIME, commitMove, createGame, findLegalMove, positionOf, turnTime } from "../src/game";
-import { BLACK, WHITE, canAgreeImpasse, settleImpasse, readPosition } from "../src/shogi";
+import { BYOYOMI, MAIN_TIME, commitMove, createGame, endGame, findLegalMove, positionOf, turnTime, undoLastMove, type Game } from "../src/game";
+import { BLACK, WHITE, Square, canAgreeImpasse, settleImpasse, readPosition } from "../src/shogi";
 
 const timedGame = () => createGame({ mode: "local", human: BLACK, level: "normal", timed: true });
 
@@ -30,6 +30,62 @@ test("a move at zero loses on time without being added to the record", () => {
   const late = commitMove(game, position, move, 0)!;
   assert.deepEqual(late.result, { reason: "timeout", winner: WHITE });
   assert.deepEqual(late.moves, []);
+});
+
+function play(game: Game, usi: string, elapsed = 0): Game {
+  const position = positionOf(game);
+  const move = findLegalMove(position, usi);
+  assert(move, usi);
+  const next = commitMove(game, position, move, game.turnLeft - elapsed);
+  assert(next);
+  return next;
+}
+
+test("undo from a v1 save restores each turn's main time and byoyomi", () => {
+  const original = timedGame();
+  const first = play(original, "7g7f", MAIN_TIME - 2_000);
+  const second = play(first, "3c3d", 6_000);
+  const third = play(second, "2g2f", 9_000);
+  const fourth = play(third, "8c8d", 3_000);
+  const fifth = play(fourth, "2f2e", 11_000);
+  const resumed = { ...JSON.parse(JSON.stringify(fifth)) as Game, turnLeft: fifth.turnLeft - 8_000 };
+  let current = resumed;
+  for (const previous of [fourth, third, second, first, original]) {
+    current = undoLastMove(current)!;
+    assert.deepEqual(current, previous);
+  }
+  assert.equal(undoLastMove(current), undefined);
+  assert.equal(undoLastMove(endGame(fifth, { reason: "resign", winner: BLACK }, fifth.turnLeft)), undefined);
+  assert.equal(resumed.moves.length, 5);
+  assert.equal(undoLastMove({ ...third, moves: [{ ...third.moves[0]!, elapsedMs: undefined }, ...third.moves.slice(1)] })?.turnLeft,
+    BYOYOMI);
+});
+
+test("undo removes a drop, restores a captured promoted piece and supports a different continuation", () => {
+  const original = createGame({ mode: "local", human: BLACK, level: "normal", timed: false },
+    "4k4/9/9/4+p4/4R4/9/9/9/4K4 b - 1");
+  const capture = play(original, "5e5d");
+  assert.equal(positionOf(capture).hand(BLACK).count("pawn"), 1);
+  const reply = play(capture, "5a4a");
+  const drop = play(reply, "P*4e");
+  assert.equal(positionOf(drop).hand(BLACK).count("pawn"), 0);
+  assert.deepEqual(undoLastMove(drop), reply);
+  const restored = undoLastMove(capture)!;
+  assert.deepEqual(restored, original);
+  assert.equal(positionOf(restored).board.at(Square.newByUSI("5d")!)?.type, "promPawn");
+  assert.equal(positionOf(restored).hand(BLACK).count("pawn"), 0);
+  const alternate = play(restored, "5e4e");
+  assert.deepEqual(alternate.moves.map(ply => ply.usi), ["5e4e"]);
+});
+
+test("undo an optional promotion restores the unpromoted piece", () => {
+  const original = createGame({ mode: "local", human: BLACK, level: "normal", timed: false },
+    "4k4/9/9/5P3/9/9/9/9/4K4 b - 1");
+  const promoted = play(original, "4d4c+");
+  assert.equal(positionOf(promoted).board.at(Square.newByUSI("4c")!)?.type, "promPawn");
+  const restored = undoLastMove(promoted)!;
+  assert.equal(positionOf(restored).board.at(Square.newByUSI("4d")!)?.type, "pawn");
+  assert.equal(play(restored, "4d4c").moves.at(-1)?.usi, "4d4c");
 });
 
 test("mutual entering kings use the 24-point count for agreed impasse", () => {

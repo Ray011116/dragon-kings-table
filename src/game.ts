@@ -79,6 +79,27 @@ export function commitMove(game: Game, position: Position, move: Move, turnLeft:
   return result ? endGame(updated, result, updated.turnLeft) : updated;
 }
 
+export function undoLastMove(game: Game): Game | undefined {
+  const last = game.moves.at(-1);
+  if (!last || game.result) return;
+  const moves = game.moves.slice(0, -1);
+  if (!game.timed) return { ...game, moves };
+
+  const side = last.side;
+  const previousTurns = moves.filter(ply => ply.side === side);
+  // A legacy record can omit a move's time. In that case, refund only time
+  // we can infer from the removed move and the saved remaining main time.
+  const hasElapsedTime = (ply: Ply): ply is Ply & { elapsedMs: number } =>
+    typeof ply.elapsedMs === "number" && Number.isFinite(ply.elapsedMs) && ply.elapsedMs >= 0;
+  let main = game.time[side];
+  if (previousTurns.every(hasElapsedTime)) {
+    main = Math.max(0, MAIN_TIME - previousTurns.reduce((elapsed, ply) => elapsed + ply.elapsedMs, 0));
+  } else if (hasElapsedTime(last)) {
+    main = Math.min(MAIN_TIME, main + Math.max(0, last.elapsedMs - (main === 0 ? BYOYOMI : 0)));
+  }
+  return { ...game, moves, time: { ...game.time, [side]: main }, turnLeft: main + BYOYOMI };
+}
+
 export function findLegalMove(position: Position, usi: string): Move | undefined {
   for (const move of legalMoves(position)) if (move.usi === usi) return move;
 }
