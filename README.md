@@ -11,7 +11,7 @@ Use the table name in the desktop sidebar or the phone’s top bar to switch gam
 
 | Table | Play | Practice |
 | --- | --- | --- |
-| Shogi | Local two-player and CPU | Tsume, daily puzzles, endgames, rules, tactics, Mino castle and an opening against fourth-file rook |
+| Shogi | Local two-player and CPU | Tsume, daily puzzles, endgames, rules, tactics, castles, openings and middlegame decisions |
 | Go | Local and CPU play on 9×9, 13×13 and 19×19 | Liberties, captures, eyes, ko, passing and dead-stone confirmation |
 | Chess | Local two-player and CPU | Checkmate and endgame exercises, castling, en passant and promotion |
 | Xiangqi | Local two-player and CPU | Daily mates, checks and endgames, and interactive beginner rules |
@@ -19,7 +19,7 @@ Use the table name in the desktop sidebar or the phone’s top bar to switch gam
 
 Shogi, Go, chess and xiangqi offer single-move undo in local and CPU play. If undo returns to the computer's turn, resume explicitly. Each of the four tables offers CPU difficulty settings.
 
-Use **保存本局棋谱** for an in-progress snapshot and **本桌棋谱** to replay local records. Completed games are archived automatically. The library accepts PGN or FEN for chess, a documented SGF mainline subset for Go, and ICCS moves for xiangqi. Riichi replays show the human player's information at each decision. Shogi, Go, chess and xiangqi let you choose either side against a computer from a replay position, then return to the original game. [Library and review handoff](docs/handoff/roadmap/library-and-review.md)
+Use **保存本局棋谱** for an in-progress snapshot and **本桌棋谱** to replay local records. Completed games are archived automatically. The library accepts PGN or FEN for chess, a documented SGF mainline subset for Go, and ICCS moves with optional turn numbers and line comments for xiangqi. Saved chess and xiangqi games can be exported as PGN and ICCS files. Riichi replays show the human player's information at each decision. Shogi, Go, chess and xiangqi let you choose either side against a computer from a replay position. In Go, you can also choose a side after previewing a KataGo variation. [Library and review handoff](docs/handoff/roadmap/library-and-review.md)
 
 Desktop chess, Go and xiangqi offer position analysis and legal recommendations in replay, local games and CPU games. These tables use Stockfish, KataGo and Pikafish with local engine resources. [KataGo setup](docs/handoff/roadmap/go.md) · [Pikafish setup](docs/handoff/roadmap/xiangqi.md)
 

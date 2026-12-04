@@ -440,4 +440,4 @@ $weights = Join-Path $stage 'kata1-b6c96-s175395328-d26788732.txt.gz'
 pnpm exec tsx tests/variant-go-review.ui.ts src-tauri/target/debug/dragon-kings-table.exe $engineDir $weights
 ```
 
-TypeScript 静态检查与 30 项专项通过。Windows 无头 Chrome 用 Android 前端配置和 IPC 替身验证了取消、手动试走、两种执色、KataGo 路径单次派发、显式继续、迟到应手丢弃，以及实际运行的纯本地基础电脑。9／13／19 路规则测试覆盖原分叉点和变化历史。真实 KataGo 的 Windows 原生应手、窄屏与 SQLite 字节复验待集成版执行。Android 真机与 macOS 未测。
+TypeScript 静态检查与 30 项专项通过。Windows 无头 Chrome 用 Android 前端配置和 IPC 替身验证了取消、手动试走、两种执色、KataGo 路径单次派发、显式继续、迟到应手丢弃，以及实际运行的纯本地基础电脑。9／13／19 路规则测试覆盖原分叉点和变化历史。Windows 11 x64 Tauri Debug 在 360 像素断网 WebView2 中用官方 KataGo v1.18.1 Eigen AVX2 和 g170 b6c96 权重回归，验证退出选边、电脑只首次应手一次、撤回改线和 SQLite 原谱字节一致。局面搜索沿用 128 visits、黑方视角。全仓 TypeScript 363 项通过。Android 真机与 macOS 本轮待测。
