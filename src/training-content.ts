@@ -36,6 +36,7 @@ export interface LessonStep {
   accepted: readonly string[];
   explanation: string;
   reply?: string;
+  mistake?: { usi: string; explanation: string };
 }
 
 export interface Lesson extends Content {
@@ -225,5 +226,23 @@ export const lessons: readonly Lesson[] = [
     step("lnsg1gsnl/2k2r3/ppppp1bpp/5pp2/9/2P4P1/PP1PPPP1P/1BK1GS1R1/LNSG3NL b - 1",
       "这一例先加固守备。把 8八的角移到 7七，给玉让出 8八。", "8h7g",
       "7七角是继续围玉的一种走法。若先走 4六步，也可准备 4五步急战。后手可走 8二玉继续布阵，也可先推 4五步打开 3三角的斜线。遇到后一种应手，先确认角交换的后果。"),
+  ]),
+  lesson("opening-boat", "舟围入门",
+    "先执居飞车对后手三间飞车，三步搭好舟围。最后换执后手，亲自试一手从玉头附近打进来的攻法。", [
+    step("lns1kgsnl/4g1rb1/ppppp2pp/5pp2/9/2P1P2P1/PP1P1PP1P/1B3S1R1/LNSGKG1NL b - 1",
+      "后手飞车已移到 3二。你把 5九的玉移到 6八，飞车留在 2八。", "5i6h",
+      "先把玉向远离双方飞车的一侧转移。例图中，后手也走 6二玉。", "5a6b"),
+    step("lns2gsnl/3kg1rb1/ppppp2pp/5pp2/9/2P1P2P1/PP1P1PP1P/1B1K1S1R1/LNSG1G1NL b - 1",
+      "把玉从 6八再移到 7八，靠近左侧的守备子。", "6h7h",
+      "7八的玉靠着 8八角，6九金也守着玉所在的格子。例图中，后手继续走 7二玉。", "6b7b"),
+    {
+      ...step("lns2gsnl/2k1g1rb1/ppppp2pp/5pp2/9/2P1P2P1/PP1P1PP1P/1BK2S1R1/LNSG1G1NL b - 1",
+        "两枚金都能走到 5八。选一枚补住中央一侧，同时留下直接保护 7八玉的金。", "4i5h",
+        "4九金上到 5八，6九金留守，舟围就成形了。5八金照应 6八，布阵用手少，便于及早发动急战。"),
+      mistake: { usi: "6i5h", explanation: "6九金也能走到 5八，但 7八就少了一枚直接保护玉的金。试着保留左金，用 4九的右金补中央。" },
+    },
+    step("9/1k7/9/9/3b5/1r5P1/1P7/1BK1GS1R1/2SG5 w - 1",
+      "换执后手。这个局部例图里，8六的飞车已瞄准 8七步。吃掉这枚步，再用升变直接王手。", "8f8g+",
+      "飞车在 8七成龙，斜着王手 7八玉；6五角护着龙，玉无法吃回。舟围要留意玉头附近的正面进攻，尤其是对手用两枚棋子集中压向 8七时。"),
   ]),
 ];

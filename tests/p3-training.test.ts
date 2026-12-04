@@ -111,6 +111,51 @@ test("fourth-file rook lesson derives its four frames from a legal opening and b
   assert(findLegalMove(opensDiagonal, "7g3c+"), "white's push permits a bishop exchange");
 });
 
+test("boat castle lesson forms from a legal opening and demonstrates the attack on 8g", () => {
+  const lesson = lessons.find(item => item.id === "opening-boat")!;
+  const [first, second, formation, attack] = lesson.steps;
+  assert(first && second && formation && attack);
+  assert.equal(lesson.steps.length, 4);
+  const play = (position: Position, usi: string) => {
+    const move = findLegalMove(position, usi);
+    assert(move, usi);
+    return afterMove(position, move);
+  };
+  const opening = ["7g7f", "3c3d", "2g2f", "4c4d", "5g5f", "8b3b", "3i4h", "6a5b"];
+  let position = opening.reduce(play, readPosition(InitialPositionSFEN.STANDARD));
+  assert.equal(position.board.at(new Square(3, 2))?.type, "rook");
+  assert.equal(position.board.at(new Square(3, 2))?.color, WHITE);
+  for (const step of [first, second]) {
+    assert.equal(position.sfen, step.initial);
+    position = play(play(position, step.accepted[0]!), step.reply!);
+  }
+  assert.equal(position.sfen, formation.initial);
+  assert.equal(formation.mistake?.usi, "6i5h");
+  assert(!formation.accepted.includes(formation.mistake.usi));
+  const alternate = play(position, formation.mistake.usi);
+  const castle = play(position, formation.accepted[0]!);
+  for (const [file, rank, type] of [[7, 8, "king"], [5, 8, "gold"], [6, 9, "gold"], [7, 9, "silver"], [2, 8, "rook"]] as const) {
+    assert.equal(castle.board.at(new Square(file, rank))?.color, BLACK);
+    assert.equal(castle.board.at(new Square(file, rank))?.type, type);
+  }
+  const silver = new Square(7, 9);
+  const king = new Square(7, 8);
+  assert(castle.board.hasPower(king, BLACK, { ignore: silver }));
+  assert(!alternate.board.hasPower(king, BLACK, { ignore: silver }));
+
+  const example = readPosition(attack.initial);
+  assert.equal(example.color, WHITE);
+  assert(!play(example, "8f8g").checked);
+  const checked = play(example, attack.accepted[0]!);
+  assert(checked.checked);
+  assert.equal(checked.board.at(new Square(8, 7))?.type, "dragon");
+  assert.equal(findLegalMove(checked, "7h8g"), undefined);
+  assert(findLegalMove(checked, "7h6h"), "the example is a check with legal defenses");
+  const withoutBishop = checked.clone();
+  withoutBishop.board.remove(new Square(6, 5));
+  assert(findLegalMove(withoutBishop, "7h8g"), "the bishop is what prevents a capture by the king");
+});
+
 test("mate search limit is distinguishable from a wrong move", () => {
   const position = readPosition(puzzles[0]!.initial);
   assert.deepEqual(analyzeMate(position, BLACK, 1, { nodeLimit: 0 }), { status: "limit" });
