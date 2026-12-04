@@ -6,9 +6,11 @@
 
 关键手优先显示将杀变化，再按至少 100 cp（YaneuraOu）或 150 分（内置引擎）的失分排序。点手数回到落子前，点旁边的「续弈」可选先后手、难度和计时。人机局保留正谱前缀供重复局面和长将判断，返回后保留已完成的分析及起点，原棋谱独立保存。
 
-Windows 每次搜索预算 850 毫秒，Android 为 280 毫秒。原生引擎优先，标准包使用离线 Worker。手机支持暂停、继续和后台自动暂停，并减少长谱分析时的重绘次数。分析结果保存在本次复盘会话内。
+Windows 每次搜索预算 850 毫秒，Android 为 280 毫秒。原生引擎优先，标准包使用离线 Worker。手机支持暂停、继续和后台自动暂停，并减少长谱分析时的重绘次数。应用运行期间记住最近三份已开始计分的报告。重新打开同一 ID、起始局面及正谱手顺的棋谱，可以从暂停点接着分析或查看已完成报告。复盘位置与报告独立。
 
 Windows 11 WebView2 用真实 YaneuraOu 及隔离资源目录的内置引擎复验，覆盖曲线、导入、关键手、暂停、迟到取消及续弈返回。Android 17 x86_64 模拟器用 ARM64 标准 APK 的内置 Worker 断网分析六手，在第一手后切后台，再续至完成。验证第 3 手跳到第 2 手、从此处续弈、返回后保留曲线和原谱。实体 ARM64 和长谱持续搜索待统一验收。
+
+最近报告复用已在 Windows 原生及内置 Worker 路径验收。两条路径都返回棋谱列表再重开，确认暂停时保留已分析手数、已完成时直接显示报告。导入另一个起始局面进入未分析状态。新增 Android 模拟器回归覆盖相同的重开流程。
 
 ```powershell
 pnpm exec tsx --test tests/shogi-game-analysis.test.ts
@@ -24,13 +26,13 @@ pnpm exec tsx scripts/shogi-game-analysis-android-smoke.ts <adb> <模拟器序�
 
 从「练习 → 将棋教程 → 序盘 → 四间飞车 · 振飞车方的序盘」进入。课程身份为 `opening-fourth-file-rook@1`。执先手从标准开局可达的原创局面走出 6八飞。如果后手以 5二金开始布阵，示范把玉移到 2八，再用 3八银和原位 4九金组成片美浓。如果后手改推 8五步，则先走 7七角守住 8六。若这时先走 4八玉，示范的八筋步交换会让后手飞车深入 8六。两条路线的后手着法均为固定示范。[宫本广志的四间飞车序盘讲解](https://book.mynavi.jp/shogi/detail/?id=143964) · [井出隼平谈对急战时的吃步选择](https://book.mynavi.jp/shogi/detail/id=89567)
 
-急战最后一步可用步或角吃 8六步。专项验证两种吃法都能用另一枚棋子应对飞车回吃，也验证后手可选择保留飞车。`pnpm exec tsx --test --test-concurrency=2 tests/p3-training.test.ts` 的 16 项全部通过，`pnpm exec tsc --noEmit` 与 `git diff --check` 通过。Windows 断网原生冒烟已接入现有脚本，待统筹排期；Android 真机待验。
+急战最后一步可用步或角吃 8六步。专项验证两种吃法都能用另一枚棋子应对飞车回吃，也验证后手可选择保留飞车。`pnpm exec tsx --test --test-concurrency=2 tests/p3-training.test.ts` 的 16 项全部通过，`pnpm exec tsc --noEmit` 与 `git diff --check` 通过。Windows 断网原生复验通过，同一轮共走完 17 门课的 62 步并核对重启后的完成记录。Android 真机待验。
 
 ## 穴熊入门
 
 从「练习 → 将棋教程 → 围玉 → 穴熊入门」进入练习，课号为 `opening-anaguma@1`。课程使用先手居飞车对后手四间飞车的原创手顺，从标准开局可达的局面走 7七角、8八玉、9八香、9九玉、8八银、7九金。角与香先后让路，银封住玉走过的 8八，金在 7九接应银。前五次后手应手为固定示范。[将棋日本系列的穴熊构形](https://www.jti.co.jp/culture/shogi/guide/08/index.html) · [上野裕和讲解居飞车穴熊入城前的风险](https://book.mynavi.jp/shogi/detail/id=72959)
 
-九筋急攻例图中，若先提香，后手可让 9六步吃进 9七并升变王手，继续用香吃回还会遭遇有角保护的飞车升变。先用步处理 9六，再在示范应手后用留在 9九的香吃飞车。专项逐手验证两条路线、原开局和成形后的棋子位置，并检查课程归入「围玉」。`pnpm exec tsx --test --test-concurrency=2 tests/p3-training.test.ts` 的 15 项全部通过，`pnpm exec tsc --noEmit` 与 `git diff --check` 通过。Windows 原生冒烟已补进现有脚本，待统筹排期；Android 真机待验。
+九筋急攻例图中，若先提香，后手可让 9六步吃进 9七并升变王手，继续用香吃回还会遭遇有角保护的飞车升变。先用步处理 9六，再在示范应手后用留在 9九的香吃飞车。专项逐手验证两条路线、原开局和成形后的棋子位置，并检查课程归入「围玉」。`pnpm exec tsx --test --test-concurrency=2 tests/p3-training.test.ts` 的 15 项全部通过，`pnpm exec tsc --noEmit` 与 `git diff --check` 通过。Windows 断网原生复验通过，验证了急攻错着及重练。Android 真机待验。
 
 ## 矢仓入门
 

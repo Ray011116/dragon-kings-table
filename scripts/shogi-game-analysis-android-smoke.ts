@@ -61,8 +61,12 @@ try {
   await expectText(".review-position", /第 2 手/);
   assert.equal(await count('[data-action="review-game-jump"]'), moves.length);
   assert.deepEqual(JSON.parse(await invoke<string>("read_finished_game", { id:original.id })), original);
+  await action("review-back");
+  await tap(`[data-action="open-record"][data-id="${original.id}"]`);
+  await status("complete");
+  assert.equal(await count('[data-action="review-game-jump"]'), moves.length);
   console.log(JSON.stringify({ worker:true, offline:true, rows:moves.length, retainedBeforeResume:partial, chart:true,
-    keyMove:3, continuationStartsAfter:2, originalPreserved:true }));
+    keyMove:3, continuationStartsAfter:2, reportRestoredFromHistory:true, originalPreserved:true }));
 } finally {
   app.close();
 }
