@@ -6,7 +6,7 @@ export const button = (cmd: string, label: string, primary = false) =>
   `<button type="button" class="go-btn${primary ? " go-primary" : ""}" data-go-cmd="${cmd}">${label}</button>`;
 
 export function boardHtml(game: Game, interactive: boolean, cursor: number | null, result?: ReturnType<typeof score>,
-  recommendations?: ReadonlyMap<number, number>) {
+  recommendations?: ReadonlyMap<number, number>, allowRecommendationPlay = true) {
   const { size } = game;
   const center = (size - 1) / 2;
   const low = size === 9 ? 2 : 3;
@@ -19,15 +19,16 @@ export function boardHtml(game: Game, interactive: boolean, cursor: number | nul
     const dead = game.dead.has(point);
     const owner = result?.owner[point];
     const recommendation = recommendations?.get(point);
+    const recommendedAction = allowRecommendationPlay && !!recommendation;
     const classes = ["go-point", x === 0 && "go-west", x === size - 1 && "go-east",
       y === 0 && "go-north", y === size - 1 && "go-south", star && "go-star"].filter(Boolean).join(" ");
     const name = cell ? (cell === black ? "黑子" : "白子") : "空点";
     const stone = cell ? `<i class="go-stone go-c${cell}${dead ? " go-dead" : ""}${game.last === point ? " go-last" : ""}"></i>` : "";
     const area = !cell && owner ? `<i class="go-area go-c${owner}"></i>` : "";
     const rank = recommendation ? `<i class="go-recommend" aria-hidden="true">${recommendation}</i>` : "";
-    return `<button type="button" class="${classes}" data-go-point="${point}" tabindex="${cursor === point || (!interactive && recommendation) ? 0 : -1}"
+    return `<button type="button" class="${classes}" data-go-point="${point}" tabindex="${cursor === point || (!interactive && recommendedAction) ? 0 : -1}"
       aria-label="${coord(point, size)}，${name}${dead ? "，标记死子" : ""}${!cell && owner ? "，" + names[owner] + "地域" : ""}${recommendation ? `，推荐 ${recommendation}` : ""}"
-      ${recommendation ? 'data-go-recommendation' : ''} ${(!interactive && !recommendation) || isFinished(game) ? "disabled" : ""}><span>${stone}${area}${rank}</span></button>`;
+      ${recommendation ? 'data-go-recommendation' : ''} ${(!interactive && !recommendedAction) || isFinished(game) ? "disabled" : ""}><span>${stone}${area}${rank}</span></button>`;
   }).join("");
   const labels = [...gtpColumns.slice(0, size)].map(c => `<span>${c}</span>`).join("");
   const rows = Array.from({ length: size }, (_, y) => `<span>${size - y}</span>`).join("");
