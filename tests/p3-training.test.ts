@@ -297,6 +297,58 @@ test("fourth-file ranging rook develops Mino or guards the eighth file according
   }
 });
 
+test("third-file rook develops with a closed diagonal or replaces the bishop with a silver after the exchange", () => {
+  const lesson = lessons.find(item => item.id === "opening-third-file-rook")!;
+  const [open, close, turn, cover, , , recapture, urgent] = lesson.steps;
+  assert.equal(lesson.topic, "opening");
+  assert.equal(lesson.steps.length, 8);
+  assert(open?.reply && close?.reply && turn && cover && recapture?.reply && recapture.mistake && urgent);
+
+  const play = (position: Position, usi: string) => {
+    const move = findLegalMove(position, usi);
+    assert(move, usi);
+    return afterMove(position, move);
+  };
+  const initial = readPosition(InitialPositionSFEN.STANDARD);
+  let position = initial;
+  for (const step of lesson.steps.slice(0, 6)) {
+    assert.equal(position.sfen, step.initial);
+    position = play(position, step.accepted[0]!);
+    if (step === close) assert(!findLegalMove(position, "2b8h+"));
+    if (step === turn) assert.equal(position.board.at(new Square(7, 8))?.type, "rook");
+    if (step === cover) {
+      const caughtRook = ["8e8f", "8g8f", "8b8f", "7g8f"].reduce(play, position);
+      assert.equal(caughtRook.hand(BLACK).count("rook"), 1);
+    }
+    if (step.reply) position = play(position, step.reply);
+  }
+  assert.equal(position.board.at(new Square(3, 8))?.type, "king");
+  assert.equal(position.board.at(new Square(8, 2))?.type, "rook");
+
+  const horse = [open.accepted[0]!, open.reply, "2h7h", "8c8d", "7i6h", "8d8e", "8h7g", "2b7g+"].reduce(play, initial);
+  assert.equal(horse.sfen, recapture.initial);
+  assert.equal(horse.board.at(new Square(7, 7))?.type, "horse");
+  assert.equal(horse.hand(WHITE).count("bishop"), 1);
+  assert.equal(play(horse, "7h7g").hand(BLACK).count("bishop"), 1);
+
+  const lostCoverage = [recapture.mistake.usi, recapture.reply, "8g8f", "8b8f"].reduce(play, horse);
+  assert.equal(lostCoverage.hand(BLACK).count("bishop"), 1);
+  assert.equal(lostCoverage.board.at(new Square(8, 6))?.type, "rook");
+  assert(![...legalMoves(lostCoverage)].some(move => move.to.sfen === "8f"));
+
+  const silver = play(horse, recapture.accepted[0]!);
+  assert.equal(silver.hand(BLACK).count("bishop"), 1);
+  assert.equal(silver.board.at(new Square(7, 8))?.type, "rook");
+  const pushed = play(silver, recapture.reply);
+  assert.equal(pushed.sfen, urgent.initial);
+  assert.deepEqual(urgent.accepted, ["8g8f", "7g8f"]);
+  for (const [take, counter] of [["8g8f", "7g8f"], ["7g8f", "8g8f"]] as const) {
+    const pawnTaken = play(pushed, take);
+    assert.equal(pawnTaken.hand(BLACK).count("pawn"), 1);
+    assert.equal(["8b8f", counter].reduce(play, pawnTaken).hand(BLACK).count("rook"), 1);
+  }
+});
+
 test("central rook opens the fifth file safely or guards the bishop head when the threat changes", () => {
   const lesson = lessons.find(item => item.id === "opening-central-rook")!;
   const [advance, turn, , developBishop, , trade, recapture, guard, answer] = lesson.steps;

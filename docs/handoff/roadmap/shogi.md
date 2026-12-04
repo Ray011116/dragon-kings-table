@@ -22,6 +22,20 @@ pnpm exec tsx scripts/shogi-game-analysis-android-smoke.ts <adb> <模拟器序�
 
 阶段 1 的逐手评分探针和第 2 批的桌面整局复盘都已在 Windows 上通过真实 YaneuraOu 验证。后续顺序见[总计划](README.md)。
 
+## 三间飞车 · 转飞车与护住角头
+
+从「练习 → 将棋教程 → 序盘 → 三间飞车 · 转飞车与护住角头」进入。八步原创教学手顺都能从标准开局重放。主线先走 7六步和 6六步，关住双方角道，再把先手飞车移到 7八。先手三间飞车、四间飞车、中飞车可分别用 7八、6八、5八识别。后手推到 8五步时，先用 7七角照应 8六，再把玉移向右侧。[日本将棋联盟中继的关角道三间飞车实例](https://kifulog.shogi.or.jp/kisei/2025/06/post-b3e9.html) · [《逐手解说三间飞车》样章](https://book.mynavi.jp/files/user/trial/9784839975593/index.html)
+
+分岔在角道仍开着时先转飞车并走 6八银。后手在 7七换角后，用银吃回，保留 7八飞和对 8六的保护。桂吃回同样合法，但后手若推 8六步，步交换后先手无法立即吃回到 8六的飞车。银吃回后，面对 8六步可先用步或银吃，另一枚棋子能接住飞车。课程 ID 为 `opening-third-file-rook`，沿用既有离线进度和重练。[女流王座战中继的换角后早攻实例](https://kifulog.shogi.or.jp/joryu_ouza/2019/10/vs-80e6.html)
+
+专项重放关角道主线、早换角分岔、桂吃回反例及两种应对 8六步的结果。Windows 轻量训练专项 23 项、TypeScript 检查和差异检查均通过。原生交互待统筹验收。可在分岔先试 8九桂吃马，改用 6八银吃回，再用步吃 8六完成。重练时可改用银吃 8六。
+
+```powershell
+pnpm exec tsx --test --test-concurrency=2 tests/p3-training.test.ts
+pnpm exec tsc --noEmit
+git diff --check
+```
+
 ## 中飞车 · 从五筋步到完成基础部署
 
 从「练习 → 将棋教程 → 序盘 → 中飞车 · 从五筋步到完成基础部署」进入。九步课用标准开局可重放的原创教学手顺。先手推 5六步、转 5八飞，区分先手四间飞车的 6八飞和留在原位的后手 8二飞。再走 7六步、7七角守 8六，移玉到 4八。主线示范后手未开角道时交换五筋步。继续走 3八玉也可布阵，课内换步是一种示范。[大平武洋著作中的先手中飞车与七筋应对](https://book.mynavi.jp/shogi/detail/id=71372) · [西山朋佳对先手中飞车急战的解说](https://book.mynavi.jp/shogi/detail/id=144213)
