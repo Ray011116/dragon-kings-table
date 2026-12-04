@@ -70,6 +70,14 @@ const key = (name, options = {}) => {
   return event.defaultPrevented;
 };
 const currentPly = () => get('[data-chess-ply][aria-current="step"]')?.dataset.chessPly ?? "0";
+const cell = square => get('[data-chess-square="' + square + '"]');
+const activeSquare = () => document.activeElement.dataset.chessSquare;
+const firstSquare = () => get(".ch-board").firstElementChild.dataset.chessSquare;
+const flip = () => {
+  focus('[data-chess-cmd="flip"]');
+  cmd("flip");
+  eq(document.activeElement.dataset.chessCmd, "flip", "flip keeps keyboard focus");
+};
 const replayControls = '[data-chess-replay-controls]';
 const cpu = id => click('[data-chess-cpu-action="' + id + '"]');
 const play = (from, to) => [from, to].forEach(square => click('[data-chess-square="' + square + '"]'));
@@ -188,21 +196,46 @@ void (async () => { try {
 
   unmount = mountReplay(root, record);
   await until(() => get('[data-chess-cmd="analyze"]'), "archive Stockfish enabled");
+  eq(firstSquare(), "a8", "archive starts with White below");
   click('[data-chess-ply="1"]');
   cmd("analyze");
   await until(() => searches.length === 6, "Android archive analysis");
   reply(searches[5], "e7e5");
   await until(() => get(".ch-analysis-result"), "archive analysis result");
+  const archiveAnalysis = get(".ch-analysis-result");
+  focus('[data-chess-square="e4"]');
+  key("ArrowRight");
+  eq(activeSquare(), "f4", "right goes right with White below");
+  flip();
+  eq(firstSquare(), "h1", "archive flips to Black below");
+  eq(get(".ch-board").ariaLabel.includes("黑方在下"), true, "board announces the new orientation");
+  eq(currentPly(), "1", "flip keeps the archive cursor");
+  eq(cell("f4").tabIndex, 0, "flip keeps the current board tab stop");
+  eq(get(".ch-analysis-result"), archiveAnalysis, "flip leaves the archive analysis in place");
+  eq(searches.length, 6, "flip does not search again");
+  cell("f4").focus();
+  key("ArrowRight");
+  eq(activeSquare(), "e4", "right goes right with Black below");
+  key("ArrowDown");
+  eq(activeSquare(), "e5", "down goes down with Black below");
   cmd("branch");
+  eq(firstSquare(), "h1", "two-player trial inherits the archive orientation");
   cmd("branch-white");
+  eq(firstSquare(), "a8", "a White player initially has White below");
   await until(() => searches.length === 7, "Android branch uses Stockfish");
   eq(searches[6].args.moves.join(), "e2e4", "branch preserves root history");
+  flip();
+  eq(firstSquare(), "h1", "the player can flip during the computer turn");
+  eq(get(".ch-status").textContent.includes("正在思考"), true, "flip leaves the computer search pending");
+  eq(searches.length, 7, "flip does not duplicate a pending computer search");
   visibility(true);
   reply(searches[6], "c7c5");
   await tick();
   eq(get(".ch-status").textContent.includes("试走 0 手"), true, "background branch discards late CPU move");
   cmd("mainline");
   visibility(false);
+  eq(document.activeElement.dataset.chessCmd, "branch", "return restores focus to the trial entry");
+  eq(firstSquare(), "h1", "return restores the independent archive orientation");
   eq(get('[data-chess-ply="1"]').getAttribute("aria-current"), "step", "return restores archive cursor");
   unmount();
 
@@ -210,10 +243,27 @@ void (async () => { try {
   const custom = importRecord('[Event "棋谱归档"]\n[Annotator "复盘练习"]\n[SetUp "1"]\n[FEN "' + fen + '"]\n\n34... O-O *');
   const exportText = exportRecord(custom);
   const activeBeforeCopy = saved;
+  root.style.width = "320px";
   unmount = mountReplay(root, custom);
   await tick();
+  eq(firstSquare(), "a8", "opening another archive resets the view");
   cmd("branch");
-  play("e8", "c8");
+  cmd("branch-black");
+  eq(firstSquare(), "h1", "a Black player initially has Black below");
+  cmd("branch-both");
+  cell("e8").click();
+  eq(cell("c8").classList.contains("ch-target"), true, "the selected king can castle long");
+  flip();
+  eq(firstSquare(), "h1", "narrow trial flips");
+  eq(cell("e8").ariaPressed, "true", "flip keeps the selected king");
+  eq(cell("c8").classList.contains("ch-target"), true, "flip keeps the legal destination");
+  const a8 = cell("a8").getBoundingClientRect();
+  const h1 = cell("h1").getBoundingClientRect();
+  eq(h1.left < a8.left && h1.top < a8.top, true, "visual corners rotate at narrow width");
+  const actions = get(".ch-review-actions");
+  eq(actions.getBoundingClientRect().right <= root.getBoundingClientRect().right, true, "review actions fit at 320px");
+  eq(actions.scrollWidth <= actions.clientWidth, true, "review actions have no horizontal overflow");
+  cell("c8").click();
   eq(get(".ch-variation").textContent, "O-O-O", "archived trial has a different move");
   focus('[data-chess-cmd="mainline"]');
   eq(key("End"), false, "trial controls keep their existing keyboard behavior");
@@ -298,6 +348,7 @@ void (async () => { try {
   cmd("cancel");
   eq(get(".ch-variation").textContent, "O-O-O", "PGN actions preserve the trial");
   cmd("mainline");
+  eq(firstSquare(), "a8", "a trial flip does not change the archive orientation");
   eq(get(".ch-status").textContent.includes("初始局面"), true, "PGN actions preserve the mainline cursor");
   cmd("pgn");
   pgn().focus();
@@ -306,6 +357,7 @@ void (async () => { try {
   eq(currentPly(), "0", "PGN input never navigates the mainline");
   eq(saved, activeBeforeCopy, "archived copy never writes the active match");
   unmount();
+  root.style.removeProperty("width");
 
   unmount = mountReplay(root, record);
   await until(() => get('[data-chess-cmd="analyze"]'), "archive analysis available for key cancellation");
@@ -321,6 +373,19 @@ void (async () => { try {
   reply(searches[heldAnalysis], "e7e5");
   await tick();
   eq(get(".ch-analysis-result"), null, "keyboard navigation discards the old analysis result");
+  cmd("branch");
+  cell("g1").click();
+  const trialSearch = searches.length;
+  cmd("analyze");
+  await until(() => searches.length > trialSearch, "trial analysis starts");
+  flip();
+  eq(cell("g1").ariaPressed, "true", "trial selection survives a flip during analysis");
+  reply(searches[trialSearch], "g1f3");
+  await until(() => get(".ch-analysis-result"), "the pending trial result survives the flip");
+  const trialAnalysis = get(".ch-analysis-result");
+  flip();
+  eq(get(".ch-analysis-result"), trialAnalysis, "completed trial result survives the flip");
+  eq(searches.length, trialSearch + 1, "trial flips do not restart analysis");
   unmount();
   output.dataset.result = "pass";
 } catch (error) {
@@ -329,7 +394,7 @@ void (async () => { try {
 } })();
 `;
 
-test("chess replay scopes keyboard shortcuts, copies and saves PGN, and Android uses controlled Stockfish IPC", { skip: !browser, timeout: 25000 }, async () => {
+test("chess replay board flip, keyboard shortcuts and PGN, with controlled Android Stockfish IPC", { skip: !browser, timeout: 25000 }, async () => {
   const entry = "virtual:chess-android-smoke";
   const result = await build({
     configFile: false, logLevel: "silent",

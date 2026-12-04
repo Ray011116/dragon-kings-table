@@ -34,6 +34,8 @@
 .chess-table .ch-cell[data-chess-recommendation]::before { content: ""; position: absolute; inset: 8%; border: max(2px, .5cqw) dashed #16545c; border-radius: 4px; pointer-events: none; z-index: 1; }
 .chess-table .ch-cell[data-chess-recommendation="to"]::before { border-style: solid; border-color: #114954; }
 .chess-table .ch-under { margin-top: 10px; }
+.chess-table .ch-under:has(.ch-review-actions) { flex-wrap: wrap; }
+.chess-table .ch-review-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-left: auto; }
 .chess-table .ch-panel { background: #2c2923; border: 1px solid var(--ch-line); padding: 15px; border-radius: 9px; min-width: 0; }
 .chess-table h2 { font: 650 17px/1.4 var(--serif, serif); }
 .chess-table .ch-nav, .chess-table .ch-choices { display: flex; flex-wrap: wrap; gap: 5px; margin-block: 12px; }

@@ -1,4 +1,4 @@
-import type { Square } from "chess.js";
+import type { Color, Square } from "chess.js";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { save } from "@tauri-apps/plugin-dialog";
 import { writeTextFile } from "@tauri-apps/plugin-fs";
@@ -65,6 +65,8 @@ function mountChess(root: HTMLElement, options: { slot?: Slot; record?: ArchiveC
   const events = new AbortController();
   let game = record?.game ?? new ChessMatch();
   let branch: ReviewBranch | null = null;
+  let replayOrientation: Color = "w";
+  let trialOrientation: Color | null = null;
   let stockfishAvailable = initialStockfishAvailability;
   const liveAnalysis = new PositionAnalysis();
   const summary = record ? summarizeRecord(record) : null;
@@ -199,11 +201,20 @@ function mountChess(root: HTMLElement, options: { slot?: Slot; record?: ArchiveC
       </div><p class="ch-analysis-error" data-chess-branch-error role="alert" ${error ? "" : "hidden"}></p></section>`;
   }
 
+  const orientation = () => trialOrientation ?? branch?.human ?? replayOrientation;
+
+  function renderBoard(board: HTMLElement, position = (branch?.game ?? game).view()) {
+    const displayed = branch?.game ?? game;
+    const bottom = orientation();
+    board.setAttribute("aria-label", `棋盘，${side(bottom)}在下，方向键移动焦点`);
+    board.innerHTML = boardCells(position, selected, focusSquare, playing() !== null,
+      displayed.moves[displayed.cursor - 1], bottom);
+  }
+
   function render() {
     const displayed = branch?.game ?? game;
     const position = displayed.view();
     const active = playing() !== null;
-    const previous = displayed.moves[displayed.cursor - 1];
     const checked = position.isCheck();
     const status = displayed.live && displayed.outcome ? results[displayed.outcome]
       : record && !branch && game.live && summary?.finished ? summary.result
@@ -211,8 +222,6 @@ function mountChess(root: HTMLElement, options: { slot?: Slot; record?: ArchiveC
       : branch?.cpuTurn && branch.paused ? "电脑已暂停，请继续试走"
       : branch?.cpuTurn && branch.error ? "等待电脑应手"
       : `${side(position.turn())}走棋${checked ? " · 被将军" : ""}`;
-    const orientation = branch?.human ?? "w";
-    const board = boardCells(position, selected, focusSquare, active, previous, orientation);
     const rows = new Map<string, { w?: string; b?: string }>();
     game.moves.forEach((move, index) => {
       const round = move.before.split(" ")[5]!;
@@ -242,11 +251,12 @@ function mountChess(root: HTMLElement, options: { slot?: Slot; record?: ArchiveC
         <span>${branch ? `试走 ${displayed.cursor - branch.startPly} 手` : record || !game.live
           ? (game.cursor === 0 ? "初始局面" : `第 ${game.cursor} 手`)
           : `第 ${position.fen().split(" ")[5]} 回合`}</span></div>
-        <div class="ch-board" role="group" aria-label="棋盘，${side(orientation)}在下，方向键移动焦点">${board}</div>
+        <div class="ch-board" role="group"></div>
         <div class="ch-under"><span>${branch ? (displayed.outcome ? "试走终局" : "试走仅在这里显示") : record
           ? (game.canTryMoves() ? "主线只读" : "主线只读 · 棋盘已终局") : !game.live ? "正在复盘"
           : game.outcome ? "对局结束" : selected ? `已选 ${selected} · 选择落点` : "选择棋子，查看合法落点"}</span>
-        ${branch ? button("mainline", "返回主线") : record ? button("branch", "从此处试走", !game.canTryMoves())
+        ${record ? `<div class="ch-review-actions">${button("flip", "翻转棋盘")}
+          ${branch ? button("mainline", "返回主线") : button("branch", "从此处试走", !game.canTryMoves())}</div>`
           : game.live ? button("draw", "和棋", !active || game.moves.length < 2) : button("live", "返回实战")}</div></section>
         <aside class="ch-panel"><h2>${record ? "主线棋谱" : "本局棋谱"}</h2>
         <div class="ch-nav" ${record ? 'data-chess-replay-controls role="group" aria-label="棋谱复盘控制"' : ""}>
@@ -264,6 +274,7 @@ function mountChess(root: HTMLElement, options: { slot?: Slot; record?: ArchiveC
         <p>三次重复局面或双方连续五十回合没有动兵、吃子时，行棋方可申请和棋，也可声明将满足条件的下一手。五次重复、七十五回合、逼和及常见子力不足局面自动和棋。</p>
         <p>棋谱使用标准代数记谱。K 王、Q 后、R 车、B 象、N 马，×（x）为吃子，+ 为将军，# 为将死。</p>
         <details><summary>chess.js 许可</summary><pre></pre></details></details></aside></div>`;
+    renderBoard(host.querySelector<HTMLElement>(".ch-board")!, position);
     host.querySelector("pre")!.textContent = license;
     if (summary) host.querySelector(".ch-subtitle")!.textContent = `${summary.title} · ${summary.result}`;
     if (branch) host.querySelector("[data-chess-branch-error]")!.textContent = branch.error;
@@ -408,6 +419,13 @@ function mountChess(root: HTMLElement, options: { slot?: Slot; record?: ArchiveC
       return;
     }
     if (chessSquare) return pick(chessSquare as Square);
+    if (cmd === "flip" && record) {
+      const bottom = orientation() === "w" ? "b" : "w";
+      if (branch) trialOrientation = bottom;
+      else replayOrientation = bottom;
+      renderBoard(host.querySelector<HTMLElement>(".ch-board")!);
+      return;
+    }
     if (chessPly || ["first", "back", "next", "live"].includes(cmd ?? "")) {
       const destinations: Record<string, number> = { first: 0, back: game.cursor - 1, next: game.cursor + 1, live: game.moves.length };
       if (!branch && !unreadable && game.seek(chessPly ? Number(chessPly) : destinations[cmd!]!)) changed();
@@ -422,11 +440,13 @@ function mountChess(root: HTMLElement, options: { slot?: Slot; record?: ArchiveC
     if (cmd === "mainline" && branch) {
       branch.cancel();
       branch = null;
+      trialOrientation = null;
       changed();
       host.querySelector<HTMLElement>("[data-chess-cmd=branch]")?.focus();
       return;
     }
     if (branch && (cmd === "branch-both" || cmd === "branch-white" || cmd === "branch-black")) {
+      trialOrientation = null;
       branch.setHuman(cmd === "branch-both" ? null : cmd === "branch-white" ? "w" : "b");
       return changed();
     }
@@ -510,7 +530,7 @@ function mountChess(root: HTMLElement, options: { slot?: Slot; record?: ArchiveC
         return;
       }
     }
-    focusSquare = moveBoardFocus(host, event, branch?.human ?? "w") ?? focusSquare;
+    focusSquare = moveBoardFocus(host, event, orientation()) ?? focusSquare;
   }, { signal: events.signal });
 
   document.addEventListener("visibilitychange", () => {

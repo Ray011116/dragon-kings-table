@@ -138,6 +138,18 @@ pnpm exec tsx tests/chess-pgn-save-windows-smoke.ts
 
 静态检查及 8 项专项通过。Edge 验证了控制组标签和快捷键、首尾焦点保留、棋盘方向键、PGN 弹窗和试走范围，以及键盘切手后丢弃迟到的分析。Windows 11 x64 集成调试版用真实 Stockfish 复验，覆盖导入输入框、正谱键盘跳转、异步分析失效和分支局面分析。
 
+### 翻转归档棋盘
+
+从「本桌棋谱」打开归档复盘，棋盘下方可点「翻转棋盘」。每次打开归档时从白方在下开始。双方自走试走继承正谱朝向，选执白或执黑对电脑时先将所执方置于下方，之后可随时翻转。翻转保留当前手数、分支着法、已选棋子和合法落点，也保留正在跑的搜索和已显示的分析。方向键按屏幕方向移动，返回主线时恢复主线朝向、浏览手数，并将焦点还给「从此处试走」。朝向只在当前复盘界面生效。
+
+国际象棋 56 项测试及 TypeScript 检查通过。Windows 无头 Edge 验证了正常宽度与 320px 窄屏、两个朝向的方向键、两种人机执色、长易位试走，以及原谱与活跃对局隔离。分析和电脑应手请求通过受控 IPC 验证。原生 Windows 应用及实体 Android 待验。
+
+```powershell
+$env:CHESS_ANDROID_BROWSER = 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'
+pnpm exec tsx --test --test-concurrency=2 tests/variant-chess*.test.ts
+pnpm exec tsc --noEmit
+```
+
 ```powershell
 pnpm exec tsc --noEmit
 $env:CHESS_ANDROID_BROWSER = 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'
