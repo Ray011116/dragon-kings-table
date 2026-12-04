@@ -120,7 +120,8 @@ export function matchHTML(view: MatchView): string {
     button("new-setup", "新开一局", { disabled: busy }) +
     (!game.result.winner ? button("rematch", "交换先后手重开", { disabled: busy }) : "")
     : running ? button("pause", "暂停") : button("resume", "继续对局", { primary: true, disabled: busy });
-  const secondaryControls = !game.result ? button("resign", "认输", { disabled: !canPlay }) +
+  const secondaryControls = !game.result ? button("match-undo", "悔棋一手", { disabled: busy || !game.moves.length }) +
+      button("resign", "认输", { disabled: !canPlay }) +
       button("declare", "入玉宣言", { disabled: !canPlay || game.moves.length >= 500 }) +
       (canAgreeImpasse(position) ? button("impasse", "合意持将棋", { disabled: !canPlay }) : "") : "";
   const history = game.moves.length
