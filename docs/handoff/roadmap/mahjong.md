@@ -4,7 +4,7 @@
 
 - 「国士之桌 → 练习」和人机桌内已撤下每日何切入口，移除了对应生产路由。保留本机旧答题键与历史题库专项。「新手规则」「离线何切」「离线何鸣」仍可进入，三家 CPU、牌局存档与棋谱继续可用。
 - 2026-12-05 用户确认取消每日何切。竹书房条款禁止对キンマweb内容用爬取、抓取等方式自动收集，其他已检查候选也没有找到可核实的授权与稳定接口。后续开发限于三家 CPU 对弈。 [キンマweb 官方利用规约](https://kinmaweb.jp/member-terms)
-- Windows 无头 Chrome 覆盖 320／360 像素和 100%／125%／150% 共六组，验证入口移除、现有规则答题与返回、原牌局和旧答案保留。TypeScript 静态检查与按名称筛选的专项 35 项通过。原生复验运行 `pnpm exec tsx scripts/analysis/mahjong/windows-match-smoke.ts $exe`，要求 Windows Tauri Debug 可执行文件与 WebView2。Android 冒烟在现有 QA 安装上运行 `pnpm exec tsx scripts/android-practice-smoke.ts $adb $serial $pkg` 和 `pnpm exec tsx scripts/five-table-android-smoke.ts $adb $serial $pkg`；本轮两种原生环境均待统筹复验。
+- Windows 无头 Chrome 覆盖 320／360 像素和 100%／125%／150% 共六组，验证入口移除、现有规则答题与返回、原牌局和旧答案保留。TypeScript 静态检查与按名称筛选的专项 35 项通过。Windows 11 x64 Tauri Debug 在 WebView2 复验两个入口均撤下，旧答案值保留，三种赛制、v1／v2 续局、后台暂停、南一局、终场排名和 SQLite 棋谱通过。用 `pnpm exec tsx scripts/analysis/mahjong/windows-match-smoke.ts $exe` 复跑。Android 冒烟在现有 QA 安装上运行 `pnpm exec tsx scripts/android-practice-smoke.ts $adb $serial $pkg` 和 `pnpm exec tsx scripts/five-table-android-smoke.ts $adb $serial $pkg`。Android 真机和 macOS 待测。
 
 ## 320／360 像素竖屏与大字
 
@@ -113,7 +113,7 @@ pnpm exec tsx --test --test-concurrency=2 tests/variant-mahjong-daily.test.ts te
 pnpm exec tsx scripts/analysis/mahjong/browser-daily-feedback-smoke.ts 'C:/Program Files/Google/Chrome/Application/chrome.exe'
 ```
 
-反馈界面的原生复验使用包含此次提交的 Windows Tauri Debug 可执行文件。脚本通过 `--p1-ui-check` 创建独立配置，使用本机 WebView2，并在各轮模拟指定日期及断网。12-11 覆盖四解并列，12-12 覆盖向听差优先，12-20 覆盖同向听的有效张数差。运行前确保工作树已安装锁定依赖；可将 `$exe` 指向本轮集成构建产物。
+以下为撤下前的历史原生验证命令，可在 `21e3cbe` 对应的工作树复跑。脚本通过 `--p1-ui-check` 创建独立配置，使用本机 WebView2，并在各轮模拟指定日期及断网。12-11 覆盖四解并列，12-12 覆盖向听差优先，12-20 覆盖同向听的有效张数差。
 
 ```powershell
 $exe = 'src-tauri/target/debug/dragon-kings-table.exe'
