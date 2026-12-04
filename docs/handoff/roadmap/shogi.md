@@ -22,6 +22,18 @@ pnpm exec tsx scripts/shogi-game-analysis-android-smoke.ts <adb> <模拟器序�
 
 阶段 1 的逐手评分探针和第 2 批的桌面整局复盘都已在 Windows 上通过真实 YaneuraOu 验证。后续顺序见[总计划](README.md)。
 
+## 中盘判断 · 先看眼前的威胁
+
+从「练习 → 将棋教程 → 中盘 → 先看眼前的威胁」进入。两幅原创局部图均执先手。第一幅先手尚未被王手，但若现在让后手走，2九打金就是将死。接受 2七或 3六打金挡角，两着都给 1九玉留下 1八。先用 8八飞吃 8四银是合法错着，飞车离开第八横行后会漏掉 1八打金将死。第二幅中，后手暂无一手将死，先手可以用 4五角吃 7二无保护的飞车，升变和不升变均可，后手无法立即吃回。[日本将棋联盟的王手与将死说明](https://www.shogi.or.jp/knowledge/shogi/04.php) · [将棋学习指导要领](https://www.shogi.or.jp/news/20250925_Shogi_Learning_Guidelines.pdf#page=2)
+
+课程 ID 为 `middlegame-immediate-threat`，沿用现有课程进度和重练。专项复演两种打金将死与玉的逃路，遍历防守后对方的一手将死，并核对两种吃飞均获得飞车、后手无法立即吃回。Windows 轻量训练专项 17 项通过，TypeScript 检查与差异检查通过。原生交互待统筹验收，建议先试 8四吃银查看反馈，再走 2七打金和角吃飞完成；重练时用 3六打金和另一种升变选择。
+
+```powershell
+pnpm exec tsx --test --test-concurrency=2 tests/p3-training.test.ts
+pnpm exec tsc --noEmit
+git diff --check
+```
+
 ## 四间飞车的振飞车方序盘
 
 从「练习 → 将棋教程 → 序盘 → 四间飞车 · 振飞车方的序盘」进入。课程身份为 `opening-fourth-file-rook@1`。执先手从标准开局可达的原创局面走出 6八飞。如果后手以 5二金开始布阵，示范把玉移到 2八，再用 3八银和原位 4九金组成片美浓。如果后手改推 8五步，则先走 7七角守住 8六。若这时先走 4八玉，示范的八筋步交换会让后手飞车深入 8六。两条路线的后手着法均为固定示范。[宫本广志的四间飞车序盘讲解](https://book.mynavi.jp/shogi/detail/?id=143964) · [井出隼平谈对急战时的吃步选择](https://book.mynavi.jp/shogi/detail/id=89567)

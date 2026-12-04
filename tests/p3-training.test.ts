@@ -297,6 +297,55 @@ test("fourth-file ranging rook develops Mino or guards the eighth file according
   }
 });
 
+test("middlegame threat lesson requires defense against a mate in one or permits a safe rook capture", () => {
+  const lesson = lessons.find(item => item.id === "middlegame-immediate-threat")!;
+  const [defend, attack] = lesson.steps;
+  assert.equal(lesson.topic, "middlegame");
+  assert.equal(lesson.steps.length, 2);
+  assert(defend?.mistake && attack);
+
+  const play = (position: Position, usi: string) => {
+    const move = findLegalMove(position, usi);
+    assert(move, usi);
+    return afterMove(position, move);
+  };
+  const asWhite = (sfen: string) => readPosition(sfen.replace(" b ", " w "));
+  const threatened = readPosition(defend.initial);
+  assert(!threatened.checked);
+  const immediateMate = play(asWhite(defend.initial), "G*2i");
+  assert(immediateMate.checked);
+  assert(legalMoves(immediateMate).next().done);
+
+  const tookSilver = play(threatened, defend.mistake.usi);
+  assert.equal(tookSilver.hand(BLACK).count("silver"), 1);
+  const missedMate = play(tookSilver, "G*1h");
+  assert(missedMate.checked);
+  assert(legalMoves(missedMate).next().done);
+
+  assert.deepEqual(defend.accepted, ["G*2g", "G*3f"]);
+  for (const usi of defend.accepted) {
+    const blocked = play(threatened, usi);
+    assert.equal(analyzeMate(blocked, WHITE, 1).status, "no-mate", usi);
+    for (const drop of ["G*2i", "G*1h"]) {
+      const checked = play(blocked, drop);
+      assert(checked.checked);
+      assert(findLegalMove(checked, "1i1h"), usi + " after " + drop);
+    }
+  }
+
+  const opportunity = readPosition(attack.initial);
+  assert.deepEqual(attack.accepted, ["4e7b", "4e7b+"]);
+  assert.equal(analyzeMate(asWhite(attack.initial), WHITE, 1).status, "no-mate");
+  for (const usi of attack.accepted) {
+    const taken = play(opportunity, usi);
+    assert.equal(taken.hand(BLACK).count("rook"), 1);
+    assert.equal(analyzeMate(taken, WHITE, 1).status, "no-mate");
+    assert(![...legalMoves(taken)].some(move => move.to.sfen === "7b"));
+    assert(!play(taken, "4f4g").checked, "3g still blocks the diagonal after the white pawn advances");
+  }
+});
+
+
 test("boat castle lesson forms from a legal opening and demonstrates the attack on 8g", () => {
   const lesson = lessons.find(item => item.id === "opening-boat")!;
   const [first, second, formation, attack] = lesson.steps;
