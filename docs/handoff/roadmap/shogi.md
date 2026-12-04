@@ -26,7 +26,7 @@ pnpm exec tsx scripts/shogi-game-analysis-android-smoke.ts <adb> <模拟器序�
 
 从「练习 → 将棋教程 → 中盘 → 先看眼前的威胁」进入。两幅原创局部图均执先手。第一幅先手尚未被王手，但若现在让后手走，2九打金就是将死。接受 2七或 3六打金挡角，两着都给 1九玉留下 1八。先用 8八飞吃 8四银是合法错着，飞车离开第八横行后会漏掉 1八打金将死。第二幅中，后手暂无一手将死，先手可以用 4五角吃 7二无保护的飞车，升变和不升变均可，后手无法立即吃回。[日本将棋联盟的王手与将死说明](https://www.shogi.or.jp/knowledge/shogi/04.php) · [将棋学习指导要领](https://www.shogi.or.jp/news/20250925_Shogi_Learning_Guidelines.pdf#page=2)
 
-课程 ID 为 `middlegame-immediate-threat`，沿用现有课程进度和重练。专项复演两种打金将死与玉的逃路，遍历防守后对方的一手将死，并核对两种吃飞均获得飞车、后手无法立即吃回。Windows 轻量训练专项 17 项通过，TypeScript 检查与差异检查通过。原生交互待统筹验收，建议先试 8四吃银查看反馈，再走 2七打金和角吃飞完成；重练时用 3六打金和另一种升变选择。
+课程 ID 为 `middlegame-immediate-threat`，沿用现有课程进度和重练。专项复演两种打金将死与玉的逃路，遍历防守后对方的一手将死，并核对两种吃飞均获得飞车、后手无法立即吃回。Windows 轻量训练专项 17 项通过，TypeScript 检查与差异检查通过。Windows 集成调试版在断网 WebView2 验证了 8四吃银的错着反馈、正确防守和进攻、完成徽标，以及课程归入「中盘」。
 
 ```powershell
 pnpm exec tsx --test --test-concurrency=2 tests/p3-training.test.ts
@@ -40,7 +40,7 @@ git diff --check
 
 第二幅的错着 9三打金可以形成必至。测试遍历后手全部合法应手，后手若没有直接将死先手，先手下一手均可将死。实战后手会抢先用 1八龙结束对局。课程 ID 为 `middlegame-attack-defense-speed`，沿用既有离线进度与重练。
 
-Windows 轻量训练专项 18 项通过，TypeScript 检查与差异检查通过。原生交互待统筹验收。可先用 3七金吃龙，再试 9三打金查看反馈，改走 8二银成完成。重练时用 4九金吃龙，再任选一个打金将死。
+Windows 轻量训练专项 18 项通过，TypeScript 检查与差异检查通过。断网原生复验走完两步及 9三打金的错着反馈。本轮共走完 19 门课的 66 步，并验证重启后的 50 条练习完成记录。Android 真机待验。
 
 ```powershell
 pnpm exec tsx --test --test-concurrency=2 tests/p3-training.test.ts

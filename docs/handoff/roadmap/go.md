@@ -370,7 +370,7 @@ $weights = Join-Path $stage 'kata1-b6c96-s175395328-d26788732.txt.gz'
 pnpm exec tsx tests/variant-go-whole-game.ui.ts src-tauri/target/debug/dragon-kings-table.exe $engineDir $weights
 ```
 
-TypeScript 静态检查和 26 项专项通过。专项覆盖黑方百分比、真实零值与缺分、关键手筛选、取消后忽略迟到回应并从未完成处续扫。Windows 断网 WebView2 的 320／360 像素窄屏、切换前后引擎请求计数、关键手和试走保持待统筹使用集成版复验。Android 真机、macOS 未测。
+TypeScript 静态检查和 26 项专项通过。专项覆盖黑方百分比、真实零值与缺分、关键手筛选、取消后忽略迟到回应并从未完成处续扫。Windows 集成调试版在 320／360 像素断网 WebView2 实测切换指标无新增 KataGo 请求，关键手、分支和暂停后的扫描进度均保留。Android 真机、macOS 未测。
 
 ### 整局扫描启动开销
 

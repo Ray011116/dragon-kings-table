@@ -133,7 +133,7 @@ try {
     assert.equal(await visible(resumeButton), 0);
     if (route === "lessons") {
       for (const [id, topic] of [["tactic-fork", "手筋"], ["opening-mino", "围玉"], ["opening-against-fourth-file", "序盘"],
-        ["opening-fourth-file-rook", "序盘"]] as const) {
+        ["opening-fourth-file-rook", "序盘"], ["middlegame-immediate-threat", "中盘"], ["middlegame-attack-defense-speed", "中盘"]] as const) {
         const group = await client.evaluate<string>(`document.querySelector('[data-id="${id}"]')
           ?.closest('section')?.querySelector('h2')?.textContent`);
         assert(group?.trim().startsWith(topic));
