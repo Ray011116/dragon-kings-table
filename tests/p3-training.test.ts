@@ -169,6 +169,55 @@ test("Yagura reaches the same gold castle in either quiet order and prepares for
   assert.equal(position.hand(BLACK).count("rook"), 1);
 });
 
+test("static-rook Anaguma opens the corner, connects its defenders, and answers the edge attack", () => {
+  const lesson = lessons.find(item => item.id === "opening-anaguma")!;
+  assert.equal(lesson.topic, "castle");
+  assert.equal(lesson.steps.length, 8);
+  const play = (position: Position, usi: string) => {
+    const move = findLegalMove(position, usi);
+    assert(move, usi);
+    return afterMove(position, move);
+  };
+  const opening = ["7g7f", "3c3d", "2g2f", "4c4d", "3i4h", "8b4b", "5i6h", "5a6b", "6h7h", "6b7b"];
+  let position = opening.reduce(play, readPosition(InitialPositionSFEN.STANDARD));
+  const formation = lesson.steps.slice(0, 6);
+  assert.deepEqual(formation.map(step => step.accepted), [["8h7g"], ["7h8h"], ["9i9h"], ["8h9i"], ["7i8h"], ["6i7i"]]);
+  for (const step of formation) {
+    assert.equal(position.sfen, step.initial);
+    position = play(position, step.accepted[0]!);
+    if (step.reply) position = play(position, step.reply);
+  }
+  for (const [file, rank, type] of [[7, 7, "bishop"], [9, 8, "lance"], [9, 9, "king"], [8, 8, "silver"],
+    [7, 9, "gold"], [2, 8, "rook"]] as const) {
+    const piece = position.board.at(new Square(file, rank));
+    assert.equal(piece?.color, BLACK);
+    assert.equal(piece?.type, type);
+  }
+  assert.equal(position.board.at(new Square(4, 2))?.type, "rook");
+  assert.equal(position.board.at(new Square(4, 2))?.color, WHITE);
+
+  const [defense, capture] = lesson.steps.slice(6);
+  assert(defense?.mistake && defense.reply && capture);
+  const threat = readPosition(defense.initial);
+  const tooEarly = play(threat, defense.mistake.usi);
+  const pawnCheck = play(tooEarly, "9f9g+");
+  assert(pawnCheck.checked);
+  const dragonCheck = play(play(pawnCheck, "9h9g"), "9b9g+");
+  assert(dragonCheck.checked);
+  assert.equal(dragonCheck.board.at(new Square(9, 7))?.type, "dragon");
+  assert.equal(findLegalMove(dragonCheck, "8h9g"), undefined);
+  const withoutBishop = dragonCheck.clone();
+  withoutBishop.board.remove(new Square(7, 5));
+  assert(findLegalMove(withoutBishop, "8h9g"), "the bishop supports the invading dragon");
+
+  const pawnTakes = play(threat, defense.accepted[0]!);
+  const rookRetakes = play(pawnTakes, defense.reply);
+  assert.equal(rookRetakes.sfen, capture.initial);
+  const safe = play(rookRetakes, capture.accepted[0]!);
+  assert.equal(safe.hand(BLACK).count("rook"), 1);
+  assert.equal(safe.board.at(new Square(8, 8))?.type, "king");
+});
+
 test("fourth-file rook lesson derives its four frames from a legal opening and both plans are playable", () => {
   const lesson = lessons.find(item => item.id === "opening-against-fourth-file")!;
   function follow(initial: Position, moves: readonly string[]) {

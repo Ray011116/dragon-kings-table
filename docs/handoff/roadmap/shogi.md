@@ -20,6 +20,12 @@ pnpm exec tsx scripts/shogi-game-analysis-android-smoke.ts <adb> <模拟器序�
 
 阶段 1 的逐手评分探针和第 2 批的桌面整局复盘都已在 Windows 上通过真实 YaneuraOu 验证。后续顺序见[总计划](README.md)。
 
+## 穴熊入门
+
+从「练习 → 将棋教程 → 围玉 → 穴熊入门」进入练习，课号为 `opening-anaguma@1`。课程使用先手居飞车对后手四间飞车的原创手顺，从标准开局可达的局面走 7七角、8八玉、9八香、9九玉、8八银、7九金。角与香先后让路，银封住玉走过的 8八，金在 7九接应银。前五次后手应手为固定示范。[将棋日本系列的穴熊构形](https://www.jti.co.jp/culture/shogi/guide/08/index.html) · [上野裕和讲解居飞车穴熊入城前的风险](https://book.mynavi.jp/shogi/detail/id=72959)
+
+九筋急攻例图中，若先提香，后手可让 9六步吃进 9七并升变王手，继续用香吃回还会遭遇有角保护的飞车升变。先用步处理 9六，再在示范应手后用留在 9九的香吃飞车。专项逐手验证两条路线、原开局和成形后的棋子位置，并检查课程归入「围玉」。`pnpm exec tsx --test --test-concurrency=2 tests/p3-training.test.ts` 的 15 项全部通过，`pnpm exec tsc --noEmit` 与 `git diff --check` 通过。Windows 原生冒烟已补进现有脚本，待统筹排期；Android 真机待验。
+
 ## 矢仓入门
 
 从「练习 → 将棋教程 → 矢仓入门」进入。先从标准开局可达的原创局面走出 6七金、7九玉、8八玉，完成 8八玉、7七银和 6七／7八双金的金矢仓。对方保持同样的两步边步时，可以先走 7九玉，再补 6七金。最后换到八筋急攻的局部例图，先补 7七银，再体验示范的步交换和用银吃飞车。如果先移玉，八筋交换后就没有棋子能在 8六吃回飞车。[将棋日本系列的矢仓构形](https://www.jti.co.jp/culture/shogi/guide/08/index.html) · [真田圭一的急战矢仓](https://book.mynavi.jp/bookstore-info_books_detail/?id=37628)
