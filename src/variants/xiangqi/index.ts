@@ -1,6 +1,7 @@
 import { boardMarkup, createPoints, drawPoints, focusPoint } from "./board";
 import { mountCpu } from "./cpu-view";
 import { mountDaily } from "./daily-view";
+import { liveAnalysisMarkup, mountLiveAnalysis } from "./live-analysis";
 import { mountPractice } from "./practice-view";
 import { mountRuleLessons } from "./rule-lessons-view";
 import { resultText, sideText } from "./record";
@@ -40,6 +41,7 @@ export function mount(root: HTMLElement, slot: Slot): () => void {
       ${boardMarkup(true)}
       <aside class="xq-info">
         <p class="xq-hint" aria-live="polite"></p>
+        ${liveAnalysisMarkup}
         <section class="xq-record"><h3>最近着法</h3><ol></ol><p>尚未走子</p></section>
         <details><summary>行棋与裁定</summary>
           <p>红先黑后。点选己方棋子，再点标记处落子。车走直线，炮隔一子吃子。马走日，直行第一步受阻便蹩腿。相、象走田，田心有子便塞眼，且须留在本方河岸。</p>
@@ -64,6 +66,9 @@ export function mount(root: HTMLElement, slot: Slot): () => void {
   let problem: "read" | "invalid" | "write" | null = null;
   let feedback = "";
   let closeExercise: (() => void) | undefined;
+  const analysis = mountLiveAnalysis(find(".xq-live-analysis"), () =>
+    view.hidden || dialog.open || problem === "invalid" || problem === "read" ? null : game,
+    render, "当前局面暂不可分析。");
 
   function save(next: XiangqiGame): boolean {
     try {
@@ -120,7 +125,9 @@ export function mount(root: HTMLElement, slot: Slot): () => void {
       feedback || (result ? (result.winner ? sideText(opposing(result.winner)) + "负。" : "相同局面已出现四次。") :
         piece ? (targets.size ? "已选" + sideText(turn) + nameOf[turn][piece.kind] + "，点标记处落子。" : "此子无合法着法，请另选棋子。") :
         checked ? "将军！请选择能够解围的着法。" : "点选" + sideText(turn) + "棋子查看可走位置。");
-    drawPoints(cells, position, { checked, last, selection: { point: selected, targets }, cursor: blocked || result ? undefined : cursor });
+    analysis.render();
+    drawPoints(cells, position, { checked, last, recommendation: analysis.recommendation,
+      selection: { point: selected, targets }, cursor: blocked || result ? undefined : cursor });
     const recent = history.slice(-6);
     record.replaceChildren(...recent.map((ply, i) => {
       const li = document.createElement("li");
@@ -140,6 +147,7 @@ export function mount(root: HTMLElement, slot: Slot): () => void {
     if (selected === point) selected = null;
     else if (game.position.board[point]?.side === game.position.turn) selected = point;
     else if (selected !== null && game.play(selected, point)) {
+      analysis.reset();
       selected = null;
       if (!save(game)) problem = "write";
     } else if (selected !== null) feedback = "此步不合法，请点标记处落子或改选棋子。";
@@ -154,15 +162,19 @@ export function mount(root: HTMLElement, slot: Slot): () => void {
     const open = activities.get(command ?? "");
     if (open && !closeExercise) {
       view.hidden = true;
+      analysis.reset();
+      render();
       closeExercise = open(root, () => {
         closeExercise?.();
         closeExercise = undefined;
         view.hidden = false;
+        render();
         button.focus();
       });
     } else if (command === "undo") {
       const previous = game.withoutLastMove();
       if (previous && save(previous)) {
+        analysis.reset();
         game = previous;
         selected = null;
         cursor = 64;
@@ -171,7 +183,11 @@ export function mount(root: HTMLElement, slot: Slot): () => void {
         feedback = "悔棋保存失败，棋局仍停在当前一手。请重试。";
       }
       render();
-    } else if (command === "restart") dialog.showModal();
+    } else if (command === "restart") {
+      analysis.reset();
+      dialog.showModal();
+      render();
+    }
     else if (command === "cancel") dialog.close();
     else if (command === "confirm") {
       const fresh = new XiangqiGame();
@@ -193,6 +209,7 @@ export function mount(root: HTMLElement, slot: Slot): () => void {
   }, { signal: listeners.signal });
   dialog.addEventListener("close", () => {
     dialog.querySelector("p")!.textContent = "确认后将覆盖当前中国象棋存档，由红方先行。";
+    render();
   }, { signal: listeners.signal });
   points.addEventListener("keydown", event => {
     cursor = focusPoint(event, cells, cursor);
@@ -201,6 +218,7 @@ export function mount(root: HTMLElement, slot: Slot): () => void {
   render();
   return () => {
     listeners.abort();
+    analysis.dispose();
     closeExercise?.();
     if (dialog.open) dialog.close();
     view.remove();
