@@ -4,7 +4,7 @@
 
 Android 前端通过 `go_katago_available` 查询 APK 是否提供本机 KataGo。提供时，人机应手、同屏和人机局面分析、棋谱分析和选边试走沿用 `go_review_search` 的原生队列。普通包和旧桥接继续使用基础电脑，保存的棋盘尺寸、执色、难度和悔棋暂停状态都能读取。若 Android 的实战原生搜索失败，本局继续用基础电脑并显示当前来源；已停在分叉上的棋谱也可以手动改用基础电脑。
 
-受控 Android IPC 测试覆盖能力缺失与可用、同屏与棋谱分析、人机与试走应手，以及原生搜索失败后的合法后备着。Windows 的实际 KataGo 搜索沿用下文预算。实体 Android 的原生搜索、内存和温度待按平台交接验证。 [Android IPC 前端测试](../../../tests/variant-go-android-browser.test.ts) · [Android 交接](../android.md)
+4 KiB 页 ARM64 真机使用三引擎包，完成 9／13／19 路人机应手、同屏和人机的局势分析与合法推荐标记。三种尺寸均返回黑方视角和 128 visits。另有受控 IPC 测试覆盖原生缺失和失败时的基础电脑。内存和温度待平台专项。 [Android IPC 前端测试](../../../tests/variant-go-android-browser.test.ts) · [真机样例](../android.md#三引擎预览包真机验收)
 
 公共导航试用版从「天元之桌」进入同屏对弈、九路入门教学和本桌棋谱。桌内归档复盘返回时保留筛选，竖屏的停着与走谱控制在底部。[五棋桌导航验收](table-shell.md)
 

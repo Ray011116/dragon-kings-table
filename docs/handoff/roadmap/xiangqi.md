@@ -244,6 +244,8 @@ pnpm exec tsx tests/xiangqi-live-analysis-windows-smoke.ts $exe
 
 ## Android 皮卡鱼能力接入
 
+三引擎预览在 4 KiB 页 ARM64 真机通过皮卡鱼人机应手、同屏和人机的红方视角评分与合法下一手标记。首次搜索后校验了手机上的 NNUE 缓存。 [真机样例](../android.md#三引擎预览包真机验收)
+
 Android 打开同屏、人机或棋谱复盘时调用 `xiangqi_pikafish_available`。只有返回布尔值 `true` 才启用原生皮卡鱼分析及电脑应手。查询期间仍可打开棋谱、旧续局和手动试走，电脑回合待本次查询完成后调度。返回 `false` 或接口缺失时显示本机暂无可用引擎，实战人机和复盘的人机试走使用原档位的基础电脑。查询为真、搜索失败时，人机仍回退到基础电脑，分析显示失败原因。
 
 同屏与人机分析、棋谱分析和试走共用原生 `xiangqi_review_search` 和 `cancel_table_analysis`。启用时继续发送完整 ICCS 历史，经过桌规校验才提交一手。探测回复到达时重新检查回合、页面和撤回暂停状态。已有续局和棋谱格式保持兼容，装带引擎的预览包后可重新打开旧档并使用新能力。Windows 与 macOS 使用原有桌面路径。

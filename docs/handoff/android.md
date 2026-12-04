@@ -1,5 +1,26 @@
 # Android 验证交接
 
+## 三引擎预览包真机验收
+
+2026-12-04，在 PNM-AN10（Android 17，原生 ARM64，4 KiB 内存页）安装下节的三引擎调试包。通过 360 × 806 CSS px 的竖屏 WebView 串行触控，测试时 WebView 离线。手机上原有的独立 QA 包与存档保持原样。
+
+| 游戏 | 原生应手 | 局势分析和下一手 |
+| --- | --- | --- |
+| 围棋 | KataGo v1.18.1 Eigen 和 g170 b6c96。执黑在 9、13、19 路分别落中心，白方应手约 0.83、0.91、2.29 秒 | 同屏和三种尺寸人机均返回黑方目差、胜率、128 visits 与合法棋盘标记。19 路人机样例为黑方 −3.8 目、43.2% |
+| 国际象棋 | Stockfish 19。标准档、执白，`1.e4` 后电脑用 `1...c5` 应手，约 0.59 秒 | 同屏和人机均显示行棋方视角、分数及起落点。人机样例为白方 `≤+37 cp`，推荐 `Nf3` |
+| 中国象棋 | Pikafish 2026-09-06 和同版 NNUE。标准档、执红，炮二平五后电脑合法应手，约 0.60 秒 | 同屏和人机均显示红方视角、评分候选和棋盘起落点。人机样例推荐马八进七，`+29 cp` |
+
+以上用时从触控到着法入档，只代表该轮样例。三桌的分析前后续局完全一致。独立 IPC 检查也确认三项能力为 `true`，并通过 KataGo 的 A9 限定搜索及 Stockfish 的 `d7d5` 限定搜索。首次启动搜索后，手机上的 KataGo 和皮卡鱼缓存权重 SHA-256 与包内校验值一致。16 KiB 设备、长局发热、归档复盘界面与后台取消留待平台专项。
+
+```powershell
+pnpm exec tsx scripts/android-engine-ipc-smoke.ts <adb> <真机序列号> com.ray011116.dragon_kings_table katago available
+pnpm exec tsx scripts/android-engine-ipc-smoke.ts <adb> <真机序列号> com.ray011116.dragon_kings_table stockfish available
+pnpm exec tsx scripts/android-engine-ipc-smoke.ts <adb> <真机序列号> com.ray011116.dragon_kings_table pikafish available
+pnpm exec tsx scripts/android-engine-play-smoke.ts <adb> <真机序列号> com.ray011116.dragon_kings_table
+```
+
+触控脚本从空的调试包存档开始，并写入三种练习用对局。 [真机界面脚本](../../scripts/android-engine-play-smoke.ts)
+
 ## 最新五桌调试包
 
 2026-12-04，构建源 `13dd0c4`。标准包和三引擎包均通过 APK v2 签名校验，应用名为「竜王の卓」，目标 ABI 为 `arm64-v8a`。
@@ -11,7 +32,7 @@
 
 两包均在 Android 17 x86_64 转译模拟器的 360 × 800 CSS px 视口通过同一套离线回归。覆盖导航与语言、四种棋的人机悔棋和继续、将棋 Worker 复盘推荐与试走、围棋续局与棋谱、日麻赛制与每日何切。三项原生引擎能力查询均返回 `false`，围棋、国际象棋和中国象棋的基础电脑均可应手。三引擎包的 KataGo ELF 与可复现候选的 SHA-256 一致。Windows 同版用真实 KataGo 验证 9／13／19 路的实战分析和原生 IPC，完整 TypeScript 299 项及 Rust 26 项通过。
 
-实体 ARM64 验收需覆盖首次离线搜索、复盘、后台取消、权重缓存和耗时。当前打包的 Stockfish 与皮卡鱼要求 4 KiB 页，KataGo 构建设定支持 4 KiB 和 16 KiB 页。 [五桌 Android 回归](../../scripts/five-table-android-smoke.ts) · [引擎 IPC 回归](../../scripts/android-engine-ipc-smoke.ts)
+4 KiB 页实体 ARM64 的对局、首次离线搜索和缓存见上节。当前打包的 Stockfish 与皮卡鱼要求 4 KiB 页，KataGo 构建设定支持 4 KiB 和 16 KiB 页。 [五桌 Android 回归](../../scripts/five-table-android-smoke.ts) · [引擎 IPC 回归](../../scripts/android-engine-ipc-smoke.ts)
 
 ## 基础对弈模拟器回归
 
