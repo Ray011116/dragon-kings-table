@@ -34,7 +34,7 @@ pnpm exec tsc --noEmit
 
 ## 阶段 3 · 归档局面分析与试走
 
-从「中国象棋 → 本桌棋谱 → 复盘」跳到想看的手数，再点「分析当前局面」。候选显示中文着法、变化、搜索深度和固定红方视角的 `cp` 或将杀分数。黑方行棋时反转原始分数和上下界。点击候选「试走」先走第一手，可用「续走候选」逐手继续，也可直接「自由试走」。返回正谱时恢复原局面。临时分支不写入棋谱库或实战续局。
+从「中国象棋 → 本桌棋谱 → 复盘」跳到想看的手数，再点「分析当前局面」。候选显示中文着法、变化、搜索深度和固定红方视角的 `cp` 或将杀分数。黑方行棋时反转原始分数和上下界。点击候选「试走」先走第一手，可用「续走候选」逐手继续，也可用「开始试走」直接进入。返回正谱时恢复原局面。临时分支不写入棋谱库或实战续局。
 
 每次搜索发送从标准开局到当前手的完整 ICCS 行棋历史，包含已经走过的临时分支。原生桥以 `position startpos moves ...` 设置局面，固定单线程、16 MiB Hash、30,000 节点和 MultiPV 3。换局面、退出复盘或点击取消都会向原生桥取消请求，迟到的结果会丢弃。候选的每手在提供试走前按桌规验证，超出桌规终局的后续着法不显示。引擎的重复局面分数只作为局面评估，本桌仍按第四次重复及单方长将规则裁定。原生分析支持最多 4,096 手历史。
 
@@ -170,6 +170,26 @@ pnpm exec tsx tests/xiangqi-cpu-windows-smoke.ts src-tauri/target/debug/dragon-k
 ```
 
 专项 47 项通过，全仓 248 项通过、1 项外置 Stockfish 测试跳过。Vite 生产构建和 Tauri 调试构建通过。
+
+## 棋谱试走与电脑应手
+
+从「中国象棋 → 本桌棋谱 → 复盘」定位任意仍可行棋的局面，在「试走方式」选双方自己走、我执红或我执黑，然后点「开始试走」。试走内可以逐次「撤回一手」，最早退到该次试走的起点。撤回电脑着法后，点「继续电脑落子」才开始新请求。点「返回正谱」回到原手数及只读棋面。切到另一正谱位置或退出复盘也会结束该分支。分支保留在本次复盘内存中。
+
+本桌从正谱前缀重建重复、长将与着法历史。分支的胜负按本桌规则裁定。电脑复用实战人机的皮卡鱼与基础电脑，搜索携带正谱及试走的完整 ICCS 前缀。撤回、返回正谱、跳到其他手数、退后台或卸载会取消不适用的请求，迟到回复不再落子。桌面皮卡鱼失败时使用基础电脑，Android 直接使用基础电脑。原 SQLite 棋谱和两个实战续局槽可以继续独立使用。
+
+Windows x64 调试版的 360 像素 WebView2 离线回归，实测红黑两方真实皮卡鱼应手、显式继续、手动吃子及撤回，并对比 SQLite 原谱及两个续局槽。使用下节官方 Pikafish 2026-09-06 Windows x86-64 universal 与同包权重，复用单线程、16 MiB Hash 和 30,000 节点。试走应手没有评分展示，复盘分析仍为红方视角。Chromium 验证 Android 基础电脑、Windows 模拟 IPC 迟到回包、重复终局重现与 304 像素布局。macOS、Android 真机及正式安装包尚未实测。
+
+```powershell
+$env:XIANGQI_REPLAY_BROWSER = 'C:/Program Files/Google/Chrome/Application/chrome.exe'
+pnpm exec tsx --test tests/variant-xiangqi*.test.ts
+pnpm test
+pnpm build
+pnpm tauri build --debug --no-bundle
+# 将官方 pikafish.exe 和 pikafish.nnue 放入 src-tauri/target/debug/engine/pikafish/
+pnpm exec tsx tests/xiangqi-trial-windows-smoke.ts src-tauri/target/debug/dragon-kings-table.exe
+```
+
+象棋专项 47 项通过，全仓 248 项通过、1 项外置 Stockfish 测试跳过。Vite 生产构建、Tauri 调试构建及原有 Windows 人机悔棋回归通过。
 
 ## 官方引擎与权重
 

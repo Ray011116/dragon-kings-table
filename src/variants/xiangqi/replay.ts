@@ -1,8 +1,9 @@
 import { invoke } from "@tauri-apps/api/core";
 import { boardMarkup, createPoints, drawPoints, focusPoint } from "./board";
+import { preferredCpu, searchCpu } from "./cpu-search";
 import { formatIccs, replayRecord, resultText, sideText } from "./record";
 import { gameAt, reviewCandidates, scoreText, type Candidate } from "./review-analysis";
-import { inCheck, legalMoves, nameOf, type Move, type XiangqiGame } from "./rules";
+import { inCheck, legalMoves, nameOf, type Move, type Side, type XiangqiGame } from "./rules";
 
 export function mountReplay(root: HTMLElement, raw: string): () => void {
   const { history, result, positions } = replayRecord(raw);
@@ -23,14 +24,26 @@ export function mountReplay(root: HTMLElement, raw: string): () => void {
           <button type="button" class="xq-command" data-xq-seek="next">下一手</button>
           <button type="button" class="xq-command" data-xq-seek="last">末局面</button>
         </div>
+        <section class="xq-analysis" aria-label="棋谱试走">
+          <div class="xq-analysis-controls">
+            <label class="xq-practice-picker" data-xq-trial-setup>试走方式<select data-xq-trial-seat>
+              <option value="both">双方自己走</option>
+              <option value="red">我执红，电脑执黑</option>
+              <option value="black">我执黑，电脑执红</option>
+            </select></label>
+            <button type="button" class="xq-command" data-xq-branch>开始试走</button>
+            <button type="button" class="xq-command" data-xq-branch-undo hidden>撤回一手</button>
+            <button type="button" class="xq-command" data-xq-branch-continue hidden>继续电脑落子</button>
+            <button type="button" class="xq-command" data-xq-return hidden>返回正谱</button>
+            <button type="button" class="xq-command" data-xq-branch-next hidden>续走候选</button>
+          </div>
+          <p data-xq-trial-status role="status"></p>
+        </section>
         <section class="xq-analysis">
           <h3>Pikafish 局面分析</h3>
           <div class="xq-analysis-controls">
             <button type="button" class="xq-command" data-xq-analyze>分析当前局面</button>
             <button type="button" class="xq-command" data-xq-cancel hidden>取消分析</button>
-            <button type="button" class="xq-command" data-xq-branch>自由试走</button>
-            <button type="button" class="xq-command" data-xq-return hidden>返回正谱</button>
-            <button type="button" class="xq-command" data-xq-branch-next hidden>续走候选</button>
           </div>
           <p data-xq-analysis-status role="status"></p>
           <ol class="xq-candidates" aria-label="候选着法"></ol>
@@ -52,6 +65,11 @@ export function mountReplay(root: HTMLElement, raw: string): () => void {
   const branchButton = view.querySelector<HTMLButtonElement>("[data-xq-branch]")!;
   const returnButton = view.querySelector<HTMLButtonElement>("[data-xq-return]")!;
   const nextButton = view.querySelector<HTMLButtonElement>("[data-xq-branch-next]")!;
+  const undoButton = view.querySelector<HTMLButtonElement>("[data-xq-branch-undo]")!;
+  const continueButton = view.querySelector<HTMLButtonElement>("[data-xq-branch-continue]")!;
+  const trialSetup = view.querySelector<HTMLElement>("[data-xq-trial-setup]")!;
+  const trialSeat = view.querySelector<HTMLSelectElement>("[data-xq-trial-seat]")!;
+  const trialStatus = view.querySelector("[data-xq-trial-status]")!;
   const analysisStatus = view.querySelector("[data-xq-analysis-status]")!;
   const choices = view.querySelector(".xq-candidates")!;
   const steps = history.map((ply, i) => {
@@ -74,6 +92,13 @@ export function mountReplay(root: HTMLElement, raw: string): () => void {
   let index = 0;
   let active: HTMLButtonElement | undefined;
   let branch: XiangqiGame | null = null;
+  let human: Side | null = null;
+  let cpuRequest: AbortController | null = null;
+  let cpuWaiting = false;
+  let cpuFailed = false;
+  let background = false;
+  let source = preferredCpu;
+  let trialNote = "";
   let plan: readonly Move[] = [];
   let selected: number | null = null;
   let cursor = 64;
@@ -83,15 +108,29 @@ export function mountReplay(root: HTMLElement, raw: string): () => void {
 
   const mainline = () => history.slice(0, index).map(ply => ply.move);
   const endingHere = () => branch ? branch.result : index === history.length ? result : null;
+  const computerTurn = () => branch !== null && human !== null && human !== branch.position.turn;
+  const ready = () => !background && !document.hidden;
 
-  function renderAnalysis() {
+  function renderTrial() {
     const ending = endingHere();
-    analyzeButton.disabled = requestId !== null || ending !== null;
-    cancelButton.hidden = requestId === null;
+    trialSetup.hidden = branch !== null;
+    trialSeat.disabled = ending !== null;
     branchButton.hidden = branch !== null;
     branchButton.disabled = ending !== null;
     returnButton.hidden = branch === null;
+    undoButton.hidden = branch === null;
+    undoButton.disabled = !branch || branch.history.length === index;
     nextButton.hidden = plan.length === 0;
+    continueButton.hidden = !computerTurn() || !!ending || !(cpuWaiting || cpuFailed);
+    continueButton.textContent = cpuFailed ? "重试电脑落子" : "继续电脑落子";
+    const mode = !branch ? "" : human ? "你执" + sideText(human) + " · 对手 · " + source : "双方自己走";
+    trialStatus.textContent = [mode, trialNote].filter(Boolean).join("。");
+  }
+
+  function renderAnalysis() {
+    const ending = endingHere();
+    analyzeButton.disabled = requestId !== null || ending !== null || computerTurn();
+    cancelButton.hidden = requestId === null;
     analysisStatus.textContent = requestId ? "正在分析当前局面…" :
       analysisNote || (ending ? "本桌规则已裁定终局。" : "");
     choices.replaceChildren(...candidates.map(candidate => {
@@ -131,15 +170,44 @@ export function mountReplay(root: HTMLElement, raw: string): () => void {
     round.textContent = branch ? "试走 · 第 " + index + " 手后" +
       (branchLength && last ? " · +" + branchLength + " 手 " + sideText(last.side) + last.text : "") :
       "第 " + index + " / " + history.length + " 手" + (last ? " · " + sideText(last.side) + last.text : " · 初始局面");
-    status.textContent = ending ? resultText(ending) : sideText(position.turn) + (checked ? "应将" : "行棋");
-    const interactive = branch !== null && ending === null;
+    status.textContent = ending ? resultText(ending) : computerTurn() ?
+      cpuRequest ? "电脑思考中…" : cpuWaiting ? "等待继续电脑落子" : !ready() ? "电脑已暂停" : "轮到电脑" :
+      sideText(position.turn) + (checked ? "应将" : "行棋");
+    const interactive = branch !== null && ending === null && !computerTurn();
     const targets = new Set(selected === null || !interactive ? [] :
       Array.from(legalMoves(position, selected), move => move[1]));
-    board.setAttribute("aria-label", branch ? "中国象棋试走局面" + (interactive ? "，方向键选择交点" : "，已终局") :
+    board.setAttribute("aria-label", branch ? "中国象棋试走局面" + (ending ? "，已终局" : interactive ? "，方向键选择交点" : "") :
       "中国象棋棋谱局面，红方在下");
     drawPoints(cells, position, {
       checked, last: last?.move, cursor: interactive ? cursor : undefined,
       selection: interactive ? { point: selected, targets } : undefined,
+    });
+  }
+
+  function render() { renderBoard(); renderTrial(); renderAnalysis(); }
+
+  function cancelCpu() {
+    const previous = cpuRequest;
+    cpuRequest = null;
+    previous?.abort();
+  }
+
+  function maybeCpu() {
+    if (!branch || branch.result || !computerTurn() || cpuRequest || cpuWaiting || cpuFailed || !ready()) return;
+    const game = branch;
+    const request = new AbortController();
+    cpuRequest = request;
+    render();
+    void searchCpu(game, request.signal).then(reply => {
+      if (!reply || cpuRequest !== request || branch !== game || !ready()) return;
+      cpuRequest = null;
+      source = reply.source;
+      if (reply.move) playBranch(reply.move);
+      else {
+        cpuFailed = true;
+        trialNote = "没有找到合法应手，可重试。";
+        render();
+      }
     });
   }
 
@@ -152,7 +220,7 @@ export function mountReplay(root: HTMLElement, raw: string): () => void {
   }
 
   async function analyzePosition() {
-    if (requestId || endingHere()) return;
+    if (requestId || endingHere() || computerTurn() || !ready()) return;
     const prefix = branch?.history.map(ply => ply.move) ?? mainline();
     const id = crypto.randomUUID();
     resetAnalysis();
@@ -179,12 +247,17 @@ export function mountReplay(root: HTMLElement, raw: string): () => void {
 
   function show(step: number) {
     index = Math.min(history.length, Math.max(0, step));
+    cancelCpu();
     branch = null;
+    human = null;
+    cpuWaiting = false;
+    cpuFailed = false;
+    source = preferredCpu;
+    trialNote = "";
     plan = [];
     selected = null;
     resetAnalysis();
-    renderBoard();
-    renderAnalysis();
+    render();
     const focus = document.activeElement;
     controls.forEach((button, i) => { button.disabled = i < 2 ? index === 0 : index === history.length; });
     if (controls.some(button => button === focus && button.disabled)) controls[index === 0 ? 2 : 1]!.focus();
@@ -201,18 +274,24 @@ export function mountReplay(root: HTMLElement, raw: string): () => void {
 
   function playBranch(move: Move, rest: readonly Move[] = []) {
     const game = branch ?? gameAt(mainline());
-    if (!game.play(...move)) { renderBoard(); return; }
+    if (!game.play(...move)) {
+      trialNote = "此步不合法，请选择标记处。";
+      renderTrial();
+      renderBoard();
+      return;
+    }
     branch = game;
-    plan = game.result ? [] : rest;
+    plan = game.result || human ? [] : rest;
+    trialNote = "";
     selected = null;
     cursor = move[1];
     resetAnalysis();
-    renderBoard();
-    renderAnalysis();
+    render();
+    maybeCpu();
   }
 
   function selectPoint(point: number) {
-    if (!branch || branch.result) return;
+    if (!branch || branch.result || computerTurn()) return;
     cursor = point;
     if (selected === point) selected = null;
     else if (branch.position.board[point]?.side === branch.position.turn) selected = point;
@@ -236,13 +315,39 @@ export function mountReplay(root: HTMLElement, raw: string): () => void {
       return;
     }
     if (button === branchButton) {
+      const seat = trialSeat.value;
+      human = seat === "red" || seat === "black" ? seat : null;
       branch = gameAt(mainline());
-      renderBoard();
-      renderAnalysis();
-      cells[cursor]!.focus();
+      if (computerTurn()) resetAnalysis();
+      render();
+      maybeCpu();
+      (computerTurn() ? returnButton : cells[cursor]!).focus();
       return;
     }
     if (button === returnButton) { show(index); branchButton.focus(); return; }
+    if (button === undoButton && branch && branch.history.length > index) {
+      cancelCpu();
+      branch = branch.withoutLastMove();
+      cpuFailed = false;
+      cpuWaiting = computerTurn();
+      trialNote = "已撤回一手";
+      plan = [];
+      selected = null;
+      cursor = branch?.history.at(-1)?.move[1] ?? 64;
+      resetAnalysis();
+      render();
+      (cpuWaiting ? continueButton : undoButton.disabled ? cells[cursor]! : undoButton).focus();
+      return;
+    }
+    if (button === continueButton) {
+      cpuWaiting = false;
+      cpuFailed = false;
+      trialNote = "";
+      render();
+      maybeCpu();
+      returnButton.focus();
+      return;
+    }
     if (button === nextButton && plan[0]) {
       playBranch(plan[0], plan.slice(1));
       (nextButton.hidden ? returnButton : nextButton).focus();
@@ -265,6 +370,19 @@ export function mountReplay(root: HTMLElement, raw: string): () => void {
       case "last": show(history.length); break;
     }
   }, { signal: listeners.signal });
+  function pause() {
+    background = true;
+    cancelCpu();
+    if (requestId) resetAnalysis();
+    render();
+  }
+  function resume() { background = false; render(); maybeCpu(); }
+  const listenerOptions = { signal: listeners.signal };
+  window.addEventListener("pagehide", pause, listenerOptions);
+  window.addEventListener("pageshow", resume, listenerOptions);
+  window.addEventListener("blur", pause, listenerOptions);
+  window.addEventListener("focus", resume, listenerOptions);
+  document.addEventListener("visibilitychange", () => { if (document.hidden) pause(); else resume(); }, listenerOptions);
   points.addEventListener("keydown", event => {
     cursor = focusPoint(event, cells, cursor);
   }, { signal: listeners.signal });
@@ -282,5 +400,5 @@ export function mountReplay(root: HTMLElement, raw: string): () => void {
   }, { signal: listeners.signal });
   root.replaceChildren(view);
   show(0);
-  return () => { resetAnalysis(); listeners.abort(); view.remove(); };
+  return () => { listeners.abort(); cancelCpu(); resetAnalysis(); view.remove(); };
 }

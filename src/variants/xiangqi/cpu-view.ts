@@ -1,13 +1,12 @@
 import { invoke } from "@tauri-apps/api/core";
-import { desktopReviewAnalysis } from "../../platform";
 import { RecordSlot } from "../record-slot";
 import { boardMarkup, createPoints, drawPoints, focusPoint } from "./board";
-import { basicMove, cpuStorageKey, engineMove, restoreCpu, saveCpu, type CpuMatch } from "./cpu";
-import { describeRecord, formatIccs, resultText, sideText } from "./record";
+import { cpuStorageKey, restoreCpu, saveCpu, type CpuMatch } from "./cpu";
+import { preferredCpu, searchCpu } from "./cpu-search";
+import { describeRecord, resultText, sideText } from "./record";
 import { XiangqiGame, inCheck, legalMoves, type Move, type Side } from "./rules";
 
 interface CpuOptions { onBack?: () => void }
-interface Request { id: string; match: CpuMatch; remote: boolean; timer?: number }
 const queuePrefix = cpuStorageKey + ".pending.";
 const seats = '<label class="xq-practice-picker">执子<select><option value="red">执红 · 先行</option><option value="black">执黑 · 后行</option></select></label>';
 
@@ -44,14 +43,12 @@ export function mountCpu(root: HTMLElement, { onBack }: CpuOptions = {}): () => 
   const points = get(".xq-points");
   const cells = createPoints(points);
   const dialog = get<HTMLDialogElement>("dialog");
-  const fallback = "基础电脑";
-  const preferred = desktopReviewAnalysis ? "皮卡鱼优先" : fallback;
   const initial = new XiangqiGame().position;
   let match: CpuMatch | null = null;
   let existing = false;
   let disposed = false;
   let paused = false;
-  let pending: Request | null = null;
+  let pending: AbortController | null = null;
   let cpuFailed = false;
   let archiveFailed = false;
   let saving = false;
@@ -59,7 +56,7 @@ export function mountCpu(root: HTMLElement, { onBack }: CpuOptions = {}): () => 
   let cursor = 64;
   let note = "";
   let archiveNote = "";
-  let source = preferred;
+  let source = preferredCpu;
 
   const records = new RecordSlot("xiangqi", localStorage, { describeRecord },
     (snapshot, info) => invoke("store_table_record", { variant: "xiangqi", snapshot, info }), () => {});
@@ -160,44 +157,27 @@ export function mountCpu(root: HTMLElement, { onBack }: CpuOptions = {}): () => 
   function cancel() {
     const request = pending;
     pending = null;
-    if (!request) return;
-    window.clearTimeout(request.timer);
-    if (request.remote) void invoke("cancel_table_analysis", { requestId: request.id }).catch(() => {});
+    request?.abort();
   }
 
   const ready = () => !disposed && !paused && !document.hidden && !dialog.open;
-  function finish(request: Request, move: Move | null, opponent: string) {
-    if (pending !== request || match !== request.match || !ready()) return;
-    pending = null;
-    source = opponent;
-    if (!move) {
-      note = "没有找到可提交的电脑着法。";
-      cpuFailed = true;
-    } else if (!apply(move)) cpuFailed = true;
-    render();
-  }
-
   function maybePlay() {
     if (!match || match.game.result || match.waitAfterUndo || match.human === match.game.position.turn || pending || cpuFailed || !ready()) return;
-    const request: Request = { id: crypto.randomUUID(), match, remote: desktopReviewAnalysis };
+    const current = match;
+    const request = new AbortController();
     pending = request;
-    source = preferred;
+    source = preferredCpu;
     render();
-    const playBasic = (label: string) => {
-      if (pending !== request || !ready()) return;
-      request.remote = false;
-      request.timer = window.setTimeout(() => {
-        if (pending === request && ready()) finish(request, basicMove(request.match.game), label);
-      }, 0);
-    };
-    if (!request.remote) { playBasic(fallback); return; }
-    const moves = match.game.history.map(ply => formatIccs(ply.move));
-    void invoke<string[]>("xiangqi_review_search", { moves, requestId: request.id }).then(lines => {
-      if (pending !== request || !ready()) return;
-      const move = engineMove(lines, request.match.game);
-      if (move) finish(request, move, "皮卡鱼");
-      else playBasic(fallback + "（皮卡鱼未给出合法应手）");
-    }).catch(() => playBasic(fallback + "（皮卡鱼不可用）"));
+    void searchCpu(current.game, request.signal).then(reply => {
+      if (!reply || pending !== request || match !== current || !ready()) return;
+      pending = null;
+      source = reply.source;
+      if (!reply.move) {
+        note = "没有找到可提交的电脑着法。";
+        cpuFailed = true;
+      } else if (!apply(reply.move)) cpuFailed = true;
+      render();
+    });
   }
 
   function undo() {
@@ -210,7 +190,7 @@ export function mountCpu(root: HTMLElement, { onBack }: CpuOptions = {}): () => 
       cpuFailed = false;
       selected = null;
       cursor = 64;
-      source = preferred;
+      source = preferredCpu;
       note = "已撤回最后一手。";
     } catch { note = "悔棋保存失败，棋局仍停在当前一手。请重试。"; }
     render();
@@ -229,7 +209,7 @@ export function mountCpu(root: HTMLElement, { onBack }: CpuOptions = {}): () => 
     try {
       persist({ human: seat === "black" ? "black" : "red", game: new XiangqiGame() });
       cpuFailed = false;
-      source = preferred;
+      source = preferredCpu;
       selected = null;
       cursor = 64;
     } catch { note = "人机开局未保存。请重试。"; }
