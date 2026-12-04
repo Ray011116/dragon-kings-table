@@ -21,9 +21,9 @@ Shogi, Go, chess and xiangqi offer single-move undo in local and CPU play. If un
 
 Use **保存本局棋谱** for an in-progress snapshot and **本桌棋谱** to replay local records. Completed games are archived automatically. The library accepts PGN or FEN for chess, a documented SGF mainline subset for Go, and ICCS moves for xiangqi. Riichi replays show the human player's information at each decision. Shogi, Go, chess and xiangqi let you choose either side against a computer from a replay position, then return to the original game. [Library and review handoff](docs/handoff/roadmap/library-and-review.md)
 
-Desktop replay can analyze chess with Stockfish, Go with KataGo, and xiangqi with Pikafish. Go and xiangqi also offer position analysis and legal recommendations in local and CPU play. The engine and its weights are local resources. [KataGo setup](docs/handoff/roadmap/go.md) · [Pikafish setup](docs/handoff/roadmap/xiangqi.md)
+Desktop chess, Go and xiangqi offer position analysis and legal recommendations in replay, local games and CPU games. These tables use Stockfish, KataGo and Pikafish with local engine resources. [KataGo setup](docs/handoff/roadmap/go.md) · [Pikafish setup](docs/handoff/roadmap/xiangqi.md)
 
-Desktop CPU play uses local Stockfish, KataGo and Pikafish for chess, Go and xiangqi. Android uses built-in offline opponents for these three games. The app identifies the active opponent. Local and CPU games have separate resume slots for shogi, chess, Go and xiangqi.
+The standard Android build uses built-in offline opponents for chess, Go and xiangqi. Optional ARM64 engine previews must pass the app’s capability check. The app identifies the active opponent. Local and CPU games have separate resume slots for shogi, chess, Go and xiangqi. [Android engine builds](docs/handoff/android.md)
 
 To move records for Go, chess, xiangqi and mahjong, open **Settings → Local data and backups → Four-table backup**. The JSON includes the record libraries and original table resume slots. For unfinished Go, chess and xiangqi CPU games, first save a copy to the table’s record library for replay on the destination. Preview and confirm the import. Occupied resume slots keep the local game, and incoming games remain available for replay. The shogi archive has its own controls on the same page.
 

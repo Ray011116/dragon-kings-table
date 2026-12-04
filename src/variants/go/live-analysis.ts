@@ -1,6 +1,4 @@
-import { android } from "../../platform";
 import { goAnalysisTransport } from "./analysis-transport";
-import { selectGoCpu } from "./basic-cpu";
 import { button } from "./board-ui";
 import { createReviewAnalysis, reviewBoundary } from "./review-analysis";
 import type { Game } from "./rules";
@@ -16,7 +14,6 @@ export function mountLiveAnalysis(panel: HTMLElement, options: {
   changed(): void;
 }) {
   const { game, unavailable, changed } = options;
-  const basic = selectGoCpu(android, navigator.userAgent) === "basic";
   const controller = new AbortController();
   const events = { signal: controller.signal };
   const analysis = createReviewAnalysis(goAnalysisTransport, changed);
@@ -28,8 +25,7 @@ export function mountLiveAnalysis(panel: HTMLElement, options: {
   const output = panel.querySelector<HTMLElement>("[data-go-live-analysis-status]")!;
 
   function blocked(position: Game) {
-    return reviewBoundary(position, "live") ?? unavailable() ??
-      (basic ? "此平台尚无本机 KataGo 分析，可继续使用基础电脑对弈。" : null);
+    return reviewBoundary(position, "live") ?? unavailable();
   }
   function render() {
     const position = game();

@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { android } from "../../platform";
-import { goAnalysisTransport } from "./analysis-transport";
-import { playBasic, selectGoCpu } from "./basic-cpu";
+import { goAnalysisTransport, kataGoUnavailable, watchKataGo } from "./analysis-transport";
+import { playBasic } from "./basic-cpu";
 import { boardHtml, button, counts, moveBoardFocus, stats, toggleZoom } from "./board-ui";
 import { advanceCpuMatch, cpuDifficultyNames, createCpuOpponent, createKataGoPlayer, goCpuStorageKey, isCpuTurn,
   newCpuMatch, restoreCpuMatch, saveCpuMatch, undoCpuMatch, type CpuDifficulty, type CpuMatch } from "./cpu";
@@ -48,7 +48,6 @@ const archive = (snapshot: string) => invoke<number>("store_table_record", {
 
 export function mountCpu(root: HTMLElement, options: GoCpuOptions = {}): () => void {
   const storage = options.storage ?? localStorage;
-  const basic = selectGoCpu(android, navigator.userAgent) === "basic";
   const view = document.createElement("section");
   view.className = "go-table go-cpu";
   view.innerHTML = `<header class="go-heading"><h1>围棋人机对弈</h1><p data-go-cpu-summary></p>
@@ -66,6 +65,7 @@ export function mountCpu(root: HTMLElement, options: GoCpuOptions = {}): () => v
   let match: CpuMatch | null = null;
   let existing = false;
   let message = "";
+  let engineFailed = false;
   let saving = false;
   let disposed = false;
   let setup: Setup = { size: 9, human: black, difficulty: "standard" };
@@ -82,9 +82,14 @@ export function mountCpu(root: HTMLElement, options: GoCpuOptions = {}): () => v
     message = "读取人机存档失败，重新开局前会确认覆盖。";
   }
   let cursor = match?.game.last ?? center(match?.game.size ?? setup.size);
+  const controller = new AbortController();
+  const available = watchKataGo(controller.signal, () => {
+    render();
+    maybePlay();
+  });
   const analysis = mountLiveAnalysis(get("[data-go-live-analysis]"), {
     game: () => match?.game ?? null,
-    unavailable: () => isCpuTurn(match) ? "请在自己的回合分析局面。" : null,
+    unavailable: () => kataGoUnavailable(available()) ?? (isCpuTurn(match) ? "请在自己的回合分析局面。" : null),
     changed: render,
   });
 
@@ -94,23 +99,32 @@ export function mountCpu(root: HTMLElement, options: GoCpuOptions = {}): () => v
     analysis.reset();
     match = next;
     existing = true;
-    message = "";
+    message = engineFailed ? "本机 KataGo 未完成搜索，已切换到基础电脑。" : "";
   }
+  const kataGo = createKataGoPlayer(goAnalysisTransport);
   const opponent = createCpuOpponent({
     match: () => disposed ? null : match,
-    player: basic ? playBasic : createKataGoPlayer(goAnalysisTransport),
+    async player(...args) {
+      if (!available() || engineFailed) return playBasic(...args);
+      try { return await kataGo(...args); }
+      catch (error) {
+        if (!android || args[2].aborted) throw error;
+        engineFailed = true;
+        return playBasic(...args);
+      }
+    },
     commit: persist,
     changed: render,
   });
   function maybePlay() {
-    if (!disposed && !dialog.open && !document.hidden) void opponent.play();
+    if (!disposed && available() !== null && !dialog.open && !document.hidden) void opponent.play();
   }
 
   function drawBoard() {
     const game = match?.game ?? empty;
     const evaluated = game.phase === "review" || game.phase === "scored" ? score(game) : undefined;
     get("[data-go-cpu-summary]").textContent =
-      `${game.size} 路 · ${basic ? "基础电脑" : "本机 KataGo"} · ${cpuDifficultyNames[match?.difficulty ?? setup.difficulty]}`;
+      `${game.size} 路 · ${available() === null ? "正在检查引擎" : available() && !engineFailed ? "本机 KataGo" : "基础电脑"} · ${cpuDifficultyNames[match?.difficulty ?? setup.difficulty]}`;
     get("[data-go-cpu-board-name]").textContent = `${game.size} 路棋盘`;
     board.innerHTML = boardHtml(game, !!match && !isCpuTurn(match), cursor, evaluated, analysis.recommendations());
     return evaluated;
@@ -190,6 +204,8 @@ export function mountCpu(root: HTMLElement, options: GoCpuOptions = {}): () => v
   function start({ human, size, difficulty }: Setup) {
     try {
       persist(newCpuMatch(human, size, difficulty));
+      engineFailed = false;
+      message = "";
       cursor = center(size);
     } catch (error) {
       message = error instanceof Error ? error.message : String(error);
@@ -259,7 +275,6 @@ export function mountCpu(root: HTMLElement, options: GoCpuOptions = {}): () => v
       case "save-cpu": void saveRecord(); break;
     }
   }
-  const controller = new AbortController();
   const events = { signal: controller.signal };
   view.addEventListener("click", click, events);
   controls.addEventListener("change", () => {

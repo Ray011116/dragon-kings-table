@@ -1,7 +1,6 @@
 import "./go.css";
-import { android } from "../../platform";
-import { goAnalysisTransport } from "./analysis-transport";
-import { playBasic, selectGoCpu } from "./basic-cpu";
+import { goAnalysisTransport, kataGoUnavailable, watchKataGo } from "./analysis-transport";
+import { playBasic } from "./basic-cpu";
 import { boardHtml, button, counts, moveBoardFocus, stats, toggleZoom } from "./board-ui";
 import { createCpuOpponent, createKataGoPlayer, isCpuTurn } from "./cpu";
 import { mountLessons } from "./lesson-ui";
@@ -64,9 +63,11 @@ export function mount(root: HTMLElement, slot: Slot): () => void {
   const dialog = get<HTMLDialogElement>("dialog");
   const controls = get<HTMLElement>("[data-go-controls]");
   const feedback = get<HTMLElement>(".go-feedback");
+  const engineCheck = new AbortController();
+  const available = watchKataGo(engineCheck.signal, render);
   const analysis = mountLiveAnalysis(get("[data-go-live-analysis]"), {
     game: () => view.hidden ? null : game,
-    unavailable: () => null,
+    unavailable: () => kataGoUnavailable(available()),
     changed: render,
   });
   function showMessage(text: string) {
@@ -232,6 +233,7 @@ export function mount(root: HTMLElement, slot: Slot): () => void {
   view.addEventListener("keydown", keydown);
   render();
   return () => {
+    engineCheck.abort();
     view.removeEventListener("click", click);
     view.removeEventListener("change", change);
     view.removeEventListener("keydown", keydown);
@@ -278,7 +280,6 @@ function comparisonHTML(comparison: MoveComparison) {
 
 export function mountReplay(root: HTMLElement, raw: string): () => void {
   const replay = replayRecord(raw);
-  const defaultEngine = selectGoCpu(android, navigator.userAgent);
   const view = document.createElement("section");
   view.className = "go-table go-replay";
   view.innerHTML = `<header class="go-heading"><h1>围棋复盘</h1><p>只读棋谱</p></header>
@@ -304,7 +305,7 @@ export function mountReplay(root: HTMLElement, raw: string): () => void {
         <option value="manual">双方自己下</option><option value="1">我执黑，电脑执白</option>
         <option value="2">我执白，电脑执黑</option></select></label>
       <label class="go-select" data-go-trial-engine-field hidden>电脑<select data-go-trial-engine>
-        ${defaultEngine === "katago" ? '<option value="katago">本机 KataGo</option>' : ""}
+        <option value="katago">本机 KataGo</option>
         <option value="basic">基础电脑</option></select></label>
     </div><div class="go-actions">
     ${button("trial", "开始试走")}${button("trial-pass", "试走停着")}${button("trial-undo", "撤回一手")}
@@ -341,7 +342,7 @@ export function mountReplay(root: HTMLElement, raw: string): () => void {
   const output = get<HTMLElement>("[data-go-analysis-output]");
   let step = 0;
   let trial: ReplayTrial | null = null;
-  let engine = defaultEngine;
+  let engine: "basic" | "katago" = "basic";
   let cursor = Math.floor(replay.seek(0).board.length / 2);
   let feedback = "";
   const analysis = createReviewAnalysis(goAnalysisTransport, render);
@@ -353,6 +354,18 @@ export function mountReplay(root: HTMLElement, raw: string): () => void {
     commit(next) { trial = next; analysis.reset(); },
     changed: render,
   });
+  const controller = new AbortController();
+  const available = watchKataGo(controller.signal, () => {
+    updateTrialEngines();
+    render();
+  });
+
+  function updateTrialEngines() {
+    const kataGoOption = trialEngine.querySelector<HTMLOptionElement>('[value="katago"]')!;
+    const canUseKataGo = available() === true;
+    kataGoOption.hidden = kataGoOption.disabled = !canUseKataGo;
+    if (!trial) trialEngine.value = canUseKataGo ? "katago" : "basic";
+  }
 
   function maybePlay() {
     if (!document.hidden) void opponent.play();
@@ -386,9 +399,9 @@ export function mountReplay(root: HTMLElement, raw: string): () => void {
     const upcoming = trial ? null : recordedMove(base, replay.nextAction(step));
     const state = analysis.state;
     const pending = state.status === "pending";
-    analyze.disabled = pending || blocked !== null || waiting;
+    analyze.disabled = pending || blocked !== null || waiting || available() !== true;
     analyze.textContent = pending ? "正在分析…" : "KataGo 分析";
-    compare.disabled = pending || !upcoming;
+    compare.disabled = pending || !upcoming || available() !== true;
     comparisonHint.textContent = blocked ? "" : trial ? "返回原谱后可比较正谱下一手。" :
       upcoming ? "" : "此处没有可比较的正谱下一手。";
     cancel.hidden = !pending;
@@ -404,7 +417,7 @@ export function mountReplay(root: HTMLElement, raw: string): () => void {
     trialRetry.hidden = !computer || cpuState.status !== "error";
     trialBasic.hidden = trialRetry.hidden || engine === "basic";
     clearTrial.hidden = !trial;
-    analysisNotice.textContent = blocked ?? (waiting ? "电脑应手期间暂停分析。" : feedback);
+    analysisNotice.textContent = blocked ?? (waiting ? "电脑应手期间暂停分析。" : kataGoUnavailable(available()) ?? feedback);
     trialNotice.textContent = cpuState.status === "error" ? `电脑落子失败。${cpuState.message}` : "";
     trialNotice.hidden = !trialNotice.textContent;
     output.replaceChildren();
@@ -522,7 +535,7 @@ export function mountReplay(root: HTMLElement, raw: string): () => void {
       case "cancel-analysis": analysis.reset(); render(); analyze.focus(); break;
       case "trial":
         analysis.reset();
-        engine = trialEngine.value === "katago" ? "katago" : "basic";
+        engine = available() && trialEngine.value === "katago" ? "katago" : "basic";
         trial = startReplayTrial(replay.seek(step), trialSeat.value === "1" ? black : trialSeat.value === "2" ? white : null);
         feedback = "";
         render();
@@ -552,7 +565,6 @@ export function mountReplay(root: HTMLElement, raw: string): () => void {
     opponent.reset();
     render();
   }
-  const controller = new AbortController();
   const events = { signal: controller.signal };
   view.addEventListener("click", click, events);
   board.addEventListener("keydown", keydown, events);
@@ -564,6 +576,7 @@ export function mountReplay(root: HTMLElement, raw: string): () => void {
     if (document.hidden) suspend();
     else maybePlay();
   }, events);
+  updateTrialEngines();
   render();
   root.replaceChildren(view);
   return () => {
