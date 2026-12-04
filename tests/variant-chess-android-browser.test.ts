@@ -1,0 +1,198 @@
+import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
+import { mkdtemp, rm } from "node:fs/promises";
+import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { test } from "node:test";
+import { promisify } from "node:util";
+import { build } from "vite";
+
+const browser = process.env.CHESS_ANDROID_BROWSER;
+const fixture = String.raw`
+import { mount, mountCpu, mountReplay, importRecord } from "/src/variants/chess/index.ts";
+import { cpuSlotKey } from "/src/variants/chess/cpu.ts";
+
+const root = document.querySelector("main");
+const output = document.querySelector("output");
+const searches = [];
+let available = false;
+let probes = 0;
+window.__TAURI_INTERNALS__ = {
+  invoke: async (command, args) => {
+    if (command === "chess_stockfish_available") { probes++; return available; }
+    if (command === "chess_review_search") return new Promise(resolve => searches.push({ args, resolve }));
+    throw new Error("Unexpected IPC " + command);
+  }
+};
+const get = selector => root.querySelector(selector);
+const eq = (actual, expected, what) => { if (actual !== expected) throw new Error(what + ": " + actual + " !== " + expected); };
+const tick = (ms = 0) => new Promise(resolve => setTimeout(resolve, ms));
+async function until(check, what) {
+  for (let attempt = 0; attempt < 80; attempt++) {
+    if (check()) return;
+    await tick(10);
+  }
+  throw new Error("Timeout: " + what);
+}
+const click = selector => {
+  const button = get(selector);
+  if (!button || button.disabled) throw new Error("Disabled/missing button " + selector);
+  button.click();
+};
+const cmd = id => click('[data-chess-cmd="' + id + '"]');
+const cpu = id => click('[data-chess-cpu-action="' + id + '"]');
+const play = (from, to) => [from, to].forEach(square => click('[data-chess-square="' + square + '"]'));
+const result = () => get("[data-chess-live-result]");
+const reply = (req, move, score = "cp 22") => req.resolve(["info depth 9 score " + score + " pv " + move, "bestmove " + move]);
+const cpuSaved = () => JSON.parse(localStorage.getItem(cpuSlotKey));
+const cpuMoves = () => JSON.parse(cpuSaved().snapshot).moves;
+const visibility = hidden => {
+  Object.defineProperty(document, "hidden", { configurable: true, value: hidden });
+  document.dispatchEvent(new Event("visibilitychange"));
+};
+
+void (async () => { try {
+  let saved = null;
+  const slot = { read: () => saved, write: value => { saved = value; } };
+  const record = importRecord("1. e4 e5 2. Nf3 *");
+  visibility(false);
+  let unmount = mount(root, slot);
+  await tick();
+  eq(probes, 1, "Android asks its own availability command");
+  eq(get('[data-chess-cmd="live-analyze"]'), null, "unavailable live analysis");
+  play("e2", "e4");
+  eq(JSON.parse(saved).moves.length, 1, "offline same-screen moves remain playable");
+  unmount();
+  unmount = mountReplay(root, record);
+  await tick();
+  click('[data-chess-ply="1"]');
+  eq(get('[data-chess-ply="1"]').getAttribute("aria-current"), "step", "offline replay can seek");
+  eq(get('[data-chess-cmd="analyze"]'), null, "offline replay shows unavailable");
+  unmount();
+  unmount = mountCpu(root);
+  await tick();
+  eq(get('[data-chess-cpu-action="engine-stockfish"]'), null, "no engine option without native assets");
+  cpu("start-b");
+  await until(() => cpuMoves().length === 1, "offline basic computer");
+  eq(cpuSaved().engine, "basic", "new offline CPU uses basic");
+  unmount();
+  const fallback = { ...cpuSaved(), engine: "stockfish", snapshot: JSON.stringify({ version: 1, moves: [], decision: null, cursor: 0 }) };
+  localStorage.setItem(cpuSlotKey, JSON.stringify(fallback));
+  unmount = mountCpu(root);
+  await until(() => cpuMoves().length === 1, "existing engine preference still plays without native capability");
+  eq(root.textContent.includes("本局暂用基础电脑"), true, "fallback source is explicit");
+  eq(cpuSaved().engine, "stockfish", "fallback preserves the preferred source");
+  eq(searches.length, 0, "offline modes never call the search bridge");
+  unmount();
+
+  available = true;
+  unmount = mount(root, slot);
+  await until(() => get('[data-chess-cmd="live-analyze"]'), "Android live analysis after probing");
+  cmd("live-analyze");
+  await until(() => searches.length === 1, "live native bridge request");
+  eq(searches[0].args.moves.join(), "e2e4", "match prefix sent");
+  const before = saved;
+  reply(searches[0], "e7e5", "cp -22 upperbound");
+  await until(result, "legal recommendation");
+  eq(result().textContent.includes("黑方视角 · ≤-22 cp · 推荐 e5"), true, "side, bound and SAN shown");
+  eq(get('[data-chess-recommendation="from"]').dataset.chessSquare, "e7", "suggestion origin");
+  eq(get('[data-chess-recommendation="to"]').dataset.chessSquare, "e5", "suggestion destination");
+  eq(saved, before, "analysis does not play the move");
+  cmd("live-analyze");
+  await until(() => searches.length === 2, "response to be invalidated by undo");
+  cmd("undo");
+  reply(searches[1], "e7e5");
+  await tick();
+  eq(result(), null, "undo clears previous result and rejects pending one");
+  unmount();
+
+  localStorage.removeItem(cpuSlotKey);
+  unmount = mountCpu(root);
+  await until(() => get('[data-chess-cpu-action="engine-stockfish"]'), "Android native engine option");
+  eq(get('[data-chess-cpu-action="engine-stockfish"]').getAttribute("aria-pressed"), "true", "native source defaults when available");
+  cpu("start-w");
+  cpu("live-analyze");
+  await until(() => searches.length === 3, "first analysis occupies the native queue");
+  play("e2", "e4");
+  await tick(180);
+  eq(searches.length, 3, "CPU waits for outstanding analysis to release Stockfish");
+  reply(searches[2], "d2d4");
+  await until(() => searches.length === 4, "native CPU searches after releasing analysis");
+  eq(searches[3].args.moves.join(), "e2e4", "CPU sees only actual history");
+  eq(result(), null, "CPU transition invalidates analysis");
+  reply(searches[3], "e7e5");
+  await until(() => cpuMoves().length === 2, "Android Stockfish move applied");
+  cpu("live-analyze");
+  await until(() => searches.length === 5, "CPU analysis before backgrounding");
+  visibility(true);
+  reply(searches[4], "g1f3");
+  await tick();
+  visibility(false);
+  eq(result(), null, "backgrounded analysis is discarded");
+  unmount();
+
+  unmount = mountReplay(root, record);
+  await until(() => get('[data-chess-cmd="analyze"]'), "archive Stockfish enabled");
+  click('[data-chess-ply="1"]');
+  cmd("analyze");
+  await until(() => searches.length === 6, "Android archive analysis");
+  reply(searches[5], "e7e5");
+  await until(() => get(".ch-analysis-result"), "archive analysis result");
+  cmd("branch");
+  cmd("branch-white");
+  await until(() => searches.length === 7, "Android branch uses Stockfish");
+  eq(searches[6].args.moves.join(), "e2e4", "branch preserves root history");
+  visibility(true);
+  reply(searches[6], "c7c5");
+  await tick();
+  eq(get(".ch-status").textContent.includes("试走 0 手"), true, "background branch discards late CPU move");
+  cmd("mainline");
+  visibility(false);
+  eq(get('[data-chess-ply="1"]').getAttribute("aria-current"), "step", "return restores archive cursor");
+  unmount();
+  output.dataset.result = "pass";
+} catch (error) {
+  output.textContent = error.message;
+  output.dataset.result = "fail";
+} })();
+`;
+
+test("Android chess frontend uses controlled availability and Stockfish IPC", { skip: !browser, timeout: 25000 }, async () => {
+  const entry = "virtual:chess-android-smoke";
+  const result = await build({
+    configFile: false, logLevel: "silent",
+    define: { "import.meta.env.TAURI_ENV_PLATFORM": '"android"' },
+    plugins: [{ name: "chess-android-smoke", resolveId: id => id === entry ? "\0" + entry : undefined,
+      load: id => id === "\0" + entry ? fixture : undefined }],
+    build: { write: false, rollupOptions: { input: entry, output: { entryFileNames: "fixture.js" } } },
+  });
+  assert.ok("output" in result);
+  const files = new Map(result.output.map(file => ["/" + file.fileName, file.type === "chunk" ? file.code : file.source]));
+  const css = [...files.keys()].find(path => path.endsWith(".css"));
+  assert.ok(css);
+  files.set("/", `<!DOCTYPE html><html lang="zh-CN"><meta charset="utf-8"><link rel="stylesheet" href="${css}"><main></main><output></output><script type="module" src="/fixture.js"></script></html>`);
+  const server = createServer((req, res) => {
+    const path = req.url ?? "/";
+    const body = files.get(path);
+    res.writeHead(body === undefined ? 404 : 200, {
+      "Content-Security-Policy": "default-src 'self'; style-src 'self'",
+      "Content-Type": path.endsWith(".css") ? "text/css" : path.endsWith(".js") ? "application/javascript" : "text/html; charset=utf-8",
+    }).end(body);
+  });
+  const scratch = resolve(tmpdir());
+  const profile = await mkdtemp(join(scratch, "chess-android-smoke-"));
+  try {
+    await new Promise<void>((ok, reject) => { server.once("error", reject); server.listen(0, "127.0.0.1", ok); });
+    const address = server.address();
+    assert.ok(address && typeof address === "object");
+    const { stdout } = await promisify(execFile)(browser!, ["--headless", "--disable-gpu", "--no-first-run", "--no-default-browser-check", "--dump-dom",
+      "--virtual-time-budget=5000", "--user-data-dir=" + profile, "http://127.0.0.1:" + address.port], { timeout: 18000, windowsHide: true });
+    assert.match(stdout, /<output data-result="pass"><\/output>/, stdout.match(/<output[^>]*>.*?<\/output>/)?.[0] ?? stdout);
+  } finally {
+    server.closeAllConnections();
+    server.close();
+    assert.equal(dirname(profile), scratch);
+    await rm(profile, { recursive: true, force: true, maxRetries: 4 });
+  }
+});

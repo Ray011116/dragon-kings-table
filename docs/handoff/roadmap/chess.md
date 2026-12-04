@@ -165,7 +165,7 @@ Windows 11 x64 Debug 和 WebView2 原生通过。使用模拟断网完成三课�
 
 在国际象棋桌点击「人机对弈」，选择执白或执黑。执黑时棋盘翻转，电脑先走。可以暂停、查看本局任意一步，再回到最新继续；关闭应用后重新进入同一入口即可续局。通过「重新开局」和执棋方选择确认覆盖人机续局。同屏对局继续使用原续局槽，旧棋谱和 PGN 入口照常可用。
 
-Windows 和 macOS 优先用本机 Stockfish。人机复用桌面 `chess_review_search` 命令的 30,000 节点、单线程和 MultiPV 1 搜索，提交标准起局 FEN 与坐标走法历史，仅从当前合法着中采用 `bestmove`。引擎缺失时界面显示原生错误及路径，可手动选择「改用基础电脑」。Android 默认使用「基础电脑 · 本机离线」，以 chess.js 合法着为候选并用两层搜索、子力和中心位置估值择着。暂停、翻谱、离桌或重开会丢弃过期应手；已启动的原生搜索在现有预算或超时内结束。[官方 Stockfish 19 发布](https://github.com/official-stockfish/Stockfish/releases/tag/sf_19)
+Windows 和 macOS 优先用本机 Stockfish。人机复用 `chess_review_search` 命令的 30,000 节点、单线程和 MultiPV 1 搜索，提交标准起局 FEN 与坐标走法历史。桌面引擎缺失时显示原生错误及路径，可手动选择「改用基础电脑」。Android 根据本机能力启用 Stockfish。没有本机资源时使用「基础电脑 · 本机离线」。暂停、翻谱、离桌或重开会丢弃过期应手，已启动的原生搜索在现有预算或超时内结束。[官方 Stockfish 19 发布](https://github.com/official-stockfish/Stockfish/releases/tag/sf_19)
 
 将死和规则和棋沿用 ChessMatch。玩家可手动保存已走棋谱，终局会尝试自动归档；入库失败时可重试。归档保存在本桌 SQLite 棋谱库，可在归档复盘或导出 PGN。「人机对弈」使用独立本地续局槽，四桌备份可带走已归档的人机棋谱，活跃人机槽当前仅在本机保留。人机从标准起始局面开局，难度选项见后文。公共路由可从国际象棋模块调用 `mountCpu(root)` 获取卸载函数，并用 `hasUnfinishedCpu()` 判断是否有可续的人机对局。
 
@@ -210,7 +210,7 @@ pnpm exec tsx tests/chess-cpu-windows-smoke.ts $env:CHESS_PROBE_STOCKFISH
 
 「导入 PGN / FEN」接受单局 PGN（含合法 FEN 起局）和完整六字段的单独 FEN。单独 FEN 可作为零手棋谱保存，也可导出成带起局标签的 PGN。试走继承起始局面和到分叉点的走法，保留易位、吃过路兵、升变和重复局面计数。单独 FEN 只有局面与计数，重复局面从该局面开始记录。可用 `1. e4 a6 2. e5 d5 3. Nf3 *` 导入后在第 4 手试走 `exd6`，或粘贴 `r3k2r/8/8/8/8/8/8/R3K2R b KQkq - 0 34` 试走黑方易位。
 
-桌面默认采用 Stockfish，并可切换至「基础电脑」。Stockfish 缺失时显示原生错误和路径。Android 默认使用本机基础电脑。分析和电脑应手沿用现有 Stockfish 命令，使用相同的单线程、30,000 节点预算。撤回时已启动的原生搜索仍在预算内结束，前端只采纳当前分支的结果。双方自走仍可采用局面分析给出的推荐变化。
+桌面和具备原生能力的 Android 默认采用 Stockfish，并可切换至「基础电脑」。桌面 Stockfish 缺失时显示原生错误和路径，Android 无原生能力时使用基础电脑。分析和电脑应手沿用现有 Stockfish 命令，使用相同的单线程、30,000 节点预算。撤回时已启动的原生搜索仍在预算内结束，前端只采纳当前分支的结果。双方自走仍可采用局面分析给出的推荐变化。
 
 ```powershell
 $env:CHESS_PROBE_STOCKFISH = 'D:/engines/stockfish.exe'
@@ -228,7 +228,7 @@ pnpm exec tsx tests/chess-compare-windows-smoke.ts $env:CHESS_PROBE_STOCKFISH
 
 ## 人机开局难度
 
-从「国际象棋 → 人机对弈」开局或点「重新开局」，选「入门」或「标准」，再选执棋方开始。桌面可选 Stockfish 或基础电脑，Android 当前可选基础电脑的两档。续局会恢复原难度，旧档缺少难度时沿用原来的标准档。重开预选当前难度及可用的电脑来源，选执棋方开局后才覆盖原对局，取消则继续原局。Stockfish 缺失后手动切换基础电脑时保留选定的难度。档位只作用于人机对局。
+从「国际象棋 → 人机对弈」开局或点「重新开局」，选「入门」或「标准」，再选执棋方开始。电脑来源按平台和原生能力显示。续局会恢复原难度，旧档缺少难度时沿用原来的标准档。重开预选当前难度及可用的电脑来源，选执棋方开局后才覆盖原对局，取消则继续原局。Stockfish 缺失后手动切换基础电脑时保留选定的难度。档位只作用于人机对局。
 
 | 来源 | 入门 | 标准 |
 | --- | --- | --- |
@@ -252,3 +252,27 @@ pnpm exec tsx tests/chess-review-branch-windows-smoke.ts $env:CHESS_PROBE_STOCKF
 ```
 
 2026-12-04，专项 41 项通过，指定真实引擎后全量 257 项通过、1 项可选中国象棋浏览器测试跳过。Windows x64 前端生产构建及 Tauri Debug 构建通过，WebView2 实测覆盖两来源的两档不同着法、重开后取消、重启续局、旧档迁移、基础电脑断网对局和撤回后丢弃迟到的真实限定搜索。同屏隔离、原有人机和棋谱试走的 Windows 原生回归通过。Android 目标前端构建通过，Android 真机与 macOS 原生待测。
+
+## 对局局势分析与 Android 能力接线
+
+从「国际象棋 → 同屏对弈」或「人机对弈」打开本局棋谱下的「分析局势与推荐」。可分析对局当前局面或本局翻谱所选局面。结果显示 Stockfish、行棋方视角、兵值或将杀分数及合法推荐着，起点用虚线、落点用实线高亮。推荐留在棋盘提示中，玩家自行落子。电脑正在思考时分析按钮停用，已结束的最新局面也停用分析。
+
+分析和电脑应手共用一条 Stockfish 队列。切手、落子、悔棋、重开、离桌和进入后台时丢弃旧分析及高亮。已发出的原生搜索仍在原预算内结束，队列中已经过期的请求跳过。每次搜索发送完整起始 FEN 和所看局面前的 UCI 历史，使用单线程、30,000 节点、MultiPV 1。桌面可直接请求，资源缺失时显示引擎文件路径。
+
+Android 由公共提交 `a2fc256cdaa44fab572065ce5d2282cde722e28e` 提供 `chess_stockfish_available` 和 `chess_review_search`。能力为 `true` 时，启用同屏与人机局势分析、归档分析和比较、人机与分支的 Stockfish 来源。为 `false` 时仍可同屏下棋、用基础电脑和浏览只读棋谱。已有 Stockfish 续局在该构建会临时用基础电脑，保留已存电脑来源偏好。此功能分支的 Android 能力验证使用受控 IPC，原生打包与真机实测由公共线完成。
+
+```powershell
+$env:CHESS_PROBE_STOCKFISH = 'D:/engines/stockfish.exe'
+$env:CHESS_ANDROID_BROWSER = 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'
+pnpm exec tsx --test tests/variant-chess-live-analysis.test.ts tests/variant-chess-android-browser.test.ts
+pnpm test
+$env:TAURI_ENV_PLATFORM = 'windows'
+pnpm build
+cargo build --offline --locked --features tauri/custom-protocol --manifest-path src-tauri/Cargo.toml
+pnpm exec tsx tests/chess-live-analysis-windows-smoke.ts $env:CHESS_PROBE_STOCKFISH
+pnpm exec tsx tests/chess-cpu-difficulty-windows-smoke.ts $env:CHESS_PROBE_STOCKFISH
+pnpm exec tsx tests/chess-review-branch-windows-smoke.ts $env:CHESS_PROBE_STOCKFISH
+pnpm exec tsx tests/chess-compare-windows-smoke.ts $env:CHESS_PROBE_STOCKFISH
+```
+
+2026-12-04，专项 4 项通过，启用受控 Android IPC 浏览器测试和真实引擎的全量测试 261 项通过、1 项可选中国象棋浏览器测试跳过。Windows x64 前端与 Tauri Debug 构建通过。WebView2 通过同屏和人机分析、白黑视角、桌面缺资源路径、只高亮、队列串行，以及悔棋、重开和离桌后的迟到响应。原生人机难度、棋谱试走及逐手比较回归通过。使用本页已校验的通用 Stockfish 19 Windows EXE 与默认 NNUE。Android 目标前端构建通过，Edge 受控 IPC 覆盖能力开和关、离线后备、棋谱与试走、本机应手、队列及后台失效。Android 真机与 macOS 原生待测。

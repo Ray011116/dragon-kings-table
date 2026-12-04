@@ -60,10 +60,10 @@ export class ReviewBranch {
     this.pending = false;
   }
 
-  async reply(choose: (input: ReviewSearchInput, current: () => boolean) => Promise<string | null>): Promise<boolean> {
-    if (!this.cpuTurn || this.paused || this.pending || this.error) return false;
+  async reply(choose: (input: ReviewSearchInput, current: () => boolean) => Promise<string | null>, visible = () => true): Promise<boolean> {
+    if (!visible() || !this.cpuTurn || this.paused || this.pending || this.error) return false;
     const revision = ++this.revision;
-    const current = () => revision === this.revision;
+    const current = () => revision === this.revision && visible();
     this.pending = true;
     try {
       const lan = await choose(reviewSearchInput(this.game), current);
@@ -73,7 +73,7 @@ export class ReviewBranch {
       if (!current()) return false;
       this.error = error instanceof Error ? error.message : String(error);
     } finally {
-      if (current()) this.pending = false;
+      if (revision === this.revision) this.pending = false;
     }
     return true;
   }
