@@ -26,9 +26,13 @@ const training = {
 };
 type TrainingKind = keyof typeof training | 'daily';
 function startPractice(kind: TrainingKind) {
+  if (kind === 'daily') {
+    const config = createDailyPractice();
+    return {kind, index:0, answer:config.loadAnswer(), config};
+  }
   return {
     kind, index:0, answer:undefined as string | undefined,
-    config:kind === 'daily' ? createDailyPractice() : training[kind],
+    config:training[kind],
   };
 }
 
@@ -207,6 +211,7 @@ export function mount(root: HTMLElement, slot: Slot, exercise?: { kind: Training
       const valid: readonly string[] = choices(index);
       if (answer !== undefined || !valid.includes(selected)) return;
       practice.answer = selected;
+      if ('saveAnswer' in practice.config) practice.config.saveAnswer(selected);
       paint();
       host.querySelector<HTMLElement>('.mj-practice-answer h2')?.focus();
       return;
@@ -216,6 +221,7 @@ export function mount(root: HTMLElement, slot: Slot, exercise?: { kind: Training
     if (next < 0 || next >= count) return;
     practice.index = next;
     practice.answer = undefined;
+    if (action === 'retry' && 'saveAnswer' in practice.config) practice.config.saveAnswer(undefined);
     paint();
     host.querySelector<HTMLElement>('.mj-practice-heading h1')?.focus();
   }

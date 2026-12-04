@@ -3,6 +3,7 @@ import '../../../src/variants/library.css';
 import { shellHTML } from '../../../src/table-shell';
 import { defaultPreferences } from '../../../src/table-preferences';
 import { mount } from '../../../src/variants/mahjong';
+import { dailyAnswerKey } from '../../../src/variants/mahjong/daily-practice';
 
 export interface PortraitFixture {
   width: number;
@@ -145,9 +146,11 @@ try {
   checkLayout('resumed South One');
 
   const RealDate = Date;
+  let day = 11;
   window.Date = new Proxy(RealDate, {
-    construct(target, args) { return new target(...(args.length ? args : [+new RealDate(2026, 11, 11, 12)])); },
+    construct(target, args) { return new target(...(args.length ? args : [+new RealDate(2026, 11, day, 12)])); },
   });
+  localStorage.removeItem(dailyAnswerKey);
   open(null, true);
   checkLayout('daily question');
   click(at('[data-mj-practice="tile:p8"]'));
@@ -158,10 +161,29 @@ try {
   if (!at('.mj-daily-all').hasAttribute('open')) throw new Error('Result did not expand');
   checkLayout('daily result expanded');
   click(disclosure, false);
-  click(at('[data-mj-practice="retry"]'));
-  checkLayout('daily retry');
+  const feedback = at('.mj-practice-answer').textContent;
   click(at('[data-mj-practice="back"]'), false);
   if (!left || raw !== null || writes) throw new Error('Daily practice wrote to the match');
+  if (!localStorage.getItem(dailyAnswerKey)?.includes('"discard":"p8"')) throw new Error('Daily answer did not persist');
+
+  open(saves.south);
+  click(action('daily'));
+  if (at('.mj-practice-choice').dataset.mjPractice !== 'tile:p8' ||
+      at('.mj-practice-answer').textContent !== feedback) throw new Error('Table entry did not restore the practice answer');
+  click(at('[data-mj-practice="retry"]'));
+  checkLayout('daily retry');
+  if (localStorage.getItem(dailyAnswerKey) !== null) throw new Error('Retry did not clear the answer');
+  click(at('[data-mj-practice="back"]'));
+  if (raw !== saves.south || writes) throw new Error('Daily practice changed the current match');
+
+  open(null, true);
+  if (document.querySelector('.mj-practice-answer')) throw new Error('Cleared answer returned');
+  click(at('[data-mj-practice="tile:m2"]'));
+  day = 12;
+  open(null, true);
+  expectText('.mj-practice-heading time', '2026-12-12');
+  if (document.querySelector('.mj-practice-answer')) throw new Error('New date inherited yesterday’s discard');
+  localStorage.removeItem(dailyAnswerKey);
   document.body.dataset.result = 'PASS';
 } catch (error) {
   document.body.dataset.result = error instanceof Error ? error.message : String(error);

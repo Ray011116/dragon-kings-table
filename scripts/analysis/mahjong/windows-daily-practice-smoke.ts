@@ -85,6 +85,10 @@ try {
   if (higherShanten) {
     await checkAnswer(actionFor(higherShanten.tile), new RegExp(`少 ${higherShanten.value.shanten - bestValue.shanten} 向听`));
   }
+  const lastDiscard = best.at(-1)!;
+  await act('tile:' + lastDiscard);
+  const savedFeedback = await result();
+  assert.match(savedFeedback ?? '', /选中了/);
   await sleep(1000);
   assert.equal(await snapshot(), raw);
   assert.equal(await w.evaluate<string>(`document.querySelector('[data-mj-practice="back"]').click();
@@ -99,8 +103,10 @@ try {
   await wait(async () => (await w.text('.mj-practice-heading h1')) === '每日何切', 'daily puzzle from practice menu');
   assert.equal(await w.text('.mj-practice-heading time'), dateLabel);
   assert.deepEqual(await visibleHand(), hand);
-  await act('tile:' + best.at(-1)!);
-  assert.match(await result() ?? '', /选中了/);
+  assert.equal(await result(), savedFeedback);
+  assert.equal(await w.evaluate<string>("document.querySelector('.mj-practice-choice').dataset.mjPractice"), 'tile:' + lastDiscard);
+  await act('retry');
+  assert.equal(await result(), null);
   await act('back');
   await wait(() => w.count('.shell[data-page="practice"][data-desk="mahjong"]'), 'daily practice returns to the Mahjong practice menu');
   await closeWindow(app);

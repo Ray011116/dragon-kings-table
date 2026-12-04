@@ -74,6 +74,9 @@ const expandedPuzzles: readonly DiscardPuzzle[] = [
 const firstDay = Date.UTC(2026, 11, 4);
 const expansionDay = Date.UTC(2026, 11, 10);
 const dayMs = 86_400_000;
+export const dailyAnswerKey = 'dragon-kings-table.variant.mahjong.daily-answer';
+type AnswerStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
+let unsavedAnswer: {date: string; discard: string | undefined} | undefined;
 
 export function dailyDiscardPuzzle(date = new Date()) {
   const year = date.getFullYear(), month = date.getMonth(), day = date.getDate();
@@ -92,12 +95,34 @@ export function dailyDiscardPuzzle(date = new Date()) {
 
 // Create once on entry so retrying or answering around midnight keeps the same puzzle.
 // Compatible with the table's existing count/prefix/choices/render training route.
-export function createDailyPractice(date = new Date()) {
+export function createDailyPractice(date = new Date(), storage?: AnswerStorage) {
   const {puzzle, dateLabel} = dailyDiscardPuzzle(date);
+  const legal: readonly string[] = practiceDiscards(puzzle);
+  const valid = (value: unknown): value is string => typeof value === 'string' && legal.includes(value);
+  const store = () => storage ?? localStorage;
+  const stored = () => JSON.parse(store().getItem(dailyAnswerKey) ?? 'null');
   return {
     count:1,
     prefix:'tile:',
-    choices:() => practiceDiscards(puzzle),
+    choices:() => legal,
     render:(_index: number, discard?: string) => discardPracticeHtml(puzzle, discard, {dateLabel}),
+    loadAnswer(): string | undefined {
+      if (unsavedAnswer?.date === dateLabel) return unsavedAnswer.discard;
+      try {
+        const saved = stored();
+        if (saved?.version === 1 && saved.date === dateLabel && valid(saved.discard)) return saved.discard;
+      } catch { /* An unavailable or damaged answer leaves the puzzle playable. */ }
+    },
+    saveAnswer(discard: string | undefined) {
+      if (discard !== undefined && !valid(discard)) return;
+      try {
+        if (discard !== undefined) store().setItem(dailyAnswerKey, JSON.stringify({version:1, date:dateLabel, discard}));
+        else if (stored()?.date === dateLabel) store().removeItem(dailyAnswerKey);
+        if (unsavedAnswer?.date === dateLabel) unsavedAnswer = undefined;
+      } catch {
+        // Keep a failed retry or answer visible across entries in this WebView.
+        unsavedAnswer = {date:dateLabel, discard};
+      }
+    },
   };
 }

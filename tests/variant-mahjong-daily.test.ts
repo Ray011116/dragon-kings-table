@@ -1,11 +1,95 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createDailyPractice, dailyDiscardPuzzle } from '../src/variants/mahjong/daily-practice';
+import { createDailyPractice, dailyAnswerKey, dailyDiscardPuzzle } from '../src/variants/mahjong/daily-practice';
 import { practiceAnswer, practiceDiscards, practicePuzzles } from '../src/variants/mahjong/practice';
 import { concealed } from '../src/variants/mahjong/round';
 import { Shoupai, xiangting } from '../src/variants/mahjong/vendor/core.js';
 
 const december = (day: number, hour = 12) => new Date(2026, 11, day, hour);
+
+function answerStorage() {
+  const entries = new Map<string,string>();
+  return {
+    getItem:(key: string) => entries.get(key) ?? null,
+    setItem:(key: string, value: string) => { entries.set(key, value); },
+    removeItem:(key: string) => { entries.delete(key); },
+  };
+}
+
+test('daily answer restores the last legal discard on the same local day and retry clears it', () => {
+  const storage = answerStorage();
+  const liveKey = 'dragon-kings-table.variant.mahjong';
+  storage.setItem(liveKey, 'untouched match');
+  const first = createDailyPractice(december(11, 0), storage);
+  assert.equal(first.loadAnswer(), undefined);
+  first.saveAnswer('p8');
+  const later = createDailyPractice(december(11, 23), storage);
+  assert.equal(later.loadAnswer(), 'p8');
+  later.saveAnswer('z7_');
+  assert.equal(later.loadAnswer(), 'p8');
+  later.saveAnswer('p9');
+  const reopened = createDailyPractice(december(11), storage);
+  assert.equal(reopened.loadAnswer(), 'p9');
+  assert.match(reopened.render(0, reopened.loadAnswer()), /我的弃牌<\/dt><dd><b>九筒/);
+  assert.deepEqual(JSON.parse(storage.getItem(dailyAnswerKey)!), {version:1, date:'2026-12-11', discard:'p9'});
+  reopened.saveAnswer(undefined);
+  assert.equal(storage.getItem(dailyAnswerKey), null);
+  assert.equal(first.loadAnswer(), undefined);
+  assert.equal(storage.getItem(liveKey), 'untouched match');
+});
+
+test('daily answer checks the date even when yesterday’s discard is also legal today', () => {
+  const storage = answerStorage();
+  const yesterday = createDailyPractice(december(11), storage);
+  const today = createDailyPractice(december(12), storage);
+  assert.ok(yesterday.choices().includes('m2') && today.choices().includes('m2'));
+  yesterday.saveAnswer('m2');
+  assert.equal(today.loadAnswer(), undefined);
+  today.saveAnswer('m2');
+  yesterday.saveAnswer(undefined);
+  assert.equal(today.loadAnswer(), 'm2');
+  assert.equal(yesterday.loadAnswer(), undefined);
+});
+
+test('daily answer ignores malformed, unsupported and illegal stored answers', () => {
+  const storage = answerStorage();
+  const daily = createDailyPractice(december(11), storage);
+  for (const saved of ['{', 'null', '{"version":2,"date":"2026-12-11","discard":"p8"}',
+    '{"version":1,"date":"2026-12-11","discard":"z7_"}', '{"version":1,"date":"2026-12-11","discard":8}']) {
+    storage.setItem(dailyAnswerKey, saved);
+    assert.equal(daily.loadAnswer(), undefined);
+  }
+  daily.saveAnswer('p8');
+  assert.equal(daily.loadAnswer(), 'p8');
+});
+
+test('unavailable daily storage still allows answering and retry overrides the old answer for this session', () => {
+  const backing = answerStorage();
+  let blockRead = false;
+  let blockChange = false;
+  function checkBlocked(blocked: boolean) {
+    if (blocked) throw new Error('Storage unavailable');
+  }
+  const storage = {
+    getItem:(key: string) => { checkBlocked(blockRead); return backing.getItem(key); },
+    setItem:(key: string, value: string) => { checkBlocked(blockChange); backing.setItem(key, value); },
+    removeItem:(key: string) => { checkBlocked(blockChange); backing.removeItem(key); },
+  };
+  const daily = () => createDailyPractice(december(11), storage);
+  daily().saveAnswer('p8');
+  blockChange = true;
+  daily().saveAnswer(undefined);
+  assert.equal(daily().loadAnswer(), undefined);
+  assert.match(backing.getItem(dailyAnswerKey)!, /p8/);
+  blockRead = true;
+  daily().saveAnswer('p9');
+  assert.equal(daily().loadAnswer(), 'p9');
+  assert.equal(createDailyPractice(december(12), storage).loadAnswer(), undefined);
+  blockRead = blockChange = false;
+  daily().saveAnswer(undefined);
+  assert.equal(daily().loadAnswer(), undefined);
+  assert.equal(backing.getItem(dailyAnswerKey), null);
+});
 const legacyHands = [
   'm123456p789s23z11p1', 'm12378p456s12378z7', 'm112233p4488s66z12',
   'm23456p2234s4578z2', 'm1248p234569s345m6', 'm33456p33456s337s7',

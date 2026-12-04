@@ -48,7 +48,9 @@ pnpm exec tsx scripts/analysis/mahjong/windows-daily-practice-smoke.ts $exe 2026
 
 ## 每日何切
 
-- 从「国士之桌 → 练习 → 每日何切」或人机桌内打开。设备本地日期 2026-12-09 及以前沿用原六题映射，12-10 起按十二道原创题循环，先出六道新题，再出原六题。进入后保留题面直至退出，同一天重新打开仍是同一道。断网可答，可重做，答题进度仅保留在当前练习。
+- 从「国士之桌 → 练习 → 每日何切」或人机桌内打开。设备本地日期 2026-12-09 及以前沿用原六题映射，12-10 起按十二道原创题循环，先出六道新题，再出原六题。进入后保留题面直至退出，断网可答。
+- 两个入口共享独立的本机版本化记录，只保存最后一次合法弃牌、题目日期和版本。当天重新进入或重开应用时按原题重新显示反馈。「重做本题」清除当天答案，跨日显示新题。损坏、未知版本或非法弃牌视为未答。写入失败时当前 WebView 内仍可答题、重做和换入口；关闭应用后能否恢复取决于本机记录是否已写入。牌局、棋谱和其他练习继续使用各自的存储。
+- 续答版本通过 TypeScript 静态检查及筛选专项 24 项。Windows 无头 Chrome 的 320／360 像素、100%／125%／150% 六组通过，验证实际麻将模块在两个入口间恢复同一弃牌与反馈、重做后重新进入仍为空、跨日旧答案留空和原牌局未被写入。真实 Windows 与 Android 应用重启续答待复验。
 - 点一张手牌弃出后，按向听数、可见有效张数排序。并列首选均被接受。展示进张牌和各牌未见张数，未见张数是按公开信息计算的上限。牌局中打开练习会暂停电脑，返回续弈。
 - 每日题答完先显示「我的弃牌」与首选，向听不同时先说明差几个向听。同向听时说明有效张数的净差及增加、减少的牌种。有并列时列出全部首选，差异说明指明用于比较的具体弃牌。「查看所有弃牌对照」展开原逐项表，题面仍可向下查看。
 - 此次反馈界面通过 TypeScript 静态检查和日麻专项 59 项。Windows 上用无头 Chrome 的 360 × 780 视口检查了 12 道题的全部 142 个合法弃牌选项，确认摘要在首屏、完整表可展开与收起，两种状态均无需横滚。Windows 11 x64 集成调试 EXE 在 360 像素断网 WebView2 复跑并列、向听差和有效张数差，原有续局和 SQLite 牌谱仍可打开。
@@ -69,6 +71,13 @@ pnpm exec tsx scripts/analysis/mahjong/windows-daily-practice-smoke.ts $exe 2026
 | 12-19 | 复合搭子与可见进张 | 南 | 2 | 47 |
 | 12-20 | 牌河打破弃牌并列 | 九筒 | 2 | 49 |
 | 12-21 | 对子和顺子争用同一张牌，三种弃牌并列 | 三筒、六筒、七索 | 1 | 5 |
+
+```powershell
+pnpm exec tsx --test --test-concurrency=2 --test-name-pattern='daily|resume summary' tests/variant-mahjong.test.ts tests/variant-mahjong-daily.test.ts
+pnpm exec tsx scripts/analysis/mahjong/browser-portrait-smoke.ts 'C:/Program Files/Google/Chrome/Application/chrome.exe'
+```
+
+原生集成后可用下文的每日何切冒烟检查桌内答题、练习页恢复和清除。另可在同一本机配置下答完直接关闭应用，再从另一入口进入，核对同日恢复。
 
 ```powershell
 pnpm exec tsc --noEmit
