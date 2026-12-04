@@ -131,8 +131,12 @@ for (const [index, firstSize] of sizes.entries()) {
     assert.equal(first.game.board[firstSize ** 2 - 1], black);
     const firstRaw = await raw(w);
     if (!basic && index === 0) {
-      await cmd(w, "live-analyze");
-      await wait(() => w.count("[data-go-live-analysis-result]"), "analysis stays separate from beginner CPU", 29_000);
+      await w.click('.go-cpu [data-go-cmd="live-analyze"]');
+      await wait(async () => {
+        const notice = await w.text(".go-cpu [data-go-live-analysis-status]");
+        if (notice?.includes("分析失败")) throw new Error(notice);
+        return w.count(".go-cpu [data-go-live-analysis-result]");
+      }, "analysis stays separate from beginner CPU", 29_000);
       const analysis = await lastSearch(w);
       assert.equal(analysis.cpuDifficulty, undefined);
       assert.equal(readReviewResult(analysis.response, first.game).root.visits, 128);

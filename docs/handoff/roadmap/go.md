@@ -257,7 +257,7 @@ pnpm exec tsx tests/variant-go-cpu-setup.ui.ts $exe $engineDir $weights
 pnpm exec tsx tests/variant-go-review.ui.ts $exe $engineDir $weights
 ```
 
-TypeScript 静态检查及 46 项轻量专项通过。Windows 无头 Chrome 使用 Android 前端配置和 IPC 替身验证了档位派发、复盘默认值及撤回续走。原生脚本待集成版使用官方 KataGo v1.18.1 Eigen AVX2 和 g170 b6c96 权重，核对前台根访问数、实际合法着、新旧续局和复盘两档。Rust 专项、真实引擎、Android 真机及 macOS 本轮未跑。
+TypeScript 静态检查及 46 项专项通过。Windows 无头 Chrome 使用 Android 前端配置和 IPC 替身验证了档位派发、复盘默认值及撤回续走。Windows 11 x64 集成调试版用官方 KataGo v1.18.1 Eigen AVX2 和 g170 b6c96 权重复验，覆盖 9／13／19 路实战的 64 和 128 根访问数、合法应手、续局与复盘选边。实战中单独打开局面分析仍走 128 visits。全仓 389 项 TypeScript 测试及 35 项 Rust 测试通过。Android 真机及 macOS 本轮待测。
 
 围棋人机与规则专项 27 项通过，全仓 245 项通过、2 项跳过。前端与 Windows 原生调试构建通过。Android 真机、macOS、发行包及长局性能待测。
 

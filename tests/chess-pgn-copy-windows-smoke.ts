@@ -88,14 +88,36 @@ try {
 
   await action("cancel");
   assert.equal(await text(".ch-variation"), "O-O-O");
+  const trialFen = "2kr3r/8/8/8/8/8/8/R3K2R w KQ - 1 35";
+  await action("fen");
+  assert.equal(await evaluate('document.querySelector(".ch-fen").value'), trialFen);
+  await action("copy-fen");
+  await wait(async () => (await text("[data-chess-fen-status]"))?.includes("手动复制"), "FEN clipboard rejection");
+  await action("select-fen");
+  assert.deepEqual(await evaluate(`(() => {
+    const field = document.querySelector(".ch-fen");
+    return [field.selectionStart, field.selectionEnd, field === document.activeElement];
+  })()`), [0, trialFen.length, true]);
+  await evaluate("window.denyPgnClipboard = false");
+  await action("copy-fen");
+  await wait(async () => (await text("[data-chess-fen-status]")) === "已复制 FEN。", "FEN clipboard copied");
+  assert.deepEqual(await evaluate("window.pgnClipboardWrites"), [original, original, trialFen, trialFen]);
+  await action("cancel");
   await action("mainline");
   assert.match((await text(".ch-status"))!, /初始局面/);
+  await action("fen");
+  assert.equal(await evaluate('document.querySelector(".ch-fen").value'), fen);
+  await action("cancel");
+  await action("next");
+  await action("fen");
+  assert.equal(await evaluate('document.querySelector(".ch-fen").value'), "r4rk1/8/8/8/8/8/8/R3K2R w KQ - 1 35");
+  await action("cancel");
   await action("pgn");
   assert.equal(await pgnText(), original);
   assert.equal(await evaluate(slot), live);
   await action("cancel");
   await closeWindow(app);
-  console.log("PASS: Windows WebView2 controlled clipboard success and rejection, manual select-all, FEN and trial isolation");
+  console.log("PASS: Windows WebView2 clipboard success and rejection, manual select-all, mainline and trial FEN, unchanged PGN and live slot");
 } finally {
   browser?.ws.close();
   if (app.exitCode === null) app.kill();
