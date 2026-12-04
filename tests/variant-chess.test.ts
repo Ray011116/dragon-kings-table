@@ -156,6 +156,70 @@ test("storage rejects unknown versions, illegal or post-terminal moves, invalid 
   assert.throws(() => ChessMatch.load("broken"));
 });
 
+test("undo restores the exact pre-move FEN and survives reload for each special move", () => {
+  const fixtures: [string, string][] = [
+    ["e2e4 d7d5 e4d5 d8d5 b1c3 d5d8 g1f3 b8c6 f1b5 c8d7", "e1g1"],
+    ["e2e4 a7a6 e4e5 d7d5", "e5d6"],
+    ...["q", "r", "b", "n"].map(kind => ["a2a4 h7h5 a4a5 h5h4 a5a6 h4h3 a6b7 h3g2", "b7a8" + kind]),
+  ];
+  for (const [prefix, move] of fixtures) {
+    const game = play(prefix);
+    const before = game.save();
+    const fen = game.position.fen();
+    assert.ok(game.play(move));
+    const after = game.save();
+    assert.ok(game.seek(game.moves.length - 1));
+    assert.equal(game.undo(), false, "review does not truncate the line");
+    assert.ok(game.seek(game.moves.length));
+    assert.ok(game.undo());
+    assert.equal(game.save(), before);
+    assert.equal(game.position.fen(), fen);
+    assert.equal(ChessMatch.load(game.save()).position.fen(), fen);
+    assert.ok(game.play(move));
+    assert.equal(game.save(), after);
+  }
+});
+
+test("undo reopens mate and fivefold repetition and rolls back repetition counts", () => {
+  const mate = play("f2f3 e7e5 g2g4 d8h4");
+  assert.ok(mate.undo());
+  assert.equal(mate.outcome, null);
+  assert.equal(mate.position.turn(), "b");
+  assert.equal(ChessMatch.load(mate.save()).outcome, null);
+  assert.ok(mate.play("d8h4"));
+  assert.equal(mate.outcome, "black-mate");
+
+  const repeated = play(circle(4));
+  assert.equal(repeated.outcome, "fivefold");
+  assert.ok(repeated.undo());
+  assert.equal(repeated.outcome, null);
+  assert.ok(repeated.play("f6g8"));
+  assert.equal(repeated.outcome, "fivefold");
+  while (repeated.moves.length > 7) assert.ok(repeated.undo());
+  assert.ok(repeated.play("f6g8"));
+  assert.equal(repeated.outcome, null);
+  assert.equal(repeated.currentClaim(), "threefold");
+  while (repeated.moves.length) assert.ok(repeated.undo());
+  assert.equal(repeated.currentClaim(), null);
+  assert.equal(repeated.undo(), false);
+  assert.equal(repeated.position.fen(), DEFAULT_POSITION);
+});
+
+test("undo withdraws a claimed or agreed draw as one action before removing any moves", () => {
+  const prefix = cycle + " g1f3 g8f6 f3g1";
+  for (const decide of [(game: ChessMatch) => game.claim("f6g8"), (game: ChessMatch) => game.agree()]) {
+    const game = play(prefix);
+    const before = game.save();
+    assert.ok(decide(game));
+    const restored = ChessMatch.load(game.save());
+    assert.ok(restored.undo());
+    assert.equal(restored.outcome, null);
+    assert.equal(restored.save(), before);
+    assert.ok(restored.undo());
+    assert.equal(restored.moves.length, 6);
+  }
+});
+
 test("a saved game can claim on the intended 100th ply, claim after it, or play on to the mandatory 150th", () => {
   // Quiet legal line from the standard opening with no repeated positions.
   const quiet = `g1h3 g8h6 b1a3 h6g4 h3f4 g4e3 f4h3 h8g8 h1g1 g8h8 g1h1 e3d5 h3f4 d5c3 f4g6 b8c6

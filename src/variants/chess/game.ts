@@ -65,6 +65,28 @@ export class ChessMatch {
     return true;
   }
 
+  canUndo(): boolean {
+    return this.live && (this.decision !== null || this.moves.length > 0);
+  }
+
+  undo(): boolean {
+    if (!this.canUndo()) return false;
+    if (this.decision) {
+      this.decision = null;
+    } else {
+      const removedKey = positionKey(this.moves.at(-1)!.after);
+      this.position.undo();
+      this.moves.pop();
+      this.cursor = this.moves.length;
+      const count = this.counts.get(removedKey)!;
+      if (count === 1) this.counts.delete(removedKey);
+      else this.counts.set(removedKey, count - 1);
+    }
+    const key = positionKey(this.position.fen());
+    this.outcome = forcedOutcome(this.position, this.counts.get(key)!);
+    return true;
+  }
+
   play(lan: string): boolean {
     if (this.outcome || !this.live || !/^[a-h][1-8][a-h][1-8][qrbn]?$/.test(lan)) return false;
     const from = lan.slice(0, 2) as Square;
