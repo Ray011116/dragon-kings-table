@@ -164,7 +164,7 @@ pnpm exec tsx tests/xiangqi-practice-windows-smoke.ts src-tauri/target/debug/dra
 
 这组题用具体摆法对照手番对结果的影响。困毙负和无法分胜负时判和可见世界象棋联合会竞赛规则第 3 条。应用练习中，吃兵后实际走到四次重复才显示终局。 [世界象棋规则，第 3 条](https://www.wxf-xiangqi.org/images/wxf-rules/2018_World_XiangQi_Rules_English2018.pdf#page=15)
 
-题目只用本桌走法与终局判定，无需联网或引擎，练习进度仅留在当次画面。此为当前经典内容的最后一组，后续以对弈和棋谱体验回归为主。象棋专项 57 项通过，含 304 像素 Chromium 交互，TypeScript 静态检查通过。Windows 原生窄屏冒烟脚本已加入两题，待统筹分配构建窗口。Android 真机、macOS 和正式安装包未测。
+题目按本桌走法与终局判定，可离线完成，练习进度留在当次画面。此为当前经典内容的最后一组，后续以对弈和棋谱体验回归为主。象棋专项 57 项通过，含 304 像素 Chromium 交互，TypeScript 静态检查通过。Windows 11 x64 集成调试 EXE 在 320 像素断网 WebView2 完成两题，且原有续局和 SQLite 棋谱一致。Android 真机、macOS 和正式安装包未测。
 
 ```powershell
 $env:XIANGQI_REPLAY_BROWSER = 'C:/Program Files/Google/Chrome/Application/chrome.exe'

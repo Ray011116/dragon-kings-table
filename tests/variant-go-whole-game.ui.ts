@@ -93,11 +93,11 @@ try {
   const replyKey = (row: Query) => `${row.requestId}:${row.scanTurns[0]}`;
   const searches = () => w.evaluate<Query[]>("window.goScanWire.searches");
   const pauseDelivery = (turn: number) => w.evaluate(`window.goScanWire.holdTurn = ${turn}`);
-  const held = (newerThan = 0) => wait(async () => {
-    const rows = await searches();
-    const pending = await w.evaluate<string[]>("Object.keys(window.goScanWire.release)");
-    return rows.slice(newerThan).find(row => pending.includes(replyKey(row)));
-  }, "held native KataGo response", 29_000);
+  const held = (newerThan = 0) => wait(() => w.evaluate<Query | null>(`(() => {
+    const wire = window.goScanWire;
+    return wire.searches.slice(${newerThan}).find(row =>
+      Object.hasOwn(wire.release, row.requestId + ":" + row.scanTurns[0])) ?? null;
+  })()`), "held native KataGo response", 29_000);
   const release = (row: Query) => w.evaluate(`(() => {
     window.goScanWire.release[${JSON.stringify(replyKey(row))}]();
     delete window.goScanWire.release[${JSON.stringify(replyKey(row))}];
