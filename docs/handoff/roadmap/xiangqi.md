@@ -83,7 +83,7 @@ Windows x64 的 TypeScript 检查及上方两份象棋回放专项通过，共 1
 
 Windows x64 的 TS 与 Chrome 模拟 IPC 专项共 16 项通过，覆盖红黑评分、正负分差、将杀、界值、非法或不匹配变化、重复终局、取消、切手和迟到回包。独立 `rustc --test` 通过 3 项，覆盖受限着法、顺序、坐标和取消。另用下节列出的官方 Pikafish 2026-09-06 Windows x86-64 universal 及同包 NNUE，实跑原有 UCI 探针的 30,000 节点预算。红黑四次受限搜索均返回指定实走，根局面、匹配的权重和桌规差异得到独立验证。Windows 11 x64 Tauri Debug 在 360 像素断网 WebView2 用同版程序和权重完成红黑对比、谱末控件、同屏推荐、人机应手和续局槽隔离。全仓 372 项 TypeScript 测试和 31 项 Rust 测试通过，真实 Stockfish 的原生逐手对比回归也通过。macOS 和 Android 真机本轮待测。
 
-同着复用版本在 Windows x64 通过 TypeScript 静态检查、19 项 TS 与 Chrome 模拟 IPC 专项和 6 项独立 Rust 源码测试。覆盖同着只搜一次、取消优先、拒绝以变化或旧回复冒充最终首选、精确 cp 显示零差，以及将杀、界值、缺分和四次重复仍省略分差。用同一官方程序和权重重跑独立 UCI 探针，确认 `b2b9 a9b9` 的红方首选为 `h2e2`，黑方首选为 `a9b9`，后者得到精确 +125 cp。新版 Windows 原生集成待验，下列冒烟脚本检查同一谱例的首手双结果及第二手「实走即首选」。本次未跑整应用构建或移动真机。
+同着复用版本在 Windows x64 通过 TypeScript 静态检查、19 项 TS 与 Chrome 模拟 IPC 专项和 6 项独立 Rust 源码测试。覆盖同着只搜一次、取消优先、拒绝以变化或旧回复冒充最终首选、精确 cp 显示零差，以及将杀、界值、缺分和四次重复仍省略分差。用同一官方程序和权重重跑独立 UCI 探针，确认 `b2b9 a9b9` 的红方首选为 `h2e2`，黑方首选为 `a9b9`，后者得到精确 +125 cp。Windows 11 x64 集成调试版断网验证了同一谱例的首手双结果、第二手「实走即首选」、活跃对局隔离及真实皮卡鱼应手。34 项整应用 Rust 测试通过，Android 真机与 macOS 本轮待测。
 
 ```powershell
 $env:XIANGQI_REPLAY_BROWSER = 'C:/Program Files/Google/Chrome/Application/chrome.exe'

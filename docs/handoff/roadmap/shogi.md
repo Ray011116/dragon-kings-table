@@ -28,7 +28,7 @@ pnpm exec tsx scripts/shogi-game-analysis-android-smoke.ts <adb> <模拟器序�
 
 第二幅用 4三打角，攻击 2五飞和 5四金。后手示范将飞车退到 2六，先手可吃 5四金。若后手移动金，角仍可吃飞。错着 3六打角表面上也能攻击两枚棋子，但后手直接用 3五步吃角。两幅的示范吃子都接受升变或不升变。课程 ID 为 `middlegame-bishop-double-attack`，沿用原有离线进度和重练。
 
-专项按项目规则枚举第一幅 6 个和第二幅 19 个合法应手，逐一验证先手仍可用打入的角吃到目标，并检查角不会立刻被吃回。另重放两条示范手顺和 3六错着。Windows 轻量训练专项 21 项、TypeScript 检查和差异检查均通过。原生交互待统筹验收。可在第二幅先试 3六打角，再改 4三打角，最后选择吃金升变完成。
+专项按项目规则枚举第一幅 6 个和第二幅 19 个合法应手，逐一验证先手仍可用打入的角吃到目标，并检查角不会立刻被吃回。另重放两条示范手顺和 3六错着。Windows 训练专项 21 项、TypeScript 检查和差异检查均通过。断网 Windows 11 x64 Tauri Debug 走完本课四步，整轮验证 22 门课的 81 步、30 道诘将棋和 5 道残局，重启核对 53 条练习完成记录。macOS 和 Android 真机本轮待测。可在第二幅先试 3六打角，再改 4三打角，最后选择吃金升变完成。
 
 ```powershell
 pnpm exec tsx --test --test-concurrency=2 tests/p3-training.test.ts
