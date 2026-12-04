@@ -1,7 +1,7 @@
 import { boardHTML, escapeHTML, ranks, type Source } from "./board-ui";
 import type { MatchAdvice } from "./cpu";
 import type { Evaluation } from "./engine";
-import { findLegalMove, levels, modeNames, type Game, type Mode } from "./game";
+import { findLegalMove, levels, modeNames, movesSinceStart, type Game, type Mode } from "./game";
 import { trainingTitles, type TrainingRoute } from "./training-content";
 import { isTable, tables, type TableId } from "./variants/catalog";
 import {
@@ -40,7 +40,7 @@ function gameOptionsHTML(mode: Mode, human: Color = BLACK): string {
 
 export function setupHTML(mode: Mode, active: Game | undefined, disabled: boolean): string {
   if (active) return heading(modeNames[mode]) + `<section class="panel setup">
-    <h2>未完对局</h2><p>已走 ${active.moves.length} 手 · ${sideName(readPosition(active.moves.at(-1)?.position ?? active.initial).color)}待落子</p>
+    <h2>未完对局</h2><p>已走 ${movesSinceStart(active)} 手 · ${sideName(readPosition(active.moves.at(-1)?.position ?? active.initial).color)}待落子</p>
     ${mode === "cpu" ? `<p>你执${sideName(active.human)} · ${levels[active.level]}</p>` : ""}
     ${button("open-save", "查看并继续", { primary: true, disabled })}</section>`;
 
@@ -56,7 +56,7 @@ export function reviewContinueHTML(turn: Color, hasActive: boolean): string {
   const cancel = '<button type="button" class="button" data-action="cancel-choice" autofocus>取消</button>';
   if (hasActive) return title + `<p>已有一局未完的人机对弈。结束现有对局后即可从复盘另开一局。</p>
     <div class="actions">${cancel}${button("review-open-active", "查看未完对局", { primary: true })}</div>`;
-  return title + `<p>${sideName(turn)}待走。从当前棋盘和持驹另开一局人机对弈，原棋谱会保留。</p>
+  return title + `<p>${sideName(turn)}待走。续弈保留此前着法，计时重新开始。悔棋最远退到续弈起点。</p>
     <form id="review-continue-form">${gameOptionsHTML("cpu", turn)}
     <div class="actions">${cancel}<button class="button primary" type="submit">开始对局</button></div></form>`;
 }
@@ -100,7 +100,8 @@ export function matchHTML(view: MatchView): string {
     ? resultLabel(game.result)
     : !running ? "已暂停" : cpuTurn ? (thinking ? "CPU 思考中" : "CPU 待落子")
       : sideName(position.color) + "落子" + (position.checked ? " · 王手" : "");
-  const score = `<p class="score" role="status"><strong>${status}</strong><span>${game.moves.length} 手</span></p>`;
+  const played = movesSinceStart(game);
+  const score = `<p class="score" role="status"><strong>${status}</strong><span>${played} 手</span></p>`;
   const hint = view.showHint && canPlay && view.advice ? findLegalMove(position, view.advice.usi) : undefined;
   const engine = view.advice?.source === "native" ? "YaneuraOu" : "内置引擎";
   const evaluation = view.advice?.evaluation;
@@ -120,13 +121,14 @@ export function matchHTML(view: MatchView): string {
     button("new-setup", "新开一局", { disabled: busy }) +
     (!game.result.winner ? button("rematch", "交换先后手重开", { disabled: busy }) : "")
     : running ? button("pause", "暂停") : button("resume", "继续对局", { primary: true, disabled: busy });
-  const secondaryControls = !game.result ? button("match-undo", "悔棋一手", { disabled: busy || !game.moves.length }) +
+  const secondaryControls = !game.result ? button("match-undo", "悔棋一手", { disabled: busy || !played }) +
       button("resign", "认输", { disabled: !canPlay }) +
       button("declare", "入玉宣言", { disabled: !canPlay || game.moves.length >= 500 }) +
       (canAgreeImpasse(position) ? button("impasse", "合意持将棋", { disabled: !canPlay }) : "") : "";
-  const history = game.moves.length
-    ? `<ol class="match-moves" aria-label="本局着法">${game.moves.map((ply, index) =>
-      `<li${index === game.moves.length - 1 ? ' class="latest"' : ""}><span>${index + 1}</span>
+  const continuationStart = game.continuationStart ?? 0;
+  const history = played
+    ? `<ol class="match-moves" aria-label="本局着法">${game.moves.slice(continuationStart).map((ply, index) =>
+      `<li${index === played - 1 ? ' class="latest"' : ""}><span>${continuationStart + index + 1}</span>
       ${ply.side === BLACK ? "☗" : "☖"} ${escapeHTML(ply.label)}</li>`).join("")}</ol>`
     : '<p>棋局尚未落子。</p>';
   return heading(modeNames[game.mode]) + `<div class="layout"><section class="board-zone" aria-label="当前局面">
@@ -134,6 +136,7 @@ export function matchHTML(view: MatchView): string {
       movingTo: view.movingTo, cpuLanding: view.cpuLanding, clock: view.clock })}
     </section><aside><section class="panel">
     ${score}${game.mode === "cpu" ? `<p>你执${sideName(game.human)} · ${levels[game.level]}</p>` : ""}
+    ${continuationStart ? `<p>续弈起点 · 第 ${continuationStart} 手后</p>` : ""}
     ${notice ? `<p role="status">${escapeHTML(notice)}</p>` : ""}
     <div class="actions match-primary-controls">${primaryControls}</div>
     <div class="actions">${secondaryControls}${button("flip", "翻转棋盘", { disabled: busy })}

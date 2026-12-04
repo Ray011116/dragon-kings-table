@@ -119,6 +119,8 @@ export interface Ply {
   elapsedMs?: number;
 }
 
+export type RulePly = Pick<Ply, "position" | "check" | "side">;
+
 export function makePly(move: Move, next: Position): Ply {
   return { usi: move.usi, label: moveLabel(move), position: next.sfen, check: next.checked, side: move.color };
 }
@@ -139,16 +141,12 @@ export function resultLabel(result: Result): string {
 
 const positionKey = (sfen: string) => sfen.split(" ").slice(0, 3).join(" ");
 
-export function matchResult(initial: string, line: Ply[], position: Position): Result | undefined {
-  if (legalMoves(position).next().done) {
-    return { reason: position.checked ? "mate" : "blocked", winner: reverseColor(position.color) };
-  }
-  const positions = [initial, ...line.map(ply => ply.position)].map(positionKey);
-  const currentKey = positionKey(position.sfen);
-  const appearances = positions.flatMap((key, index) => key === currentKey ? [index] : []);
-  const start = appearances.at(-4);
-  if (start !== undefined) {
-    const cycle = line.slice(start);
+export function repetitionResult(initial: string, line: readonly RulePly[], current: string): Result | undefined {
+  const currentKey = positionKey(current);
+  let appearances = 0;
+  for (let index = line.length; index >= 0; index--) {
+    if (positionKey(index === 0 ? initial : line[index - 1]!.position) !== currentKey || ++appearances < 4) continue;
+    const cycle = line.slice(index);
     for (const side of [BLACK, WHITE]) {
       if (cycle.some(ply => ply.side === side) && cycle.every(ply => ply.side !== side || ply.check)) {
         return { reason: "perpetual", winner: reverseColor(side) };
@@ -156,6 +154,14 @@ export function matchResult(initial: string, line: Ply[], position: Position): R
     }
     return { reason: "repetition", winner: null };
   }
+}
+
+export function matchResult(initial: string, line: readonly RulePly[], position: Position): Result | undefined {
+  if (legalMoves(position).next().done) {
+    return { reason: position.checked ? "mate" : "blocked", winner: reverseColor(position.color) };
+  }
+  const repetition = repetitionResult(initial, line, position.sfen);
+  if (repetition) return repetition;
   if (line.length >= 500 && !position.checked) return { reason: "impasse", winner: null };
 }
 

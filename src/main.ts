@@ -10,7 +10,7 @@ import { fetchDailyChallenges } from "./online-daily";
 import { clockText, escapeHTML, type Source } from "./board-ui";
 import { analyzePosition, analyzeReview, searchCpu, type MatchAdvice } from "./cpu";
 import {
-  commitMove, createGame, endGame, findLegalMove, positionOf, timeLeft, timedOut, turnTime, undoLastMove,
+  commitMove, createContinuationGame, createGame, endGame, findLegalMove, positionOf, timeLeft, timedOut, turnTime, undoLastMove,
   type Difficulty, type Game, type GameOptions, type Mode,
 } from "./game";
 import { exportFormats, exportOriginalCsa, exportOriginalKifu, importRecord, type ImportedRecord, type RecordExportFormat } from "./record-io";
@@ -1080,10 +1080,21 @@ function confirmFinish(action: string) {
   }
 }
 
-function begin(options: GameOptions, swapFrom?: Game, initial?: Position) {
+function begin(options: GameOptions, swapFrom?: Game, source?: Replay) {
   if (loading || loadError || pending || active[options.mode]) return;
+  const next = source
+    ? createContinuationGame(options, source.record.initial, source.movesThroughCurrent)
+    : swapFrom?.continuationStart
+      ? createContinuationGame(options, swapFrom.initial, swapFrom.moves.slice(0, swapFrom.continuationStart))
+      : createGame(options, swapFrom?.initial);
+  if (!next) {
+    dismissChoice();
+    if (source) recordNotice = { text: "这条着法在所选局面之前已按将棋规则结束。请选择更早的局面。", error: true };
+    else gameNotice = "无法从原续弈起点重开。";
+    draw();
+    return;
+  }
   gameNotice = "";
-  const next = createGame(options, initial?.sfen ?? swapFrom?.initial);
   if (swapFrom?.mode === "local") next.bottom = reverseColor(swapFrom.bottom);
   void persist(next, !document.hidden, -1);
 }
@@ -1096,8 +1107,7 @@ root.addEventListener("submit", event => {
     return;
   }
   const fromReplay = event.target.id === "review-continue-form";
-  const initial = fromReplay ? replay?.current.position : undefined;
-  if (fromReplay && (!initial || !canContinueReplay() || active.cpu || legalMoves(initial).next().done)) return;
+  if (fromReplay && (!replay?.canContinue || !canContinueReplay() || active.cpu)) return;
   if (!fromReplay && (event.target.id !== "new-game" || !isMode(route))) return;
   const data = new FormData(event.target);
   const level = data.get("level");
@@ -1110,7 +1120,7 @@ root.addEventListener("submit", event => {
     mode, human: data.get("human") === WHITE ? WHITE : BLACK,
     level: level === "easy" || level === "hard" ? level : "normal", timed: data.get("timed") === "yes",
   };
-  begin(options, undefined, initial);
+  begin(options, undefined, fromReplay ? replay : undefined);
 });
 
 root.addEventListener("input", event => {
@@ -1286,7 +1296,7 @@ root.addEventListener("click", event => {
       break;
     case "review-back": void navigate("history"); break;
     case "review-continue":
-      if (replay && canContinueReplay() && !legalMoves(replay.current.position).next().done) {
+      if (replay?.canContinue && canContinueReplay()) {
         showChoice(reviewContinueHTML(replay.current.position.color, Boolean(active.cpu)));
       }
       break;

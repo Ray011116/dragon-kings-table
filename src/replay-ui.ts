@@ -143,6 +143,7 @@ export function reviewHTML(replay: Replay, selected: Source | undefined, moves: 
       ${record.blackName || record.whiteName ? `<p>先手 ${escapeHTML(record.blackName || "未注明")} · 后手 ${escapeHTML(record.whiteName || "未注明")}</p>` : ""}
       ${record.date || record.timeLimit ? `<p>${[record.date, record.timeLimit].filter(Boolean).map(value => escapeHTML(value!)).join(" · ")}</p>` : ""}`
     : `<h2>${modeNames[record.mode]}</h2><p>${resultLabel(record.result)} · ${record.moves.length} 手</p>
+      ${record.continuationStart ? `<p>续弈起点 · 第 ${record.continuationStart} 手后</p>` : ""}
       <p>${endedDate(record)} · ${matchDetails(record)}</p>`;
   const moveList = `<div class="actions review-lines" aria-label="切换正谱与试走">
     ${line(undefined, "正谱")}${replay.variations.map(variation => line(variation.id, "试走 " + variation.id)).join("")}</div>
@@ -170,7 +171,7 @@ export function reviewHTML(replay: Replay, selected: Source | undefined, moves: 
         ${go(index + 1, "下一步", index === last, "review-next")}${go(last, "末手", index === last, "review-last")}</div>
       <div class="actions">${!trying ? button("review-try", "从此处试走", { primary: true, disabled: !canTry }) : ""}
         ${trying ? button("review-undo", "撤回试走一手", { disabled: !replay.canUndoVariationMove }) : ""}
-        ${button("review-continue", "从此局面续弈", { disabled: !canTry || !canContinue })}
+        ${button("review-continue", "从此局面续弈", { disabled: !canContinue || !replay.canContinue })}
         ${button("review-flip", "翻转棋盘")}${analysis ? button("review-analyze", analysis.enabled ? "停止分析" : "分析当前局面",
           { disabled: gameAnalysis?.status === "running" || (!canTry && !analysis.enabled), pressed: analysis.enabled }) : ""}</div>
     </section>${analysis ? reviewAnalysisHTML(analysis, current.position.color, canTry) : ""}

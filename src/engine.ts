@@ -1,4 +1,4 @@
-import { BLACK, PieceType, type Move, type Position, reverseColor, legalMoves, handTypes } from "./shogi";
+import { BLACK, PieceType, type Move, type Position, type RulePly, reverseColor, legalMoves, handTypes, repetitionResult } from "./shogi";
 import type { Difficulty } from "./game";
 
 const value: Record<PieceType, number> = {
@@ -6,6 +6,7 @@ const value: Record<PieceType, number> = {
   king: 0, promPawn: 550, promLance: 520, promKnight: 530, promSilver: 540, horse: 1090, dragon: 1240,
 };
 const mate = 100_000;
+const perpetual = 40_000;
 const exhausted = Symbol("search budget");
 const movePriority = (move: Move) =>
   (move.capturedPieceType ? value[move.capturedPieceType] * 4 - value[move.pieceType] : 0) +
@@ -44,29 +45,44 @@ export interface EngineAdvice {
   evaluation?: Evaluation;
 }
 
-function searchBest(position: Position, level: Difficulty, budget?: number): { usi: string; score?: number } | null {
+export interface EngineHistory {
+  initial: string;
+  moves: readonly RulePly[];
+}
+
+function searchBest(position: Position, level: Difficulty, budget?: number, history?: EngineHistory): { usi: string; score?: number } | null {
   const moves = [...legalMoves(position)].sort((a, b) => movePriority(b) - movePriority(a));
   if (!moves.length) return null;
   const deadline = performance.now() + (budget ?? (level === "hard" ? 1550 : 520));
   const depthLimit = level === "hard" ? 4 : level === "normal" ? 2 : 1;
+  const line = history && [...history.moves];
   let nodes = 0;
+
+  function replyAfter(move: Move, depth: number, alpha: number, beta: number, ply: number): number {
+    position.doMove(move, { ignoreValidation: true });
+    try {
+      line?.push({ position: position.sfen, side: move.color, check: position.checked });
+      return -search(depth, alpha, beta, ply);
+    } finally {
+      line?.pop();
+      position.undoMove(move);
+    }
+  }
 
   function search(depth: number, alpha: number, beta: number, ply: number): number {
     if ((++nodes & 63) === 0 && performance.now() >= deadline) throw exhausted;
     const options = legalMoves(position);
     const first = options.next();
     if (first.done) return -mate + ply;
+    if (history && line) {
+      const repetition = repetitionResult(history.initial, line, line.at(-1)!.position);
+      if (repetition) return repetition.winner === null ? 0 : repetition.winner === position.color ? perpetual : -perpetual;
+    }
     if (depth === 0) return evaluate(position);
     const choices = [first.value, ...options].sort((a, b) => movePriority(b) - movePriority(a));
     let score = -Infinity;
     for (const move of choices) {
-      position.doMove(move, { ignoreValidation: true });
-      let reply: number;
-      try {
-        reply = -search(depth - 1, -beta, -alpha, ply + 1);
-      } finally {
-        position.undoMove(move);
-      }
+      const reply = replyAfter(move, depth - 1, -beta, -alpha, ply + 1);
       score = Math.max(score, reply);
       alpha = Math.max(alpha, score);
       if (alpha >= beta) break;
@@ -81,14 +97,8 @@ function searchBest(position: Position, level: Difficulty, budget?: number): { u
     let candidate = best;
     try {
       for (const move of [best, ...moves.filter(move => move !== best)]) {
-        position.doMove(move, { ignoreValidation: true });
-        let score: number;
-        try {
-          score = -search(depth - 1, -Infinity, level === "easy" ? Infinity : -bestScore, 1);
-        } finally {
-          position.undoMove(move);
-        }
-        if (level === "easy" && score < mate / 2) score += Math.random() * 155;
+        let score = replyAfter(move, depth - 1, -Infinity, level === "easy" ? Infinity : -bestScore, 1);
+        if (level === "easy" && score < mate / 2 && Math.abs(score) !== perpetual) score += Math.random() * 155;
         if (score > bestScore) {
           bestScore = score;
           candidate = move;
@@ -105,14 +115,15 @@ function searchBest(position: Position, level: Difficulty, budget?: number): { u
   return { usi: best.usi, score };
 }
 
-export function chooseMove(position: Position, level: Difficulty, budget?: number): string | null {
-  return searchBest(position, level, budget)?.usi ?? null;
+export function chooseMove(position: Position, level: Difficulty, budget?: number, history?: EngineHistory): string | null {
+  return searchBest(position, level, budget, history)?.usi ?? null;
 }
 
-export function adviseMove(position: Position, budget: number): EngineAdvice | null {
-  const result = searchBest(position, "hard", budget);
+export function adviseMove(position: Position, budget: number, history?: EngineHistory): EngineAdvice | null {
+  const result = searchBest(position, "hard", budget, history);
   if (!result) return null;
   const score = result.score ?? evaluate(position);
+  if (Math.abs(score) === perpetual) return { usi: result.usi };
   const evaluation: Evaluation = Math.abs(score) > mate / 2
     ? { kind: "mate", winner: score > 0 ? "turn" : "opponent", plies: mate - Math.abs(score) }
     : { kind: "cp", value: score };
