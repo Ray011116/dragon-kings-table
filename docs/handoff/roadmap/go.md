@@ -385,10 +385,14 @@ pnpm exec tsx --test --test-concurrency=2 tests/variant-go-android-browser.test.
 $stage = Join-Path $env:TEMP 'dragon-table-katago-v1.18.1'
 $engineDir = Join-Path $stage 'engine'
 $weights = Join-Path $stage 'kata1-b6c96-s175395328-d26788732.txt.gz'
-pnpm exec tsx tests/variant-go-whole-game.ui.ts src-tauri/target/debug/dragon-kings-table.exe $engineDir $weights
+$scanTestDir = Join-Path $env:TEMP ('dkt-go-rescan-' + [guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $scanTestDir | Out-Null
+$scanExe = Join-Path $scanTestDir 'dragon-kings-table.exe'
+Copy-Item -LiteralPath 'src-tauri/target/debug/dragon-kings-table.exe' -Destination $scanExe
+pnpm exec tsx tests/variant-go-whole-game.ui.ts $scanExe $engineDir $weights
 ```
 
-TypeScript 静态检查与 33 项轻量专项通过，覆盖暂停和完成报告重新挂载、同尺寸同长度不同棋谱的隔离、离开取消和迟到回包、模型变化、指标和关键手试走。界面交互在 Windows 无头 Chrome 模拟 Android 前端并使用 IPC 替身。新增 Go 原生 IPC、真实引擎下的文件变更与 Windows 棋谱库回开待统筹集成复验。Android 实体设备和 macOS 未测。
+TypeScript 静态检查与 33 项专项通过，覆盖暂停和完成报告重新挂载、同尺寸同长度不同棋谱的隔离、离开取消和迟到回包、模型变化、指标和关键手试走。Windows 11 x64 Tauri Debug 在断网 WebView2 用本页记录的官方 KataGo v1.18.1 Eigen AVX2 和 g170 b6c96 权重通过原生验证。9 路报告回开后不重复搜索，续扫只处理原未完成批次，且与 19 路棋谱隔离。改动测试用模型文件时间戳后，回开进入待分析状态。32 visits 的扫描复用进程，前台保持 128 visits，分数沿用黑方视角。脚本先以无内置引擎的 EXE 测缺失路径，再将引擎装到独立测试配置。Android 真机和 macOS 本轮待测。
 
 ### 整局扫描启动开销
 

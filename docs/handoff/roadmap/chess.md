@@ -197,12 +197,13 @@ Windows 11 x64 首批实测通过，项目测试 186 项通过、2 项按现有�
 
 王兵题扩充通过 11 项专项测试。全量 318 项通过、2 项未启用的浏览器测试跳过。Windows x64 前端生产与 Tauri Debug 构建通过。WebView2 在模拟断网及 360 像素视口下通过诱误、等价首着、固定示范前后步进、安全升后、逼和、返回原答案和对局与归档隔离检查。原五题和三节规则课也通过 Windows 原生冒烟。Android 真机与 macOS 原生待测。
 
-串击扩充通过 13 项轻量专项及 TypeScript 检查。规则测试枚举全部首着和六个合法应将，并验证加入可垫马的反例会被判错。Windows 无头 Edge 验证了练习入口、错着、重试、过关、固定示范及回到原试走。本轮原生 Windows 和实体 Android 待验，Windows 冒烟脚本已补串击步骤。
+串击扩充通过 13 项专项及 TypeScript 检查。规则测试枚举全部首着和六个合法应将，并验证加入可垫马的反例会被判错。Windows 无头 Edge 和 Windows 11 x64 Tauri Debug 均验证了错着、重试、过关、固定示范及返回原试走。原生断网 WebView2 在 360 像素走完八题，局内和归档状态一致。Android 真机和 macOS 本轮待测。
 
 ```powershell
 $env:CHESS_ANDROID_BROWSER = 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'
 pnpm exec tsx --test --test-concurrency=2 tests/variant-chess-practice.test.ts tests/variant-chess-rule-lessons.test.ts tests/variant-chess-android-browser.test.ts
 pnpm exec tsc --noEmit
+pnpm exec tsx tests/chess-practice-windows-smoke.ts <app.exe>
 ```
 
 ## 阶段 3 · 比较归档主线的一手
