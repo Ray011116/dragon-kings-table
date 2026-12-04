@@ -20,6 +20,12 @@ pnpm exec tsx scripts/shogi-game-analysis-android-smoke.ts <adb> <模拟器序�
 
 阶段 1 的逐手评分探针和第 2 批的桌面整局复盘都已在 Windows 上通过真实 YaneuraOu 验证。后续顺序见[总计划](README.md)。
 
+## 四间飞车的振飞车方序盘
+
+从「练习 → 将棋教程 → 序盘 → 四间飞车 · 振飞车方的序盘」进入。课程身份为 `opening-fourth-file-rook@1`。执先手从标准开局可达的原创局面走出 6八飞。如果后手以 5二金开始布阵，示范把玉移到 2八，再用 3八银和原位 4九金组成片美浓。如果后手改推 8五步，则先走 7七角守住 8六。若这时先走 4八玉，示范的八筋步交换会让后手飞车深入 8六。两条路线的后手着法均为固定示范。[宫本广志的四间飞车序盘讲解](https://book.mynavi.jp/shogi/detail/?id=143964) · [井出隼平谈对急战时的吃步选择](https://book.mynavi.jp/shogi/detail/id=89567)
+
+急战最后一步可用步或角吃 8六步。专项验证两种吃法都能用另一枚棋子应对飞车回吃，也验证后手可选择保留飞车。`pnpm exec tsx --test --test-concurrency=2 tests/p3-training.test.ts` 的 16 项全部通过，`pnpm exec tsc --noEmit` 与 `git diff --check` 通过。Windows 断网原生冒烟已接入现有脚本，待统筹排期；Android 真机待验。
+
 ## 穴熊入门
 
 从「练习 → 将棋教程 → 围玉 → 穴熊入门」进入练习，课号为 `opening-anaguma@1`。课程使用先手居飞车对后手四间飞车的原创手顺，从标准开局可达的局面走 7七角、8八玉、9八香、9九玉、8八银、7九金。角与香先后让路，银封住玉走过的 8八，金在 7九接应银。前五次后手应手为固定示范。[将棋日本系列的穴熊构形](https://www.jti.co.jp/culture/shogi/guide/08/index.html) · [上野裕和讲解居飞车穴熊入城前的风险](https://book.mynavi.jp/shogi/detail/id=72959)

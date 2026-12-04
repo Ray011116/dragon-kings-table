@@ -248,6 +248,55 @@ test("fourth-file rook lesson derives its four frames from a legal opening and b
   assert(findLegalMove(opensDiagonal, "7g3c+"), "white's push permits a bishop exchange");
 });
 
+test("fourth-file ranging rook develops Mino or guards the eighth file according to the opponent's choice", () => {
+  const lesson = lessons.find(item => item.id === "opening-fourth-file-rook")!;
+  assert.equal(lesson.topic, "opening");
+  assert.equal(lesson.steps.length, 7);
+  const [swing, kingFirst, , , , defend, exchange] = lesson.steps;
+  assert(swing?.reply && kingFirst && defend?.mistake && defend.reply && exchange);
+  const play = (position: Position, usi: string) => {
+    const move = findLegalMove(position, usi);
+    assert(move, usi);
+    return afterMove(position, move);
+  };
+  const opening = ["7g7f", "8c8d", "6g6f", "3c3d"].reduce(play, readPosition(InitialPositionSFEN.STANDARD));
+  assert.equal(opening.sfen, swing.initial);
+  const rookRanged = play(opening, swing.accepted[0]!);
+  const steady = play(rookRanged, swing.reply);
+  assert.equal(steady.sfen, kingFirst.initial);
+  const quietSteps = lesson.steps.slice(1, 5);
+  let position = steady;
+  for (const step of quietSteps) {
+    assert.equal(position.sfen, step.initial);
+    position = play(position, step.accepted[0]!);
+    if (step.reply) position = play(position, step.reply);
+  }
+  for (const [file, rank, type] of [[6, 8, "rook"], [2, 8, "king"], [3, 8, "silver"], [4, 9, "gold"]] as const) {
+    const piece = position.board.at(new Square(file, rank));
+    assert.equal(piece?.color, BLACK);
+    assert.equal(piece?.type, type);
+  }
+  assert.equal(position.board.at(new Square(8, 2))?.color, WHITE);
+  assert.equal(position.board.at(new Square(8, 2))?.type, "rook");
+  assert.equal(position.board.at(new Square(8, 4))?.type, "pawn");
+
+  const urgent = play(rookRanged, "8d8e");
+  assert.equal(urgent.sfen, defend.initial);
+  const leftUnguarded = [defend.mistake.usi, defend.reply, "8g8f", "8b8f"].reduce(play, urgent);
+  const contested = new Square(8, 6);
+  assert.equal(leftUnguarded.board.at(contested)?.type, "rook");
+  assert(!leftUnguarded.board.hasPower(contested, BLACK));
+  const pawnPush = [defend.accepted[0]!, defend.reply].reduce(play, urgent);
+  assert.equal(pawnPush.sfen, exchange.initial);
+  assert.deepEqual(exchange.accepted, ["8g8f", "7g8f"]);
+  for (const [take, retake] of [["8g8f", "7g8f"], ["7g8f", "8g8f"]] as const) {
+    const capturedPawn = play(pawnPush, take);
+    assert.equal(play(capturedPawn, "5a4b").board.at(new Square(8, 2))?.type, "rook");
+    const capturedRook = ["8b8f", retake].reduce(play, capturedPawn);
+    assert.equal(capturedRook.hand(BLACK).count("rook"), 1);
+  }
+});
+
 test("boat castle lesson forms from a legal opening and demonstrates the attack on 8g", () => {
   const lesson = lessons.find(item => item.id === "opening-boat")!;
   const [first, second, formation, attack] = lesson.steps;

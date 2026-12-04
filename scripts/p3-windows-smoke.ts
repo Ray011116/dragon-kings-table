@@ -132,7 +132,8 @@ try {
     await wait(async () => await visible(".training-card") === collection.length, route + " curriculum");
     assert.equal(await visible(resumeButton), 0);
     if (route === "lessons") {
-      for (const [id, topic] of [["tactic-fork", "手筋"], ["opening-mino", "围玉"], ["opening-against-fourth-file", "序盘"]] as const) {
+      for (const [id, topic] of [["tactic-fork", "手筋"], ["opening-mino", "围玉"], ["opening-against-fourth-file", "序盘"],
+        ["opening-fourth-file-rook", "序盘"]] as const) {
         const group = await client.evaluate<string>(`document.querySelector('[data-id="${id}"]')
           ?.closest('section')?.querySelector('h2')?.textContent`);
         assert(group?.trim().startsWith(topic));
@@ -146,7 +147,8 @@ try {
           await play(findLegalMove(position, step.mistake.usi)!);
           await notice(step.mistake.explanation);
           assert.equal(await visible('[data-action="training-step"]'), 0);
-          if (["tactic-tataki-pawn", "tactic-pawn-renda", "opening-high-mino", "opening-yagura", "opening-anaguma"].includes(lesson.id)) {
+          if (["tactic-tataki-pawn", "tactic-pawn-renda", "opening-high-mino", "opening-yagura", "opening-anaguma",
+            "opening-fourth-file-rook"].includes(lesson.id)) {
             assert(!(await completed()).includes(lesson.id + "@" + lesson.version));
           }
         }
@@ -201,7 +203,7 @@ try {
       await hasProgress(lesson);
       if (lesson.id === "tactic-pawn") await screenshot("lesson");
       if (["tactic-tataki-pawn", "tactic-pawn-renda", "tactic-interpose", "opening-mino", "opening-high-mino",
-        "opening-against-fourth-file", "opening-boat", "opening-yagura", "opening-anaguma"].includes(lesson.id)) {
+        "opening-against-fourth-file", "opening-boat", "opening-yagura", "opening-anaguma", "opening-fourth-file-rook"].includes(lesson.id)) {
         await action("training-retry");
         await wait(async () => (await client.text(".training-detail h2"))?.includes(`第 1 / ${lesson.steps.length} 步`), "restart " + lesson.id);
       }
@@ -314,7 +316,7 @@ try {
   const report = { puzzlesSolved: puzzles.length, alternativeSolution: true,
     lessonSteps: courses.reduce((total, lesson) => total + lesson.steps.length, 0), coursesCompleted: courses.length,
     interpositionAndRetry: true, minoAndRetry: true, fourthFileRookAndRetry: true, boatAndRetry: true, tatakiPawnAndRetry: true,
-    pawnRendaAndRetry: true, highMinoAndRetry: true, yaguraAndRetry: true, anagumaAndRetry: true,
+    pawnRendaAndRetry: true, highMinoAndRetry: true, yaguraAndRetry: true, anagumaAndRetry: true, fourthFileSideAndRetry: true,
     endgamesPlayed: 5, endgamesWon: 1, nativeEndgameResponses: 4, persistedCompletions: marks.length,
     migratedFrom: original?.version, preservedMatchRows: after.games.length,
     openedPreservedGame: Boolean(ongoing), openedPreservedReplay: Boolean(finished), offline: true, evidence };
