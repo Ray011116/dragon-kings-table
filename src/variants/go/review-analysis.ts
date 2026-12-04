@@ -83,10 +83,17 @@ function fields(value: unknown): Record<string, unknown> | null {
 }
 
 function metrics(value: Record<string, unknown>): GoRootMetrics | null {
-  const { scoreLead, winrate, visits } = value;
-  if (typeof scoreLead !== "number" || !Number.isFinite(scoreLead) || typeof winrate !== "number" ||
-      !(winrate >= 0 && winrate <= 1) || typeof visits !== "number" || !Number.isSafeInteger(visits) || visits <= 0) return null;
+  const { scoreLead, winrate, visits } = rootMetrics(value);
+  if (scoreLead === null || winrate === null || visits === null) return null;
   return { scoreLead, winrate, visits };
+}
+
+function rootMetrics({ scoreLead, winrate, visits }: Record<string, unknown>) {
+  return {
+    scoreLead: typeof scoreLead === "number" && Number.isFinite(scoreLead) ? scoreLead : null,
+    winrate: typeof winrate === "number" && winrate >= 0 && winrate <= 1 ? winrate : null,
+    visits: typeof visits === "number" && Number.isSafeInteger(visits) && visits > 0 ? visits : null,
+  };
 }
 
 function actionAt(move: unknown, size: Size): TrialAction | null {
@@ -111,7 +118,9 @@ function variationPrefix(raw: unknown, candidate: Candidate, positionAfterCandid
 }
 
 export function readReviewResult(raw: unknown, game: Game, recorded?: string): ReviewResult {
-  const { moveInfos, rootInfo, root } = readRoot(raw, game);
+  const { moveInfos, rootInfo } = readRoot(raw, game);
+  const root = metrics(rootInfo);
+  if (!root) throw new Error("KataGo 未返回与当前局面一致的完整分析。");
   const options: { candidate: Candidate; pv: unknown }[] = [];
   for (const rawMove of moveInfos) {
     const item = fields(rawMove);
@@ -146,15 +155,16 @@ export function readReviewResult(raw: unknown, game: Game, recorded?: string): R
 function readRoot(raw: unknown, game: Pick<Game, "moves" | "turn">) {
   const reply = fields(raw);
   const rootInfo = fields(reply?.rootInfo);
-  const root = rootInfo && metrics(rootInfo);
-  if (!reply || !root || reply.error || reply.warning || reply.isDuringSearch !== false ||
+  if (!reply || !rootInfo || reply.error || reply.warning || reply.isDuringSearch !== false ||
       reply.turnNumber !== game.moves || rootInfo.currentPlayer !== (game.turn === black ? "B" : "W") ||
       !Array.isArray(reply.moveInfos)) throw new Error("KataGo 未返回与当前局面一致的完整分析。");
-  return { rootInfo, root, moveInfos: reply.moveInfos as unknown[] };
+  return { rootInfo, moveInfos: reply.moveInfos as unknown[] };
 }
 
-export function readReviewRoot(raw: unknown, game: Pick<Game, "moves" | "turn">): GoRootMetrics {
-  return readRoot(raw, game).root;
+export function readReviewRoot(raw: unknown, game: Pick<Game, "moves" | "turn">) {
+  const { scoreLead, winrate, visits } = rootMetrics(readRoot(raw, game).rootInfo);
+  if (visits === null || (scoreLead === null && winrate === null)) throw new Error("KataGo 未返回可用的整局评分。");
+  return { scoreLead, winrate, visits };
 }
 
 /** A cancellation invalidates the callback locally even if the native search already finished. */

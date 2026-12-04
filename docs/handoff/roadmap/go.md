@@ -335,7 +335,7 @@ pnpm exec tsx scripts/analysis/go/android/protocol-probe.ts requests > (Join-Pat
 
 ## 本机棋谱整局分析
 
-在「围棋 → 棋谱」打开 9／13／19 路棋谱，点「整局分析」。从开局按正谱顺序每批扫描最多六个局面，每个局面最多 32 visits。曲线随各批更新，点曲线或移动对应滑块可浏览该局面，所选点会显示黑方目差和访问数。可边扫边走谱。
+在「围棋 → 棋谱」打开 9／13／19 路棋谱，点「整局分析」。从开局按正谱顺序每批扫描最多六个局面，每个局面最多 32 visits。曲线随各批更新，点曲线或移动对应滑块可浏览该局面，所选点会显示当前指标和访问数。可边扫边走谱。
 
 获分的相邻两根局面以该手行棋方为视角计算目差变化，选出估计损失至少 3 目且幅度最大的最多三手。点关键手回到落子前，随后可在原有试走区选双方手动、执黑或执白，也可以点「比较正谱下一手」，以同一着前历史和 128 visits 预算复核推荐与实走。扫描是低预算的相邻局面变化估计，单手比较使用着前的候选或同预算限定补搜。
 
@@ -354,6 +354,23 @@ pnpm exec tsx tests/variant-go-compare.ui.ts src-tauri/target/debug/dragon-kings
 ```
 
 前端专项 14 项、Rust 规范与请求专项 4 项通过。此前执行的 `pnpm test` 全仓 318 项通过、4 项跳过，Windows x64 原生调试构建通过。360 像素宽断网 WebView2 使用官方 KataGo v1.18.1 Eigen AVX2 和 g170 b6c96 权重，来源及 SHA-256 见本文第一节。九路实测先在缺资源时得到提示，安装后从含停着正谱获得每根 32 次访问的结果，第一批完成即可浏览曲线，关键手能跳到着前、复核单手并进入手动或原生人机试走。十九路实测后台与手动暂停、换谱取消和成功的迟到回应隔离。两份 SQLite 棋谱及两个续局槽逐字节一致。Android 真机、macOS、正式发行包与长谱性能待验。
+
+### 整局曲线切换目差与胜率
+
+在整局分析曲线上方切换「目差」和「胜率」。两种曲线都读本轮缓存的 KataGo 根局面评分，固定黑方视角。目差单位为目，胜率用 0%–100% 的纵轴和 50% 的中线。未扫描或所选指标缺失时曲线在该点断开，只显示对应的说明。任一指标可单独保留有效值。
+
+切换只重绘曲线和当前读数，正谱手数、已选关键手和当前试走都保留，关键手仍按目差筛选。暂停和继续扫描沿用当前指标及已完成批次，切换指标本身不调用引擎。
+
+```powershell
+pnpm exec tsc --noEmit
+pnpm exec tsx --test --test-concurrency=2 tests/variant-go-whole-game.test.ts tests/variant-go-review.test.ts tests/variant-go-compare.test.ts tests/variant-go-replay-trial.test.ts
+$stage = Join-Path $env:TEMP 'dragon-table-katago-v1.18.1'
+$engineDir = Join-Path $stage 'engine'
+$weights = Join-Path $stage 'kata1-b6c96-s175395328-d26788732.txt.gz'
+pnpm exec tsx tests/variant-go-whole-game.ui.ts src-tauri/target/debug/dragon-kings-table.exe $engineDir $weights
+```
+
+TypeScript 静态检查和 26 项专项通过。专项覆盖黑方百分比、真实零值与缺分、关键手筛选、取消后忽略迟到回应并从未完成处续扫。Windows 断网 WebView2 的 320／360 像素窄屏、切换前后引擎请求计数、关键手和试走保持待统筹使用集成版复验。Android 真机、macOS 未测。
 
 ### 整局扫描启动开销
 

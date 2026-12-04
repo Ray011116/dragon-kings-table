@@ -80,6 +80,9 @@
 .go-table .go-analysis { margin-top: 14px; padding-top: 12px; border-top: 1px solid #514437; }
 .go-table .go-analysis h2 { margin: 0 0 10px; font-size: 15px; }
 .go-table [data-go-scan-chart] { display: block; width: 100%; height: auto; cursor: crosshair; }
+.go-table [data-go-scan-metric] { min-height: 44px; }
+.go-table [data-go-scan-metric][aria-pressed="true"],
+.go-table [data-go-scan-key][aria-current="step"] { border-color: #e4b574; color: #f3cd98; }
 .go-table [data-go-scan-keys] { display: flex; flex-direction: column; align-items: stretch; gap: 6px; font-size: 13px; }
 .go-table [data-go-scan-keys] .go-btn { text-align: left; }
 .go-table .go-trial-setup { margin-bottom: 10px; }

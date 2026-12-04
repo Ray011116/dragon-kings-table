@@ -1,5 +1,5 @@
 import type { replayRecord } from "./record";
-import { coordinateOf, readReviewRoot, reviewBoundary, type GoAnalysisTransport, type GoRootMetrics } from "./review-analysis";
+import { coordinateOf, readReviewRoot, reviewBoundary, type GoAnalysisTransport } from "./review-analysis";
 import { black, type Color } from "./rules";
 
 export const scanVisits = 32;
@@ -30,13 +30,20 @@ export function scanPlan(replay: ReturnType<typeof replayRecord>) {
   return { size, moves, frames };
 }
 
-export type ScanScore = GoRootMetrics | null | undefined;
+export type ScanScore = ReturnType<typeof readReviewRoot> | null | undefined;
+export type ScanMetric = "scoreLead" | "winrate";
+
+export function scanMetricValue(score: ScanScore, metric: ScanMetric): number | null {
+  const value = score?.[metric];
+  return value == null ? null : metric === "winrate" ? value * 100 : value;
+}
+
 export function keySwings(frames: readonly ScanFrame[], scores: readonly ScanScore[]) {
   return frames.flatMap(frame => {
-    const before = scores[frame.step];
-    const after = scores[frame.step + 1];
-    if (!before || !after || !frame.move) return [];
-    const loss = (frame.turn === black ? 1 : -1) * (before.scoreLead - after.scoreLead);
+    const before = scores[frame.step]?.scoreLead;
+    const after = scores[frame.step + 1]?.scoreLead;
+    if (before == null || after == null || !frame.move) return [];
+    const loss = (frame.turn === black ? 1 : -1) * (before - after);
     return loss < minimumLoss ? [] : [{ ...frame, loss }];
   }).sort((a, b) => b.loss - a.loss || a.step - b.step).slice(0, 3);
 }

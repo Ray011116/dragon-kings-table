@@ -1,23 +1,25 @@
 import { checkKataGo, goAnalysisTransport } from "./analysis-transport";
 import { button } from "./board-ui";
 import { names } from "./record";
-import { createWholeGameScan, keySwings, scanVisits, type ScanScore, type scanPlan } from "./whole-game";
+import { createWholeGameScan, keySwings, scanMetricValue, scanVisits, type ScanMetric, type ScanScore, type scanPlan } from "./whole-game";
 
 const width = 560;
 const height = 188;
-const left = 44;
+const left = 62;
 const right = width - 12;
 const top = 12;
 const bottom = height - 20;
 
-function draw(canvas: HTMLCanvasElement, scores: readonly ScanScore[], selected: number) {
+function draw(canvas: HTMLCanvasElement, scores: readonly ScanScore[], selected: number, metric: ScanMetric) {
   const ctx = canvas.getContext("2d");
   if (!ctx) return;
+  const winrate = metric === "winrate";
   const x = (step: number) => left + (right - left) * step / Math.max(1, scores.length - 1);
-  const peak = scores.reduce((maximum, score) => Math.max(maximum, Math.abs(score?.scoreLead ?? 0)), 5);
-  const span = Math.ceil(peak / 5) * 5;
+  const values = scores.map(score => scanMetricValue(score, metric));
+  const span = winrate ? 50 : Math.ceil(values.reduce<number>((peak, value) =>
+    value === null ? peak : Math.max(peak, Math.abs(value)), 5) / 5) * 5;
   const midpoint = (top + bottom) / 2;
-  const y = (lead: number) => midpoint - lead / span * (bottom - top) / 2;
+  const y = (value: number) => midpoint - (value - (winrate ? 50 : 0)) / span * (bottom - top) / 2;
   ctx.clearRect(0, 0, width, height);
   ctx.font = "19px system-ui";
   ctx.strokeStyle = "#6b5d4e";
@@ -26,9 +28,11 @@ function draw(canvas: HTMLCanvasElement, scores: readonly ScanScore[], selected:
   ctx.moveTo(left, midpoint);
   ctx.lineTo(right, midpoint);
   ctx.stroke();
-  ctx.fillText(String(span), 4, top + 6);
-  ctx.fillText("0", 17, midpoint + 5);
-  ctx.fillText(`−${span}`, 4, bottom + 6);
+  ctx.textAlign = "right";
+  ctx.fillText(winrate ? "100%" : String(span), left - 5, top + 6);
+  ctx.fillText(winrate ? "50%" : "0", left - 5, midpoint + 5);
+  ctx.fillText(winrate ? "0%" : `−${span}`, left - 5, bottom + 6);
+  ctx.textAlign = "left";
   ctx.fillText("开局", left, height - 2);
   ctx.fillText("谱尾", right - 38, height - 2);
   ctx.strokeStyle = "#87a8b1";
@@ -38,17 +42,17 @@ function draw(canvas: HTMLCanvasElement, scores: readonly ScanScore[], selected:
   ctx.stroke();
   ctx.fillStyle = ctx.strokeStyle = "#f1be71";
   ctx.lineWidth = 2;
-  scores.forEach((score, step) => {
-    if (!score) return;
-    const previous = scores[step - 1];
+  values.forEach((value, step) => {
+    if (value === null) return;
+    const previous = values[step - 1];
     ctx.beginPath();
-    if (previous) {
-      ctx.moveTo(x(step - 1), y(previous.scoreLead));
-      ctx.lineTo(x(step), y(score.scoreLead));
+    if (previous != null) {
+      ctx.moveTo(x(step - 1), y(previous));
+      ctx.lineTo(x(step), y(value));
       ctx.stroke();
     }
     ctx.beginPath();
-    ctx.arc(x(step), y(score.scoreLead), step === selected ? 5 : 2.5, 0, Math.PI * 2);
+    ctx.arc(x(step), y(value), step === selected ? 5 : 2.5, 0, Math.PI * 2);
     ctx.fill();
   });
   ctx.lineWidth = 1;
@@ -62,7 +66,11 @@ export function mountWholeGameScan(
     <div class="go-actions">${button("scan-start", "开始整局分析")}${button("scan-stop", "暂停扫描")}</div>
     <p class="go-note" data-go-scan-status role="status"></p>
     <div data-go-scan-output hidden>
-      <p class="go-note">黑方视角 · 目差 · 每局面最多 ${scanVisits} 次访问</p>
+      <div class="go-actions" role="group" aria-label="曲线指标">
+        <button type="button" class="go-btn" data-go-scan-metric="scoreLead" aria-pressed="true">目差</button>
+        <button type="button" class="go-btn" data-go-scan-metric="winrate" aria-pressed="false">胜率</button>
+      </div>
+      <p class="go-note" data-go-scan-axis></p>
       <canvas width="${width}" height="${height}" aria-hidden="true" data-go-scan-chart></canvas>
       <label class="go-timeline"><span data-go-scan-selection></span>
       <input type="range" min="0" max="${plan.frames.length - 1}" value="0" aria-label="曲线位置"></label>
@@ -75,12 +83,34 @@ export function mountWholeGameScan(
   const status = get("[data-go-scan-status]");
   const output = get("[data-go-scan-output]");
   const selection = get("[data-go-scan-selection]");
+  const axis = get("[data-go-scan-axis]");
   const range = get<HTMLInputElement>("input");
   const canvas = get<HTMLCanvasElement>("canvas");
   const keys = get("[data-go-scan-keys]");
   const controller = new AbortController();
   const events = { signal: controller.signal };
   const scan = createWholeGameScan(plan, goAnalysisTransport, checkKataGo, render);
+  const metricButtons = panel.querySelectorAll<HTMLButtonElement>("[data-go-scan-metric]");
+  let metric: ScanMetric = "scoreLead";
+
+  function renderChart(step: number) {
+    const frame = plan.frames[step]!;
+    const score = scan.scores[step];
+    const value = scanMetricValue(score, metric);
+    const winrate = metric === "winrate";
+    const metricLabel = winrate ? "胜率" : "目差";
+    axis.textContent = `黑方视角 · ${metricLabel}（${winrate ? "%" : "目"}） · 每局面最多 ${scanVisits} 次访问`;
+    range.value = String(step);
+    range.disabled = plan.frames.length < 2;
+    range.setAttribute("aria-label", `黑方${metricLabel}曲线位置`);
+    const label = step === 0 ? "开局" : `操作 ${step} · ${frame.moves} 手后`;
+    const scoreText = score && value !== null ?
+      `${!winrate && value > 0 ? "+" : ""}${value.toFixed(1)}${winrate ? "%" : " 目"} · ${score.visits} 次访问` :
+      frame.skip ?? (score === undefined ? "暂未扫描" : "未取得评分");
+    selection.textContent = `${label} · ${scoreText}`;
+    range.setAttribute("aria-valuetext", selection.textContent);
+    draw(canvas, scan.scores, step, metric);
+  }
 
   function render() {
     const { done, total, eligible, failures, error } = scan.progress;
@@ -105,16 +135,7 @@ export function mountWholeGameScan(
     output.hidden = !done && scan.status !== "running";
     if (output.hidden) return;
     const step = options.position();
-    const frame = plan.frames[step]!;
-    const score = scan.scores[step];
-    range.value = String(step);
-    range.disabled = plan.frames.length < 2;
-    const label = step === 0 ? "开局" : `操作 ${step} · ${frame.moves} 手后`;
-    const scoreText = score ? `${score.scoreLead > 0 ? "+" : ""}${score.scoreLead.toFixed(1)} 目 · ${score.visits} 次访问` :
-      frame.skip ?? (score === null ? "未取得评分" : "暂未扫描");
-    selection.textContent = `${label} · ${scoreText}`;
-    range.setAttribute("aria-valuetext", selection.textContent);
-    draw(canvas, scan.scores, step);
+    renderChart(step);
     const focused = keys.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.goScanKey : undefined;
     keys.replaceChildren();
     for (const frame of keySwings(plan.frames, scan.scores)) {
@@ -122,6 +143,7 @@ export function mountWholeGameScan(
       item.type = "button";
       item.className = "go-btn";
       item.dataset.goScanKey = String(frame.step);
+      if (frame.step === step) item.setAttribute("aria-current", "step");
       item.textContent = `第 ${frame.moves + 1} 手 · ${names[frame.turn]} ${frame.move === "pass" ? "停着" : frame.move} · 估计失 ${frame.loss.toFixed(1)} 目`;
       keys.append(item);
     }
@@ -133,6 +155,15 @@ export function mountWholeGameScan(
     if (!document.hidden && !options.unavailable()) void scan.start();
   }, events);
   stop.addEventListener("click", () => { scan.stop(); start.focus(); }, events);
+  for (const control of metricButtons) {
+    control.addEventListener("click", () => {
+      metric = control.dataset.goScanMetric === "winrate" ? "winrate" : "scoreLead";
+      for (const button of metricButtons) {
+        button.setAttribute("aria-pressed", String(button === control));
+      }
+      renderChart(options.position());
+    }, events);
+  }
   range.addEventListener("input", () => options.seek(range.valueAsNumber), events);
   canvas.addEventListener("click", event => {
     const area = canvas.getBoundingClientRect();

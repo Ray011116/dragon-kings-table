@@ -34,6 +34,8 @@ try {
   const scanStatus = () => w.text("[data-go-scan-status]");
   const selection = () => w.text("[data-go-scan-selection]");
   const progress = () => w.text("[data-go-progress]");
+  const metric = (name: string) => w.click(`[data-go-scan-metric="${name}"]`);
+  const pressedMetric = () => w.text('[data-go-scan-metric][aria-pressed="true"]');
   const slots = () => w.evaluate<string[]>(`[localStorage.getItem("dragon-kings-table.variant.go"),
     localStorage.getItem(${JSON.stringify(goCpuStorageKey)})]`);
   const records = () => w.evaluate<{ id: number }[]>(`window.__TAURI_INTERNALS__.invoke("list_table_records", { variant: "go" })`);
@@ -68,10 +70,11 @@ try {
 
   await w.evaluate(`(() => {
     const original = window.fetch.bind(window);
-    const wire = window.goScanWire = { searches: [], cancels: [], holdTurn: null, release: {} };
+    const wire = window.goScanWire = { searches: [], cancels: [], engineCalls: 0, holdTurn: null, release: {} };
     window.fetch = async (url, init) => {
       const route = String(url).split("/").at(-1);
       const request = original(url, init);
+      if (["go_review_search", "go_katago_available", "cancel_table_analysis"].includes(route)) wire.engineCalls++;
       if (route !== "go_review_search" && route !== "cancel_table_analysis") return request;
       const row = await new Request(url, init).json();
       if (route === "cancel_table_analysis") {
@@ -92,6 +95,7 @@ try {
   interface Query { requestId: string; size: number; moves: string[]; scanTurns: number[]; scanMore: boolean; status?: string }
   const replyKey = (row: Query) => `${row.requestId}:${row.scanTurns[0]}`;
   const searches = () => w.evaluate<Query[]>("window.goScanWire.searches");
+  const engineCalls = () => w.evaluate<number>("window.goScanWire.engineCalls");
   const pauseDelivery = (turn: number) => w.evaluate(`window.goScanWire.holdTurn = ${turn}`);
   const held = (newerThan = 0) => wait(() => w.evaluate<Query | null>(`(() => {
     const wire = window.goScanWire;
@@ -125,22 +129,70 @@ try {
   await selectCurve(2);
   assert.equal(await progress(), "操作 2 / 8");
   assert.match(await selection() ?? "", /2 手后 · [+-]?[0-9]+[.][0-9] 目 · 32 次访问/);
+  const callsWhileScanning = await engineCalls();
+  await metric("winrate");
+  assert.equal(await pressedMetric(), "胜率");
+  assert.match(await w.text("[data-go-scan-axis]") ?? "", /黑方视角 · 胜率（%）/);
+  assert.equal(await progress(), "操作 2 / 8");
+  assert.match(await selection() ?? "", /2 手后 · [0-9]+[.][0-9]% · 32 次访问/);
+  await selectCurve(6);
+  assert.match(await selection() ?? "", /6 手后 · 暂未扫描/);
+  assert.equal(await engineCalls(), callsWhileScanning);
+  await cmd("scan-stop");
+  await cancelled(tail);
   await release(tail);
+  assert.match(await scanStatus() ?? "", /已暂停.*已处理 6/);
+  assert.match(await selection() ?? "", /6 手后 · 暂未扫描/);
+  const callsAtPause = await engineCalls();
+  await metric("scoreLead");
+  await metric("winrate");
+  assert.equal(await engineCalls(), callsAtPause);
+  const seenBeforeResume = (await searches()).length;
+  await pauseDelivery(6);
+  await cmd("scan-start");
+  const resumed = await held(seenBeforeResume);
+  assert.notEqual(resumed.requestId, tail.requestId);
+  assert.deepEqual(resumed.scanTurns, tail.scanTurns);
+  await release(resumed);
   await wait(async () => (await scanStatus())?.includes("扫描完成"), "whole game completed");
+  assert.equal(await pressedMetric(), "胜率");
+  assert.equal(await progress(), "操作 6 / 8");
+  assert.match(await selection() ?? "", /6 手后 · [0-9]+[.][0-9]% · 32 次访问/);
   await cmd("last");
   assert.match(await selection() ?? "", /死子确认/);
-  assert.ok(!(await selection())?.includes("0.0 目"));
+  assert.ok(!(await selection())?.includes("%"));
   const key = await wait(() => w.evaluate<string | null>(
     'document.querySelector("[data-go-scan-key]")?.dataset.goScanKey ?? null'), "real root swing key");
   await w.click(`[data-go-scan-key="${key}"]`);
   assert.equal(await progress(), `操作 ${key} / 8`);
-  assert.match(await w.text(`[data-go-scan-key="${key}"]`) ?? "", /估计失/);
+  const selectedKey = `[data-go-scan-key="${key}"][aria-current="step"]`;
+  const keyText = await w.text(selectedKey);
+  assert.match(keyText ?? "", /估计失.*目/);
+  const callsAtKey = await engineCalls();
+  await metric("scoreLead");
+  assert.equal(await w.text(selectedKey), keyText);
+  assert.equal(await progress(), `操作 ${key} / 8`);
+  assert.equal(await engineCalls(), callsAtKey);
   await cmd("compare");
   await wait(() => w.count("[data-go-comparison]"), "existing same-root recorded move comparison", 56_000);
   await cmd("trial");
   assert.match(await w.text("[data-go-trial]") ?? "", /临时试走 · 0 手/);
   await cmd("trial-pass");
   assert.match(await w.text("[data-go-trial]") ?? "", /临时试走 · 1 手/);
+  const beforeMetric = await w.evaluate<string>('document.querySelector("[data-go-board]").innerHTML');
+  const callsInTrial = await engineCalls();
+  await w.call("Emulation.setDeviceMetricsOverride", { width: 320, height: 780, deviceScaleFactor: 1, mobile: true });
+  await metric("winrate");
+  assert.equal(await w.text(selectedKey), keyText);
+  assert.equal(await progress(), `操作 ${key} / 8`);
+  assert.match(await w.text("[data-go-trial]") ?? "", /临时试走 · 1 手/);
+  assert.equal(await w.evaluate('document.querySelector("[data-go-board]").innerHTML'), beforeMetric);
+  assert.equal(await engineCalls(), callsInTrial);
+  assert.ok(await w.evaluate(`Array.from(document.querySelectorAll("[data-go-scan-metric]")).every(button => {
+    const area = button.getBoundingClientRect();
+    return area.width > 0 && area.height >= 44 && area.left >= 0 && area.right <= 320;
+  })`));
+  await w.call("Emulation.setDeviceMetricsOverride", { width: 360, height: 780, deviceScaleFactor: 1, mobile: true });
   await cmd("clear-trial");
   assert.equal(await progress(), `操作 ${key} / 8`);
   await w.evaluate(`(() => {
@@ -241,7 +293,7 @@ try {
   await parkedPid();
   await closeWindow(app);
   assert.deepEqual(await enginePids(), []);
-  console.log("Native offline KataGo: 32-visit batches share a PID, completion/cancel/expiry release it, foreground keeps 128 visits; navigation, trial and storage pass.");
+  console.log("Native offline KataGo: metric switch without IPC, key/branch retention and pause/resume; 32-visit PID reuse and 128-visit foreground.");
 } finally {
   client?.ws.close();
   if (app.exitCode === null) app.kill();
