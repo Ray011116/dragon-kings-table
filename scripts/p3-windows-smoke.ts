@@ -137,7 +137,9 @@ try {
           await play(findLegalMove(position, step.mistake.usi)!);
           await notice(step.mistake.explanation);
           assert.equal(await visible('[data-action="training-step"]'), 0);
-          if (lesson.id === "tactic-tataki-pawn") assert(!(await completed()).includes(lesson.id + "@" + lesson.version));
+          if (["tactic-tataki-pawn", "tactic-pawn-renda"].includes(lesson.id)) {
+            assert(!(await completed()).includes(lesson.id + "@" + lesson.version));
+          }
         }
         if (lesson.id === "opening-boat" && index === 3) {
           await play(findLegalMove(position, "8f8g")!);
@@ -177,11 +179,19 @@ try {
           assert.equal(await client.text(square(5, 3)), "");
           assert(!(await completed()).includes(lesson.id + "@" + lesson.version));
         }
+        if (lesson.id === "tactic-pawn-renda" && index < 2) {
+          const square = (file: number, rank: number) => `.square[data-index="${new Square(file, rank).index}"]`;
+          const hand = `[data-action="hand"][data-side="${BLACK}"][data-type="pawn"]`;
+          assert.equal(await client.text(square(index === 0 ? 2 : 1, 2)), "飛");
+          assert.equal(await client.text(`${hand} .piece-count`), index === 0 ? "1" : null);
+          if (index === 1) assert.equal(await client.text(square(2, 3)), "歩");
+          assert(!(await completed()).includes(lesson.id + "@" + lesson.version));
+        }
         if (index + 1 < lesson.steps.length) await action("training-step");
       }
       await hasProgress(lesson);
       if (lesson.id === "tactic-pawn") await screenshot("lesson");
-      if (["tactic-tataki-pawn", "tactic-interpose", "opening-mino", "opening-against-fourth-file", "opening-boat"].includes(lesson.id)) {
+      if (["tactic-tataki-pawn", "tactic-pawn-renda", "tactic-interpose", "opening-mino", "opening-against-fourth-file", "opening-boat"].includes(lesson.id)) {
         await action("training-retry");
         await wait(async () => (await client.text(".training-detail h2"))?.includes(`第 1 / ${lesson.steps.length} 步`), "restart " + lesson.id);
       }
@@ -193,6 +203,15 @@ try {
         await play(findLegalMove(readPosition(capture.initial), "1f4c")!);
         await notice(capture.explanation);
         assert.equal(await client.text(`.square[data-index="${new Square(4, 3).index}"]`), "角");
+      }
+      if (lesson.id === "tactic-pawn-renda") {
+        for (const [index, usi] of ["P*2b", "P*2c", "4g5h"].entries()) {
+          const step = lesson.steps[index]!;
+          await play(findLegalMove(readPosition(step.initial), usi)!);
+          await notice(step.explanation);
+          if (index < 2) await action("training-step");
+        }
+        assert.equal(await client.text(`.square[data-index="${new Square(5, 8).index}"]`), "銀");
       }
       await action("training-back");
     }
@@ -251,6 +270,7 @@ try {
   const report = { puzzlesSolved: puzzles.length, alternativeSolution: true,
     lessonSteps: courses.reduce((total, lesson) => total + lesson.steps.length, 0), coursesCompleted: courses.length,
     interpositionAndRetry: true, minoAndRetry: true, fourthFileRookAndRetry: true, boatAndRetry: true, tatakiPawnAndRetry: true,
+    pawnRendaAndRetry: true,
     endgamesPlayed: 5, endgamesWon: 1, nativeEndgameResponses: 4, persistedCompletions: marks.length,
     migratedFrom: original?.version, preservedMatchRows: after.games.length,
     openedPreservedGame: Boolean(ongoing), openedPreservedReplay: Boolean(finished), offline: true, evidence };

@@ -20,6 +20,22 @@ pnpm exec tsx scripts/shogi-game-analysis-android-smoke.ts <adb> <模拟器序�
 
 阶段 1 的逐手评分探针和第 2 批的桌面整局复盘都已在 Windows 上通过真实 YaneuraOu 验证。后续顺序见[总计划](README.md)。
 
+## 连打步入门
+
+从「练习 → 将棋教程 → 连打步入门」进入。原创局部例图从先手持两枚步、二筋无己方未升变步开始。先打 2二步威胁 2一飞，示范后手用飞车吃步，再打有角保护的 2三步，挡住通向 2八金的飞车线。示范后手把飞车移到 1二，玩家再从三种安全着里任选一着救 4七银。若一开始直接打 2三，会停在原步并解释后手为什么还能从 5六吃银。[连打步的攻击线与手番用途](https://www.ihpc.se.ritsumei.ac.jp/hpc/papers/m14/nakagawa.pdf#page=10) · [日本将棋联盟对局规则](https://www.shogi.or.jp/match/taikyoku_rules/)
+
+课程身份为 `tactic-pawn-renda@1`，沿用已有进度和重练。两手飞车应对均为本课示范。若第一手飞车改走 3一，留在二筋的第一枚步会使第二次同筋打入成为二步。若飞车在第二步后选择吃步，角可以吃飞车，升变和不升变都合法。专项验证了两步之间的持驹变化、反例、替代应手，以及三种可以保住银的合法走法。
+
+Windows 11 x64 Tauri 生产 EXE 在 WebView2 断网模式下验证了提前打 2三的错着反馈、两次实际打入、飞车示范应手、等价救银着、重练及重启完成徽标。同轮走完 13 门课的 36 步、30 道诘将棋和 5 道残局。SQLite v1 样本中的未完局和旧棋谱均可打开，两条记录逐项一致。课程按本地规则判定；同轮用既有 YaneuraOu NNUE V9.00Git 64SSE42 TOURNAMENT 和 Suisho5 验证四次残局应手，预算按难度为 110／350／1500 毫秒，来源和校验值见本页引擎实测表。全量测试 316 项通过、4 项条件跳过，训练专项 12 项通过，前端和 Tauri 生产构建通过。Android、iOS 和 macOS 原生课程交互待验。
+
+```powershell
+node --import tsx --test tests/p3-training.test.ts
+pnpm test
+pnpm build
+pnpm tauri build --no-bundle
+node --import tsx scripts/p3-windows-smoke.ts <有引擎资源的EXE> <可选的旧版SQLite样本>
+```
+
 ## 叩步入门
 
 从「练习 → 将棋教程 → 叩步入门」进入。在原创局部例图里，先用持驹的步打 5四，直接威胁守桂的 5三金。本课固定示范后手用金吃步，玩家接着用 1六角吃 4三桂，可自行选择升变。若把步打在 5五，会停在原步并解释 4三桂为何能先跳过来吃步。讲解也给出后手改走 3五桂时，先手可用步吃金的变化。[中仓彰子的叩步讲解](https://www.i-tsu-tsu.co.jp/blog/mochigoma/) · [日本将棋联盟对局规则](https://www.shogi.or.jp/match/taikyoku_rules/)
