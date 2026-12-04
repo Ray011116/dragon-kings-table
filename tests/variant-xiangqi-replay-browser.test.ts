@@ -320,9 +320,13 @@ void (async () => { try {
   const previousCancelCount = cancelled.length;
   release = mountCpu(root);
   get(".xq-cpu-setup select").value = "black";
+  eq(get(".xq-cpu-setup [data-xq-cpu-level]").value, "standard", "new match defaults to standard");
+  get(".xq-cpu-setup [data-xq-cpu-level]").value = "beginner";
   get('[data-xq-cpu="start"]').click();
   const cpuSlot = "dragon-kings-table.cpu.xiangqi";
   const played = () => JSON.parse(JSON.parse(localStorage.getItem(cpuSlot)).game).moves.length;
+  const difficulty = () => JSON.parse(localStorage.getItem(cpuSlot)).difficulty;
+  eq(difficulty(), "beginner", "opening uses the selected difficulty");
   const source = () => get("[data-xq-cpu-source]").textContent;
   if (import.meta.env.TAURI_ENV_PLATFORM === "windows") {
     const beforePause = searches[previousSearchCount];
@@ -368,6 +372,7 @@ void (async () => { try {
   window.dispatchEvent(new Event("pageshow"));
   await tick();
   eq(played(), 0, "CPU wait survives remount and foreground");
+  eq(difficulty(), "beginner", "undo and remount retain difficulty");
   eq(searches.length, beforeUndo, "paused CPU makes no IPC request");
   cpu("continue").click();
   if (import.meta.env.TAURI_ENV_PLATFORM === "windows") {
@@ -389,7 +394,25 @@ void (async () => { try {
   }
   await tick();
   eq(played(), import.meta.env.TAURI_ENV_PLATFORM === "windows" ? 3 : 1, "continue plays only the new CPU move");
+  eq(difficulty(), "beginner", "continued CPU move retains difficulty");
   release();
+  if (!desktop) {
+    const position = importRecord("b2b9 a9b9");
+    const old = { version: 1, human: "black", game: position };
+    for (const [savedMatch, expectedTarget, label] of [
+      [old, 67, "标准"],
+      [{ ...old, difficulty: "beginner" }, 7, "入门"],
+    ]) {
+      localStorage.setItem(cpuSlot, JSON.stringify(savedMatch));
+      release = mountCpu(root);
+      await tick();
+      const moves = JSON.parse(JSON.parse(localStorage.getItem(cpuSlot)).game).moves;
+      eq(moves.length, 3, "resumed basic CPU plays one legal reply");
+      eq(moves.at(-1)[1], expectedTarget, "basic CPU actually plays a different reply by level");
+      eq(get(".xq-round").textContent.includes(label), true, "restored CPU displays selected level");
+      release();
+    }
+  }
   result.dataset.result = "pass";
 } catch (error) {
   result.textContent = error.message;

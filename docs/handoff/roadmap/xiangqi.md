@@ -149,7 +149,7 @@ pnpm exec tsx tests/xiangqi-cpu-windows-smoke.ts src-tauri/target/debug/dragon-k
 
 Windows 原生调试版的 WebView2 离线交互用真实皮卡鱼 2026-09-06 和同批 NNUE，验证了执红、执黑、360px 布局、从桌内返回、独立续局、手动保存及第四次重复后自动写入 SQLite。用页面生命周期事件和切桌触发取消后，恢复恰好完成一个电脑回合。Chromium 专项 7 项通过，另用可控 IPC 回复验证了暂停及卸载后的迟到结果、桌面引擎失败，以及 Android 平台分支全程使用基础电脑。全量测试 234 项通过，1 项外部 Stockfish 测试跳过。Web 构建和 Windows 无安装包调试构建均通过。
 
-Android 真机的后台恢复与入库、macOS 真实引擎和正式安装包尚待验证。首版为单档，基础电脑没有难度档位。
+Android 真机的后台恢复与入库、macOS 真实引擎和正式安装包尚待验证。后续加入的两个难度档位见下文。
 
 ## 同屏与人机单步悔棋
 
@@ -190,6 +190,32 @@ pnpm exec tsx tests/xiangqi-trial-windows-smoke.ts src-tauri/target/debug/dragon
 ```
 
 象棋专项 47 项通过，全仓 248 项通过、1 项外置 Stockfish 测试跳过。Vite 生产构建、Tauri 调试构建及原有 Windows 人机悔棋回归通过。
+
+## 人机难度
+
+在「中国象棋 → 人机对弈」开始新局或点「重新开局」时，可选择「入门」或「标准」。对局状态显示当前难度，续局与悔棋继续使用所选档位。版本 1 旧续局缺少难度字段时按原策略恢复为「标准」。棋谱试走的电脑使用标准档。
+
+| 对手 | 入门 | 标准 |
+| --- | --- | --- |
+| 皮卡鱼 | 从现有候选中取第一个合格的替代着。替代着须与 `bestmove` 对应的首选同深度，双方评分为精确 cp 且相差不超过 100，整条候选须通过桌规校验。保留首选的一步桌规胜局，无合格替代时走 `bestmove`。 | 直接使用合法的 `bestmove`。 |
+| 基础电脑 | 走一手后立即估值。 | 计入对手的一手应对，以最不利应对后的估值选着。 |
+
+现有原生 IPC 没有难度参数。两档均使用原有单线程、16 MiB Hash、30,000 节点、MultiPV 3，界面根据结果选着，因此某些局面两档会走同一着。档位没有等级分标定。皮卡鱼仍用本桌规则提交走法和裁定结果，无法提供合法应手时由同档基础电脑接手。
+
+Windows x64 调试版的 360 像素 WebView2 断网回归中，用下文固定的官方 Pikafish 2026-09-06 与配套 NNUE 实测。红方 `b2e2` 后，标准档黑方走 `b9c7`，入门档走 `b7e7`。重开选择、取消改档、悔棋暂停、返回后续局与原有复盘试走均通过。Chromium 的 Android 平台分支实测基础电脑在 `b2b9 a9b9` 后分别走 `h2h9`（入门）与 `h2e2`（标准），也验证了无难度字段的旧存档。macOS、Android 真机及正式安装包未测。
+
+```powershell
+$env:XIANGQI_REPLAY_BROWSER = 'C:/Program Files/Google/Chrome/Application/chrome.exe'
+pnpm exec tsx --test tests/variant-xiangqi*.test.ts
+pnpm test
+pnpm build
+pnpm tauri build --debug --no-bundle
+# 将官方 pikafish.exe 和 pikafish.nnue 放入 src-tauri/target/debug/engine/pikafish/
+pnpm exec tsx tests/xiangqi-cpu-windows-smoke.ts src-tauri/target/debug/dragon-kings-table.exe
+pnpm exec tsx tests/xiangqi-trial-windows-smoke.ts src-tauri/target/debug/dragon-kings-table.exe
+```
+
+象棋专项 49 项通过，全仓 250 项通过、1 项外置 Stockfish 测试跳过。Vite 生产构建和 Tauri 调试构建通过。
 
 ## 官方引擎与权重
 
