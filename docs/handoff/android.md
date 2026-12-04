@@ -95,3 +95,33 @@ Windows 测试命令为 `pnpm exec tsx scripts/chess-stockfish-windows-smoke.ts 
 Windows WebView2 调试构建用官方 Windows 皮卡鱼和相同权重通过 IPC 回归。样例返回三条有分候选和 `bestmove b0c2 ponder b7d7`，验证了缺程序、缺权重、取消以及权重移除后的能力查询。Stockfish 现有 IPC 回归也通过。TypeScript 测试 244 项通过、1 项条件跳过，Rust 测试 26 项通过，前端生产构建通过。
 
 Windows IPC 可用 `pnpm exec tsx scripts/xiangqi-pikafish-windows-smoke.ts <官方Windows程序路径> <权重路径>` 复验。Android 由统筹串行验收。先验证普通 APK 能力为 `false` 及基础电脑应手，再验证 4 KiB 页 ARM64 上的预览包能力为 `true`。离线提交 `["b2b9","a9b9","h2e2","h9g7"]` 和唯一 `requestId`，应返回 3 条有分候选与合法 `bestmove`，随后检查缓存复用、删除缓存后从 APK 恢复和取消。记录真机 ABI、页大小和冷启动耗时，x86_64 模拟器上的 ARM64 转译另行记录。 [Windows IPC 脚本](../../scripts/xiangqi-pikafish-windows-smoke.ts)
+
+## ARM64 KataGo 原生预览
+
+围棋使用 KataGo v1.18.1（源码 `92ee95c0a4b25fec214da00951ab69e97e207729`）、Eigen 3.4.0、NDK r30 ARM64 API 24 构建的 Android PIE，以及官方 g170 的 b6c96 小权重。模型为 4,967,720 字节，SHA-256 为 `48d6754de3c4754f95bf6a5ca40957a49e5e915aaaeede133a17b9ccf8fa5fcb`。KataGo 主源码为 MIT，预览包附引擎及依赖许可、版本与哈希，模型为 CC0。 [官方源码和发布](https://github.com/lightvector/KataGo/releases/tag/v1.18.1) · [模型](https://media.katagotraining.org/uploaded/networks/models/kata1/kata1-b6c96-s175395328-d26788732.txt.gz) · [模型许可](https://katagotraining.org/network_license/)
+
+提供围棋构建产物的 `katago`、已核验的 ELF 哈希、`model.txt.gz` 和许可证目录。预览为 `src-tauri/target/p7/Dragon-Kings-Table_Android_ARM64_KataGo-debug.apk`，也可与同脚本的 Stockfish、皮卡鱼和 YaneuraOu 参数组合。应用 ID 为 `com.ray011116.dragon_kings_table`。普通包和各预览包应串行构建，普通包命令仍为 `pnpm tauri android build --debug --target aarch64 --apk`。
+
+```powershell
+$candidate = '<围棋构建输出路径>'
+$manifest = Get-Content "$candidate/manifest.json" -Raw | ConvertFrom-Json
+./scripts/package-android-engine.ps1 -KataGoEngine "$candidate/katago" `
+    -KataGoEngineSha256 $manifest.binarySha256 -KataGoWeights "$candidate/model.txt.gz" `
+    -KataGoLicense "$candidate/licenses"
+```
+
+- 在 Windows 上打包时，NDK 的 `llvm-readelf` 检查 ARM64 Android PIE、系统解释器、动态依赖及 16 KiB LOAD 对齐。APK 安装解出固定名 `libdkt_katago.so` 到 `nativeLibraryDir`。设备的首选 ABI 必须为 `arm64-v8a`。能力查询允许 4 KiB 和 16 KiB 页，后者仍待真机实测。Rust 直接执行该安装文件。Gradle 会展开以 `.gz` 结尾的资源，包内改用 `model.gz.bin` 保留官方压缩字节，打包后再核对哈希。运行时流式校验 SHA-256 和长度后，写成缓存目录的 `model.txt.gz`。配置文件写入应用数据目录，由 Rust 传绝对路径。 [固定资源脚本](../../scripts/prepare-android-katago.ps1) · [Android 页大小要求](https://developer.android.com/guide/practices/page-sizes)
+- `invoke<boolean>("go_katago_available")` 检查设备兼容性、APK 安装目录中的程序和权重资源，查询不会启动进程或写缓存。普通 Android 包返回 `false`。桌面查询继续检查已有用户引擎目录及应用资源目录。Android 围棋界面由统筹接线，原有基础电脑可用。
+- `invoke("go_review_search", { size, moves, requestId, onlyMove? })` 沿用 JSON 回应、9/13/19 路、黑方视角、白贴 7.5 目和 128 visits。仍用 `cancel_table_analysis` 传同一 `requestId`。缓存准备时收到取消会在启动引擎前退出，已经开始的搜索由共享进程管理终止。 [KataGo 分析协议](https://github.com/lightvector/KataGo/blob/v1.18.1/docs/Analysis_Engine.md)
+
+2026-12-04 在 Windows 11 x64、Android Studio JBR、SDK 37 和 NDK 30.0.16248370 构建并验签三个 ARM64 Debug APK。KataGo ELF 的 SHA-256 为 `e2931d9cef3be567e2feda804d5dfddb033bbb0e2fa4a52400da5bf43b5ebd91`。预览中该 ELF、以别名保留的 gzip 模型及权重元数据都与输入一致。Windows 可执行文件和错误权重输入均被拒绝，打包后可重建普通 APK。
+
+| 调试 APK | SHA-256 |
+| --- | --- |
+| 普通 | `1e50ac688bb2275e47e004d2c0231ebf58965e2f4b11ae4827314dd9c6a532f5` |
+| KataGo | `94d6086d9382468882b5ae7da9a76fa150b48d4fb859ade0440b8d179e37ade5` |
+| Stockfish、皮卡鱼与 KataGo | `39cee3697d8a0a138f85747f1cefdbc9b378cf310603181b718b6f7d6f4df10f` |
+
+Windows WebView2 使用真实 KataGo v1.18.1 及同一模型通过资源缺失检测、9/13/19 路搜索、A9 限定搜索和取消重试。Stockfish、皮卡鱼的 Windows 原生 IPC 回归也通过。TypeScript 测试 244 项通过、1 项条件跳过，Rust 测试 26 项通过，前端生产构建通过。Android 原生进程运行与缓存重建待统筹验收。
+
+Windows 专项可用 `pnpm exec tsx scripts/go-katago-windows-smoke.ts <官方 katago.exe 所在目录> <权重路径>`。统筹可先用普通 APK 或 x86_64 转译模拟器核对能力为 `false`，再在原生 ARM64 真机测能力、断网冷启动和缓存重建。用 `{size:9,moves:["D4","pass"],requestId:"go-katago-qa",onlyMove:"A9"}` 检查 `rootInfo.currentPlayer === "B"`、有分根局面、候选仅有 A9，然后检查 13/19 路和取消。 [Windows IPC 回归](../../scripts/go-katago-windows-smoke.ts)

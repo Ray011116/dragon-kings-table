@@ -43,20 +43,40 @@ pub(crate) fn stockfish_program(app: &AppHandle) -> Result<PathBuf, String> {
 
 #[cfg(feature = "android-pikafish")]
 pub(crate) fn pikafish_installed(app: &AppHandle) -> bool {
+    weighted_engine_installed(app, "pikafishInstalled")
+}
+
+#[cfg(feature = "android-katago")]
+pub(crate) fn katago_installed(app: &AppHandle) -> bool {
+    weighted_engine_installed(app, "katagoInstalled")
+}
+
+#[cfg(any(feature = "android-pikafish", feature = "android-katago"))]
+fn weighted_engine_installed(app: &AppHandle, command: &str) -> bool {
     app.state::<AndroidEngine<tauri::Wry>>().0
-        .run_mobile_plugin::<serde_json::Value>("pikafishInstalled", ())
+        .run_mobile_plugin::<serde_json::Value>(command, ())
         .is_ok()
 }
 
 #[cfg(feature = "android-pikafish")]
 pub(crate) fn prepare_pikafish(app: &AppHandle) -> Result<(PathBuf, PathBuf), String> {
+    prepare_weighted_engine(app, "preparePikafish", "皮卡鱼")
+}
+
+#[cfg(feature = "android-katago")]
+pub(crate) fn prepare_katago(app: &AppHandle) -> Result<(PathBuf, PathBuf), String> {
+    prepare_weighted_engine(app, "prepareKataGo", "KataGo")
+}
+
+#[cfg(any(feature = "android-pikafish", feature = "android-katago"))]
+fn prepare_weighted_engine(app: &AppHandle, command: &str, name: &str) -> Result<(PathBuf, PathBuf), String> {
     #[derive(Deserialize)]
     struct Files {
         program: PathBuf,
         network: PathBuf,
     }
     app.state::<AndroidEngine<tauri::Wry>>().0
-        .run_mobile_plugin::<Files>("preparePikafish", ())
+        .run_mobile_plugin::<Files>(command, ())
         .map(|files| (files.program, files.network))
-        .map_err(|error| format!("无法准备 Android 皮卡鱼: {error}"))
+        .map_err(|error| format!("无法准备 Android {name}: {error}"))
 }

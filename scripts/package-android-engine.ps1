@@ -4,13 +4,21 @@ param(
     [switch]$Stockfish,
     [string]$StockfishArchive,
     [switch]$Pikafish,
-    [string]$PikafishArchive
+    [string]$PikafishArchive,
+    [string]$KataGoEngine,
+    [string]$KataGoEngineSha256,
+    [string]$KataGoWeights,
+    [string]$KataGoLicense
 )
 
 $ErrorActionPreference = 'Stop'
 if ([bool]$Engine -ne [bool]$Weights) { throw 'Specify both -Engine and -Weights for YaneuraOu.' }
-if (!$Engine -and !$Stockfish -and !$StockfishArchive -and !$Pikafish -and !$PikafishArchive) {
-    throw 'Select at least one of YaneuraOu, -Stockfish, or -Pikafish.'
+$withKataGo = $KataGoEngine -or $KataGoEngineSha256 -or $KataGoWeights -or $KataGoLicense
+if ($withKataGo -and !($KataGoEngine -and $KataGoEngineSha256 -and $KataGoWeights -and $KataGoLicense)) {
+    throw 'Specify -KataGoEngine, -KataGoEngineSha256, -KataGoWeights, and -KataGoLicense together.'
+}
+if (!$Engine -and !$Stockfish -and !$StockfishArchive -and !$Pikafish -and !$PikafishArchive -and !$withKataGo) {
+    throw 'Select at least one of YaneuraOu, Stockfish, Pikafish, or KataGo.'
 }
 $repo = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 $android = Join-Path $repo 'src-tauri\gen\android\app'
@@ -23,6 +31,8 @@ $stockfishProgram = Join-Path $main 'jniLibs\arm64-v8a\libdkt_stockfish.so'
 $stockfishNotices = Join-Path $main 'assets\dkt-stockfish'
 $pikafishProgram = Join-Path $main 'jniLibs\arm64-v8a\libdkt_pikafish.so'
 $pikafishAssets = Join-Path $main 'assets\dkt-pikafish'
+$kataGoProgram = Join-Path $main 'jniLibs\arm64-v8a\libdkt_katago.so'
+$kataGoAssets = Join-Path $main 'assets\dkt-katago'
 $weightsTarget = Join-Path $assets 'nn.bin'
 $metadataTarget = Join-Path $assets 'weights.txt'
 $generatedApk = Join-Path $android 'build\outputs\apk\universal\debug\app-universal-debug.apk'
@@ -46,6 +56,13 @@ if ($Pikafish -or $PikafishArchive) {
     $features += 'android-pikafish'
     $names += 'Pikafish'
 }
+if ($withKataGo) {
+    $features += 'android-katago'
+    $names += 'KataGo'
+    $kataGoEnginePath = (Resolve-Path -LiteralPath $KataGoEngine).Path
+    $kataGoWeightsPath = (Resolve-Path -LiteralPath $KataGoWeights).Path
+    $kataGoLicensePath = (Resolve-Path -LiteralPath $KataGoLicense).Path
+}
 $yaneuraOuFiles = @($program, $weightsTarget, $metadataTarget)
 $stockfishFiles = @($stockfishProgram,
     (Join-Path $stockfishNotices 'Copying.txt'), (Join-Path $stockfishNotices 'AUTHORS'),
@@ -53,6 +70,10 @@ $stockfishFiles = @($stockfishProgram,
 $pikafishFiles = @($pikafishProgram)
 foreach ($name in @('pikafish.nnue', 'weights.txt', 'Copying.txt', 'NNUE-License.md', 'AUTHORS', 'NOTICE.txt')) {
     $pikafishFiles += Join-Path $pikafishAssets $name
+}
+$kataGoFiles = @($kataGoProgram)
+foreach ($name in @('model.gz.bin', 'weights.txt', 'LICENSE.txt', 'NOTICE.txt')) {
+    $kataGoFiles += Join-Path $kataGoAssets $name
 }
 $stockfishArchivePath = if ($StockfishArchive) { (Resolve-Path -LiteralPath $StockfishArchive).Path }
 $pikafishArchivePath = if ($PikafishArchive) { (Resolve-Path -LiteralPath $PikafishArchive).Path }
@@ -62,7 +83,7 @@ $gradleChanged = $false
 $buildStarted = $false
 Push-Location -LiteralPath $repo
 try {
-    foreach ($item in (@($plugin) + $yaneuraOuFiles + $stockfishFiles + $pikafishFiles)) {
+    foreach ($item in (@($plugin) + $yaneuraOuFiles + $stockfishFiles + $pikafishFiles + $kataGoFiles)) {
         if (Test-Path -LiteralPath $item) { throw "An Android engine file is already staged at $item." }
     }
 
@@ -100,6 +121,12 @@ try {
         & (Join-Path $PSScriptRoot 'prepare-android-pikafish.ps1') -Archive $pikafishArchivePath `
             -Cache $outputDirectory -Staging (Join-Path $archiveStage 'pikafish') -Program $pikafishProgram -Assets $pikafishAssets
     }
+    if ($withKataGo) {
+        $staged += $kataGoFiles
+        & (Join-Path $PSScriptRoot 'prepare-android-katago.ps1') -Engine $kataGoEnginePath `
+            -EngineSha256 $KataGoEngineSha256 -Weights $kataGoWeightsPath -License $kataGoLicensePath `
+            -Program $kataGoProgram -Assets $kataGoAssets
+    }
     $gradleChanged = $true
     [IO.File]::WriteAllText($gradlePath, $withEngine, [Text.UTF8Encoding]::new($false))
 
@@ -109,6 +136,25 @@ try {
     $buildStarted = $true
     pnpm tauri android build --debug --target aarch64 --apk --features ($features -join ',')
     if ($LASTEXITCODE -ne 0) { throw "Android engine packaging failed with exit code $LASTEXITCODE." }
+    if ($withKataGo) {
+        Add-Type -AssemblyName System.IO.Compression.FileSystem
+        $zip = [IO.Compression.ZipFile]::OpenRead($generatedApk)
+        try {
+            $entry = $zip.GetEntry('assets/dkt-katago/model.gz.bin')
+            if (!$entry) { throw 'KataGo weights are missing from the APK.' }
+            $stream = $entry.Open()
+            try {
+                $expectedHash = ([IO.File]::ReadAllText((Join-Path $kataGoAssets 'weights.txt')) -split ' ')[0]
+                if ((Get-FileHash -InputStream $stream -Algorithm SHA256).Hash -ne $expectedHash) {
+                    throw 'KataGo weight bytes changed during APK packaging.'
+                }
+            } finally {
+                $stream.Dispose()
+            }
+        } finally {
+            $zip.Dispose()
+        }
+    }
     $output = Join-Path $outputDirectory ("Dragon-Kings-Table_Android_ARM64_" + ($names -join '-') + "-debug.apk")
     Move-Item -LiteralPath $generatedApk -Destination $output -Force
     Get-Item -LiteralPath $output

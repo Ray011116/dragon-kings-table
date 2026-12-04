@@ -6,7 +6,9 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, TryLockError};
 use std::time::{Duration, Instant};
-use tauri::{path::BaseDirectory, AppHandle, Manager};
+use tauri::AppHandle;
+#[cfg(not(target_os = "android"))]
+use tauri::{path::BaseDirectory, Manager};
 
 #[derive(Default)]
 struct Requests {
@@ -80,6 +82,7 @@ pub fn cancel_table_analysis(request_id: String) {
     }
 }
 
+#[cfg(not(target_os = "android"))]
 fn engine_files(app: &AppHandle, folder: &str, base: &str, model: &str) -> Result<(PathBuf, PathBuf), String> {
     if !cfg!(any(windows, target_os = "macos")) {
         return Err("原生复盘引擎当前支持 Windows 和 macOS".into());
@@ -169,14 +172,37 @@ fn go_query(size: u8, moves: &[String], only_move: Option<&str>) -> Result<Value
 }
 
 #[tauri::command]
+pub async fn go_katago_available(app: AppHandle) -> bool {
+    tauri::async_runtime::spawn_blocking(move || {
+        #[cfg(all(target_os = "android", feature = "android-katago"))]
+        { crate::android_engine::katago_installed(&app) }
+        #[cfg(not(all(target_os = "android", feature = "android-katago")))]
+        { katago_files(&app).is_ok() }
+    }).await.unwrap_or(false)
+}
+
+fn katago_files(app: &AppHandle) -> Result<(PathBuf, PathBuf), String> {
+    #[cfg(not(target_os = "android"))]
+    { engine_files(app, "katago", "katago", "model.txt.gz") }
+    #[cfg(all(target_os = "android", feature = "android-katago"))]
+    { crate::android_engine::prepare_katago(app) }
+    #[cfg(all(target_os = "android", not(feature = "android-katago")))]
+    {
+        let _ = app;
+        Err("此 Android 构建没有打包 KataGo".into())
+    }
+}
+
+#[tauri::command]
 pub async fn go_review_search(app: AppHandle, size: u8, moves: Vec<String>, request_id: String, only_move: Option<String>) -> Result<Value, String> {
     let query = go_query(size, &moves, only_move.as_deref())?;
     let request = Request::start(request_id)?;
-    let (program, network) = engine_files(&app, "katago", "katago", "model.txt.gz")?;
-    let config = crate::games::path(&app)?.with_file_name("katago-review.cfg");
     tauri::async_runtime::spawn_blocking(move || {
         let _worker = request.acquire(&GO)?;
         let cancelled = || request.cancelled();
+        let (program, network) = katago_files(&app)?;
+        if cancelled() { return Err("引擎计算已取消".into()); }
+        let config = crate::games::path(&app)?.with_file_name("katago-review.cfg");
         std::fs::write(&config, include_str!("../../scripts/analysis/go/analysis.cfg")).map_err(|e| e.to_string())?;
         let mut engine = Engine::spawn_with_args(&program, &[
             OsStr::new("analysis"), OsStr::new("-config"), config.as_os_str(), OsStr::new("-model"), network.as_os_str(),

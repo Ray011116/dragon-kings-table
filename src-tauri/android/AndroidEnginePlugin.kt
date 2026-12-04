@@ -17,8 +17,21 @@ import java.security.MessageDigest
 class AndroidEnginePlugin(activity: Activity) : Plugin(activity) {
     private val context = activity.applicationContext
     private val weightLock = Any()
-    private val pikafishAssets = "dkt-pikafish"
-    private val pikafishWeights = "pikafish.nnue"
+    private val pikafish = WeightedEngine("Pikafish", "libdkt_pikafish.so", "dkt-pikafish", "pikafish.nnue")
+    // Gradle expands .gz assets. Keep the gzip bytes under an alias for KataGo's cache.
+    private val katago = WeightedEngine(
+        "KataGo", "libdkt_katago.so", "dkt-katago", "model.txt.gz",
+        assetWeights = "model.gz.bin", supports16KiB = true
+    )
+
+    private data class WeightedEngine(
+        val name: String,
+        val program: String,
+        val assets: String,
+        val weights: String,
+        val assetWeights: String = weights,
+        val supports16KiB: Boolean = false
+    )
 
     private fun installedProgram(filename: String): File {
         val program = File(context.applicationInfo.nativeLibraryDir, filename)
@@ -26,13 +39,13 @@ class AndroidEnginePlugin(activity: Activity) : Plugin(activity) {
         return program
     }
 
-    // These official releases contain 4 KiB PT_LOAD segments.
-    private fun requireNativeArm64(engine: String) {
+    private fun requireNativeArm64(engine: String, supports16KiB: Boolean = false) {
         check(Build.SUPPORTED_ABIS.firstOrNull() == "arm64-v8a") {
             "This packaged $engine build requires arm64-v8a as the device's primary ABI"
         }
-        check(Os.sysconf(OsConstants._SC_PAGESIZE) == 4096L) {
-            "This packaged $engine build requires 4 KiB memory pages"
+        val pageSize = Os.sysconf(OsConstants._SC_PAGESIZE)
+        check(pageSize == 4096L || (supports16KiB && pageSize == 16384L)) {
+            "This packaged $engine build does not support ${pageSize / 1024} KiB memory pages"
         }
     }
 
@@ -47,37 +60,49 @@ class AndroidEnginePlugin(activity: Activity) : Plugin(activity) {
         }
     }
 
-    private fun pikafishProgram(): File {
-        requireNativeArm64("Pikafish")
-        return installedProgram("libdkt_pikafish.so")
+    private fun weightedProgram(engine: WeightedEngine): File {
+        requireNativeArm64(engine.name, engine.supports16KiB)
+        return installedProgram(engine.program)
     }
 
     @Command
-    fun pikafishInstalled(invoke: Invoke) {
+    fun pikafishInstalled(invoke: Invoke) = weightedEngineInstalled(pikafish, invoke)
+
+    @Command
+    fun katagoInstalled(invoke: Invoke) = weightedEngineInstalled(katago, invoke)
+
+    private fun weightedEngineInstalled(engine: WeightedEngine, invoke: Invoke) {
         try {
-            pikafishProgram()
-            context.assets.open("$pikafishAssets/weights.txt").close()
-            context.assets.open("$pikafishAssets/$pikafishWeights").close()
+            weightedProgram(engine)
+            context.assets.open("${engine.assets}/weights.txt").close()
+            context.assets.open("${engine.assets}/${engine.assetWeights}").close()
             invoke.resolve(JSObject())
         } catch (error: Exception) {
-            invoke.reject(error.message ?: "Android Pikafish lookup failed")
+            invoke.reject(error.message ?: "Android ${engine.name} lookup failed")
         }
     }
 
     @Command
-    fun preparePikafish(invoke: Invoke) {
+    fun preparePikafish(invoke: Invoke) = prepareWeightedEngine(pikafish, invoke)
+
+    @Command
+    fun prepareKataGo(invoke: Invoke) = prepareWeightedEngine(katago, invoke)
+
+    private fun prepareWeightedEngine(engine: WeightedEngine, invoke: Invoke) {
         Thread({
             try {
-                val program = pikafishProgram()
-                val directory = synchronized(weightLock) { prepareWeights(pikafishAssets, pikafishWeights) }
+                val program = weightedProgram(engine)
+                val directory = synchronized(weightLock) {
+                    prepareWeights(engine.assets, engine.weights, engine.assetWeights)
+                }
                 invoke.resolve(JSObject().apply {
                     put("program", program.absolutePath)
-                    put("network", File(directory, pikafishWeights).absolutePath)
+                    put("network", File(directory, engine.weights).absolutePath)
                 })
             } catch (error: Exception) {
-                invoke.reject(error.message ?: "Android Pikafish preparation failed")
+                invoke.reject(error.message ?: "Android ${engine.name} preparation failed")
             }
-        }, "dkt-android-pikafish").start()
+        }, engine.assets).start()
     }
 
     @Command
@@ -96,7 +121,7 @@ class AndroidEnginePlugin(activity: Activity) : Plugin(activity) {
         }, "dkt-android-engine").start()
     }
 
-    private fun prepareWeights(assetDirectory: String, filename: String): File {
+    private fun prepareWeights(assetDirectory: String, filename: String, assetFilename: String = filename): File {
         val metadata = context.assets.open("$assetDirectory/weights.txt").bufferedReader().use { it.readText().trim() }
         val fields = metadata.split(' ')
         check(fields.size == 2 && fields[0].matches(Regex("[a-f0-9]{64}"))) { "Invalid weights metadata" }
@@ -111,7 +136,7 @@ class AndroidEnginePlugin(activity: Activity) : Plugin(activity) {
         val partial = File(directory, "$filename.partial")
         try {
             val digest = MessageDigest.getInstance("SHA-256")
-            val size = context.assets.open("$assetDirectory/$filename").use { asset ->
+            val size = context.assets.open("$assetDirectory/$assetFilename").use { asset ->
                 DigestInputStream(asset, digest).use { input ->
                     partial.outputStream().use { output -> input.copyTo(output, 64 * 1024) }
                 }
