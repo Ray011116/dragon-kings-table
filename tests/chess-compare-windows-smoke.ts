@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { copyFile, mkdir, mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { closeWindow, connectToApp, openPort, spawnPreview, wait } from "../scripts/windows-app-test";
+import { closeWindow, connectToApp, openPort, spawnPreview, switchTable, wait } from "../scripts/windows-app-test";
 
 assert.ok(process.argv[2], "Usage: pnpm exec tsx tests/chess-compare-windows-smoke.ts <stockfish.exe> [app.exe]");
 const exe = resolve(process.argv[3] ?? "src-tauri/target/debug/dragon-kings-table.exe");
@@ -54,7 +54,8 @@ try {
     return true;
   })()`), true);
 
-  await click('button[data-route="chess"]');
+  await switchTable(browser, "chess");
+  await click('main [data-action="navigate"][data-route="variant-play"]');
   await importPgn("1. f3 e5 2. g4 Qh4# 0-1");
   assert.equal(await evaluate(`document.querySelector(${JSON.stringify(compare)}).disabled`), true);
   await ply(1);

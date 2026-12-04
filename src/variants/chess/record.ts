@@ -1,7 +1,7 @@
 import { Chess, DEFAULT_POSITION, type Color, type Square } from "chess.js";
 import { ChessMatch, replayLine, type Outcome } from "./game";
 
-export const importLabel = "PGN";
+export const importLabel = "PGN / FEN";
 
 type Result = "1-0" | "0-1" | "1/2-1/2" | "*";
 const titles: Record<Result, string> = { "1-0": "白方胜", "0-1": "黑方胜", "1/2-1/2": "和棋", "*": "未结束" };
@@ -40,6 +40,7 @@ function readTags(input: Record<string, unknown>): Tags {
 
 function checkedFen(input: string): string {
   const fen = input.trim().replace(/\s+/g, " ");
+  if (fen.split(" ").length !== 6) throw new Error("FEN 需要完整的六个字段");
   let board: Chess;
   try {
     board = new Chess(fen);
@@ -94,7 +95,11 @@ function pgnFen(headers: Record<string, string>): string {
 
 export function importRecord(text: string): string {
   const source = text.trim();
-  if (!source) throw new Error("请粘贴一局 PGN");
+  if (!source) throw new Error("请粘贴一局 PGN 或一个 FEN 局面");
+  if (/^[^\s/]+(?:\/[^\s/]+){7}(?=\s|$)/.test(source)) {
+    const initialFen = checkedFen(source);
+    return saveImported(initialFen, [], outcomeResult(new ChessMatch(initialFen).outcome), {});
+  }
   const parsed = new Chess();
   try {
     parsed.loadPgn(source, { strict: true });
@@ -108,7 +113,11 @@ export function importRecord(text: string): string {
   const headers = parsed.getHeaders();
   const initialFen = pgnFen(headers);
   const moves = parsed.history({ verbose: true }).map(move => move.lan);
-  if (!moves.length && initialFen === DEFAULT_POSITION) throw new Error("PGN 没有可复盘的走法");
+  if (!moves.length && headers.SetUp !== "1") {
+    // chess.js drops SetUp/FEN from its headers when the explicit FEN is the standard start.
+    const headerBlock = /^(?:\[\w+\s+"(?:[^"\\]|\\.)*"\s*\]\s*)*/.exec(source)?.[0] ?? "";
+    if (!/\[SetUp\s+"1"\s*\]/.test(headerBlock)) throw new Error("PGN 没有可复盘的走法");
+  }
   const forced = outcomeResult(replayLine(initialFen, moves).outcome);
   const declared = headers.Result ?? "*";
   if (!isResult(declared)) throw new Error("PGN 赛果无效");
@@ -139,7 +148,6 @@ export function loadRecord(raw: string): ArchiveChess {
     throw new Error("无效的国际象棋棋谱");
   }
   const initialFen = checkedFen(data.initialFen);
-  if (data.moves.length === 0 && initialFen === DEFAULT_POSITION) throw new Error("棋谱没有可复盘的走法");
   const game = replayLine(initialFen, data.moves);
   const forced = outcomeResult(game.outcome);
   if (forced !== "*" && data.result !== forced) throw new Error("棋谱赛果与终局不符");
@@ -182,7 +190,7 @@ export function exportPgn({ game, pgnResult, tags }: ArchiveChess): string {
   for (const [key, value] of Object.entries(tags)) {
     if (!standardTags.includes(key)) board.setHeader(key, value);
   }
-  if (game.initialFen !== DEFAULT_POSITION) {
+  if (game.initialFen !== DEFAULT_POSITION || game.moves.length === 0) {
     board.setHeader("SetUp", "1");
     board.setHeader("FEN", game.initialFen);
   }

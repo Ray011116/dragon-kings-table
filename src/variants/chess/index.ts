@@ -1,15 +1,18 @@
 import type { Square } from "chess.js";
-import { invoke } from "@tauri-apps/api/core";
 import license from "chess.js/LICENSE?raw";
+import { desktopReviewAnalysis } from "../../platform";
 import { ChessMatch, type Outcome } from "./game";
 import { exportPgn, loadRecord, summarizeRecord, type ArchiveChess } from "./record";
 import {
   compareReviewMove, parseReviewAnalysis, reviewSearchInput, selectedReviewMove,
-  type MoveComparison, type ReviewAnalysis, type ReviewSearchInput,
+  type MoveComparison, type ReviewAnalysis,
 } from "./review-analysis";
 import { boardCells, moveBoardFocus, names, side } from "./board";
 import { openPractice, openRuleLessons } from "./practice-ui";
 import { openCpu } from "./cpu-ui";
+import { chooseBasicMove, stockfishMove } from "./cpu";
+import { ReviewBranch } from "./review-branch";
+import { searchStockfish, withStockfish } from "./stockfish";
 import "./style.css";
 
 export { canonicalRecord, describeRecord, exportRecord, importLabel, importRecord } from "./record";
@@ -32,10 +35,8 @@ function button(cmd: string, label: string, disabled = false) {
   return `<button type="button" data-chess-cmd="${cmd}" ${disabled ? "disabled" : ""}>${label}</button>`;
 }
 
-// Only explicit requests run, and a superseded request waiting for the engine is skipped.
-let analysisTurn = Promise.resolve();
-const search = (input: ReviewSearchInput, searchMove?: string) =>
-  invoke<string[]>("chess_review_search", { ...input, searchMove });
+const defaultBranchEngine = desktopReviewAnalysis ? "stockfish" : "basic";
+const engineNames = { stockfish: "Stockfish", basic: "基础电脑" } as const;
 
 function scoreText({ unit, value, bound }: ReviewAnalysis) {
   const signed = value > 0 ? `+${value}` : value;
@@ -59,7 +60,7 @@ function mountChess(root: HTMLElement, options: { slot?: Slot; record?: ArchiveC
   root.replaceChildren(host);
   const events = new AbortController();
   let game = record?.game ?? new ChessMatch();
-  let branch: ChessMatch | null = null;
+  let branch: ReviewBranch | null = null;
   const summary = record ? summarizeRecord(record) : null;
   let analysisRevision = 0;
   let analysisPending = false;
@@ -89,15 +90,15 @@ function mountChess(root: HTMLElement, options: { slot?: Slot; record?: ArchiveC
   }
 
   function playing(): ChessMatch | null {
-    if (branch) return branch.outcome ? null : branch;
+    if (branch) return branch.canPlay ? branch.game : null;
     return !record && game.live && !game.outcome && !unreadable ? game : null;
   }
 
   function renderAnalysis() {
     const panel = host.querySelector("[data-chess-analysis]");
     if (!panel) return;
-    const current = branch ?? game;
-    const disabled = analysisPending || !current.canTryMoves();
+    const current = branch?.game ?? game;
+    const disabled = analysisPending || !!branch?.pending || !current.canTryMoves();
     panel.innerHTML = `<h2>局面分析</h2>
       ${button("analyze", analysisPending ? "正在分析…" : "分析当前局面", disabled)}
       ${branch ? "" : button("compare", "比较这一手", analysisPending || game.cursor === 0)}
@@ -129,13 +130,13 @@ function mountChess(root: HTMLElement, options: { slot?: Slot; record?: ArchiveC
       : `mate ${value > 0 ? "+" : ""}${value}（${Math.abs(value)} 步${value < 0 ? "被" : ""}将杀）`;
     output.innerHTML = `<p class="ch-analysis-result">${side(current.view().turn())}视角 · ${bound}${score} · 首选 ${san[0]}</p>
       <p class="ch-analysis-pv">${san.join(" · ")}</p>
-      ${button("analysis-line", "试走推荐变化")}`;
+      ${branch && branch.human !== null ? "" : button("analysis-line", "试走推荐变化")}`;
   }
 
   function analyzePosition(compare: boolean) {
-    const current = branch ?? game;
+    const current = branch?.game ?? game;
     const selectedMove = compare && !branch ? selectedReviewMove(game) : null;
-    if (!record || analysisPending || (compare ? !selectedMove : !current.canTryMoves())) return;
+    if (!record || analysisPending || branch?.pending || (compare ? !selectedMove : !current.canTryMoves())) return;
     const revision = ++analysisRevision;
     const fen = current.view().fen();
     const input = reviewSearchInput(current);
@@ -145,14 +146,14 @@ function mountChess(root: HTMLElement, options: { slot?: Slot; record?: ArchiveC
     analysisError = "";
     analysisPending = true;
     renderAnalysis();
-    analysisTurn = analysisTurn.then(async () => {
+    void withStockfish(async () => {
       if (!isCurrent()) return;
       try {
         if (selectedMove) {
-          const result = await compareReviewMove(selectedMove, search, isCurrent);
+          const result = await compareReviewMove(selectedMove, searchStockfish, isCurrent);
           if (isCurrent()) comparison = result;
         } else {
-          const lines = await search(input);
+          const lines = await searchStockfish(input);
           if (isCurrent()) analysis = parseReviewAnalysis(lines, fen);
         }
       } catch (error) {
@@ -165,16 +166,38 @@ function mountChess(root: HTMLElement, options: { slot?: Slot; record?: ArchiveC
     });
   }
 
+  function renderBranch(trial: ReviewBranch): string {
+    const { human, engine, game: variation, startPly, cpuTurn, paused, error } = trial;
+    const subline = variation.moves.slice(startPly).map(move => move.san).join(" · ");
+    return `<section data-chess-variation>
+      <h2 class="ch-branch-heading">试走变化</h2>
+      <p class="ch-variation">${subline || "请选择棋子开始试走。"}</p>
+      <div class="ch-choices" role="group" aria-label="试走方式">
+        ${button("branch-both", "双方自走", human === null)}${button("branch-white", "执白对电脑", human === "w")}
+        ${button("branch-black", "执黑对电脑", human === "b")}
+      </div>
+      ${human === null ? "" : `<p class="ch-subtitle">玩家执${side(human).slice(0, 1)} · ${engineNames[engine]}${engine === "basic" ? " · 本机离线" : ""}</p>`}
+      <div class="ch-choices">
+        ${button("branch-undo", "撤回一步", !trial.canUndo)}
+        ${cpuTurn && (paused || error) ? button("branch-resume", paused ? "继续试走" : "重试电脑应手") : ""}
+        ${human !== null && desktopReviewAnalysis ? button("branch-engine", engine === "stockfish" ? "改用基础电脑" : "改用 Stockfish") : ""}
+      </div><p class="ch-analysis-error" data-chess-branch-error role="alert" ${error ? "" : "hidden"}></p></section>`;
+  }
+
   function render() {
-    const displayed = branch ?? game;
+    const displayed = branch?.game ?? game;
     const position = displayed.view();
     const active = playing() !== null;
     const previous = displayed.moves[displayed.cursor - 1];
     const checked = position.isCheck();
     const status = displayed.live && displayed.outcome ? results[displayed.outcome]
       : record && !branch && game.live && summary?.finished ? summary.result
+      : branch?.pending ? `${engineNames[branch.engine]}正在思考…`
+      : branch?.cpuTurn && branch.paused ? "电脑已暂停，请继续试走"
+      : branch?.cpuTurn && branch.error ? "等待电脑应手"
       : `${side(position.turn())}走棋${checked ? " · 被将军" : ""}`;
-    const board = boardCells(position, selected, focusSquare, active, previous);
+    const orientation = branch?.human ?? "w";
+    const board = boardCells(position, selected, focusSquare, active, previous, orientation);
     const rows = new Map<string, { w?: string; b?: string }>();
     game.moves.forEach((move, index) => {
       const round = move.before.split(" ")[5]!;
@@ -186,26 +209,25 @@ function mountChess(root: HTMLElement, options: { slot?: Slot; record?: ArchiveC
     });
     const score = [...rows].map(([round, row]) =>
       `<tr><th scope="row">${round}</th><td>${row.w ?? ""}</td><td>${row.b ?? ""}</td></tr>`).join("");
-    const subline = branch?.moves.slice(game.cursor).map(move => move.san).join(" · ");
     const focus = document.activeElement instanceof HTMLButtonElement && host.contains(document.activeElement)
       ? document.activeElement.dataset : undefined;
     const scroll = host.querySelector(".ch-scroll")?.scrollTop ?? 0;
     const rulesOpen = host.querySelector("details")?.open ?? false;
     host.innerHTML = `<header class="ch-heading"><div><h1>${record ? "国际象棋复盘" : "国际象棋"}</h1>
       <p class="ch-subtitle">${record ? "" : "同屏双人 · 标准对局"}</p></div>
-      <div class="ch-heading-actions">${button("rule-lessons", "新手规则")}${button("practice", "离线练习")}
+      <div class="ch-heading-actions">${button("rule-lessons", "新手规则", branch?.pending)}${button("practice", "离线练习", branch?.pending)}
       ${record ? "" : button("cpu", "人机对弈")}
-      ${record ? button("pgn", "查看 PGN") : button("new", "重新开局")}</div></header>
+      ${record ? button("pgn", "查看 PGN", branch?.pending) : button("new", "重新开局")}</div></header>
       ${unreadable ? '<p role="alert" class="ch-warning">本局存档无法读取。可重新开局并确认覆盖。</p>' : ""}
       ${unsaved ? `<p role="alert" class="ch-warning">本局进度保存失败。${button("retry", "重试保存")}</p>` : ""}
       <div class="ch-layout"><section class="ch-play"><div class="ch-status" role="status">
         <span class="ch-disc ch-disc-${position.turn()}" aria-hidden="true"></span>
         <strong>${branch ? "试走 · " : record || !game.live ? "复盘 · " : ""}${status}</strong>
-        <span>${branch ? `试走 ${branch.cursor - game.cursor} 手` : record || !game.live
+        <span>${branch ? `试走 ${displayed.cursor - branch.startPly} 手` : record || !game.live
           ? (game.cursor === 0 ? "初始局面" : `第 ${game.cursor} 手`)
           : `第 ${position.fen().split(" ")[5]} 回合`}</span></div>
-        <div class="ch-board" role="group" aria-label="棋盘，白方在下，方向键移动焦点">${board}</div>
-        <div class="ch-under"><span>${branch ? (branch.outcome ? "试走终局" : "试走仅在这里显示") : record
+        <div class="ch-board" role="group" aria-label="棋盘，${side(orientation)}在下，方向键移动焦点">${board}</div>
+        <div class="ch-under"><span>${branch ? (displayed.outcome ? "试走终局" : "试走仅在这里显示") : record
           ? (game.canTryMoves() ? "主线只读" : "主线只读 · 棋盘已终局") : !game.live ? "正在复盘"
           : game.outcome ? "对局结束" : selected ? `已选 ${selected} · 选择落点` : "选择棋子，查看合法落点"}</span>
         ${branch ? button("mainline", "返回主线") : record ? button("branch", "从此处试走", !game.canTryMoves())
@@ -216,7 +238,7 @@ function mountChess(root: HTMLElement, options: { slot?: Slot; record?: ArchiveC
         ${record ? "" : button("undo", "悔棋一步", unreadable || !game.canUndo())}</div>
         <div class="ch-scroll">${score ? `<table><thead><tr><th>回合</th><th>白方</th><th>黑方</th></tr></thead><tbody>${score}</tbody></table>`
           : `<p class="ch-empty">${record ? "本谱只记录初始局面。" : "白方先行，走棋后在此逐手复盘。"}</p>`}</div>
-        ${branch ? `<h2 class="ch-branch-heading">试走变化</h2><p class="ch-variation">${subline || "请选择棋子开始试走。"}</p>` : ""}
+        ${branch ? renderBranch(branch) : ""}
         ${record ? '<section data-chess-analysis></section>' : ""}
         <details ${rulesOpen ? "open" : ""}><summary>走法与和棋规则</summary>
         <p>易位时选择王，再点横向相隔两格的落点。吃过路兵须在对方兵前进两格后的下一手完成。兵到达底线时可升为后、车、象或马。</p>
@@ -225,6 +247,7 @@ function mountChess(root: HTMLElement, options: { slot?: Slot; record?: ArchiveC
         <details><summary>chess.js 许可</summary><pre></pre></details></details></aside></div>`;
     host.querySelector("pre")!.textContent = license;
     if (summary) host.querySelector(".ch-subtitle")!.textContent = `${summary.title} · ${summary.result}`;
+    if (branch) host.querySelector("[data-chess-branch-error]")!.textContent = branch.error;
     renderAnalysis();
     const scrollBox = host.querySelector<HTMLElement>(".ch-scroll")!;
     scrollBox.scrollTop = scroll;
@@ -248,6 +271,23 @@ function mountChess(root: HTMLElement, options: { slot?: Slot; record?: ArchiveC
     analysisError = "";
     analysisPending = false;
     persist();
+    const trial = branch;
+    if (trial) {
+      const engine = trial.engine;
+      void trial.reply(async (input, current) => {
+        if (engine === "basic") {
+          await Promise.resolve();
+          return current() ? chooseBasicMove(trial.game.position) : null;
+        }
+        return withStockfish(async () => {
+          if (!current()) return null;
+          const lines = await searchStockfish(input);
+          return current() ? stockfishMove(lines, trial.game.position) : null;
+        });
+      }).then(updated => {
+        if (updated && branch === trial) changed();
+      });
+    }
     render();
   }
 
@@ -309,25 +349,39 @@ function mountChess(root: HTMLElement, options: { slot?: Slot; record?: ArchiveC
       return;
     }
     if (cmd === "branch" && record && !branch && game.canTryMoves()) {
-      branch = game.fork();
+      branch = new ReviewBranch(game, defaultBranchEngine);
       changed();
       host.querySelector<HTMLElement>("[data-chess-cmd=mainline]")?.focus();
       return;
     }
     if (cmd === "mainline" && branch) {
+      branch.cancel();
       branch = null;
       changed();
       host.querySelector<HTMLElement>("[data-chess-cmd=branch]")?.focus();
       return;
     }
+    if (branch && (cmd === "branch-both" || cmd === "branch-white" || cmd === "branch-black")) {
+      branch.setHuman(cmd === "branch-both" ? null : cmd === "branch-white" ? "w" : "b");
+      return changed();
+    }
+    if (cmd === "branch-undo" && branch?.undo()) return changed();
+    if (cmd === "branch-engine" && branch && desktopReviewAnalysis) {
+      branch.setEngine(branch.engine === "stockfish" ? "basic" : "stockfish");
+      return changed();
+    }
+    if (cmd === "branch-resume" && branch?.cpuTurn) {
+      branch.resume();
+      return changed();
+    }
     if (cmd === "analyze" || cmd === "compare") {
       analyzePosition(cmd === "compare");
       return;
     }
-    if (cmd === "analysis-line" && record && analysis) {
-      const trial = branch ??= game.fork();
+    if (cmd === "analysis-line" && record && analysis && (!branch || branch.human === null)) {
+      const trial = branch ??= new ReviewBranch(game, defaultBranchEngine);
       for (const lan of analysis.uci) {
-        if (!trial.play(lan)) break;
+        if (!trial.game.play(lan)) break;
       }
       changed();
       host.querySelector<HTMLElement>("[data-chess-cmd=mainline]")?.focus();
@@ -366,12 +420,13 @@ function mountChess(root: HTMLElement, options: { slot?: Slot; record?: ArchiveC
   host.addEventListener("keydown", event => {
     if (event.target instanceof Element && (event.target.closest(".ch-practice") ||
         event.target.closest(".chess-table") !== host)) return;
-    focusSquare = moveBoardFocus(host, event) ?? focusSquare;
+    focusSquare = moveBoardFocus(host, event, branch?.human ?? "w") ?? focusSquare;
   }, { signal: events.signal });
 
   render();
   return () => {
     analysisRevision++;
+    branch?.cancel();
     events.abort();
     closeCpu?.();
     host.querySelector("dialog")?.close();
