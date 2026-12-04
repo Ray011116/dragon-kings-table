@@ -79,7 +79,7 @@ Windows x64 的 TypeScript 检查及上方两份象棋回放专项通过，共 1
 
 原生 `xiangqi_compare_move` 用一个请求锁住皮卡鱼，针对同一完整 ICCS 前缀先做不限着法的单候选搜索，再用 `searchmoves` 限制正谱实走。两路各用单线程、16 MiB Hash 和 30,000 节点，保持相同的引擎及权重，核对受限搜索的 `bestmove`。前端分别取与最终着法相符的最深评分并验证变化。两路都有精确 cp 时才显示「首选 − 实走」，两路达到的深度可以不同。将杀、界值、缺分，以及触及本桌终局的变化均单独说明并省略分差。限额结束时皮卡鱼可能只给上界或下界。本桌仍负责重复和长将裁定。 [Pikafish UCI 命令](https://github.com/official-pikafish/Pikafish/wiki/UCI-%26-Commands)
 
-Windows x64 的 TS 与 Chrome 模拟 IPC 专项共 16 项通过，覆盖红黑评分、正负分差、将杀、界值、非法或不匹配变化、重复终局、取消、切手和迟到回包。独立 `rustc --test` 通过 3 项，覆盖受限着法、顺序、坐标和取消。另用下节列出的官方 Pikafish 2026-09-06 Windows x86-64 universal 及同包 NNUE，实跑原有 UCI 探针的 30,000 节点预算。红黑四次受限搜索均返回指定实走，根局面、匹配的权重和桌规差异得到独立验证。整应用 Rust/Tauri 构建、Windows 原生 UI、macOS 和 Android 真机留待集成。Windows 原生冒烟已加入红、黑各一手和谱末控件验证。
+Windows x64 的 TS 与 Chrome 模拟 IPC 专项共 16 项通过，覆盖红黑评分、正负分差、将杀、界值、非法或不匹配变化、重复终局、取消、切手和迟到回包。独立 `rustc --test` 通过 3 项，覆盖受限着法、顺序、坐标和取消。另用下节列出的官方 Pikafish 2026-09-06 Windows x86-64 universal 及同包 NNUE，实跑原有 UCI 探针的 30,000 节点预算。红黑四次受限搜索均返回指定实走，根局面、匹配的权重和桌规差异得到独立验证。Windows 11 x64 Tauri Debug 在 360 像素断网 WebView2 用同版程序和权重完成红黑对比、谱末控件、同屏推荐、人机应手和续局槽隔离。全仓 372 项 TypeScript 测试和 31 项 Rust 测试通过，真实 Stockfish 的原生逐手对比回归也通过。macOS 和 Android 真机本轮待测。
 
 ```powershell
 $env:XIANGQI_REPLAY_BROWSER = 'C:/Program Files/Google/Chrome/Application/chrome.exe'
