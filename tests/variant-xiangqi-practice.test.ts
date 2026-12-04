@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { ExerciseGame, exerciseAnswers } from "../src/variants/xiangqi/practice";
 import { formatIccs, parseIccs } from "../src/variants/xiangqi/record";
-import { afterLegalMove, inCheck, legalMoves, mateInOne, type Position } from "../src/variants/xiangqi/rules";
+import { afterLegalMove, boardResult, inCheck, legalMoves, mateInOne, type Position } from "../src/variants/xiangqi/rules";
 
 const move = (iccs: string) => parseIccs(iccs)!;
 const legal = (position: Position) => [...legalMoves(position)].map(formatIccs).sort();
@@ -63,4 +63,67 @@ test("ordinary legal moves miss either stage and a retry starts from the authore
   assert.equal(retry.phase, "retry");
   assert.equal(retry.game.result, null);
   assert.equal(new ExerciseGame("mate").game.history.length, 0);
+});
+
+test("the original three-move drill has no shorter forced mate and accepts both checking starts", () => {
+  const { game, phase } = new ExerciseGame("three-mate");
+  const initial = game.position;
+  assert.equal(inCheck(initial.board, "red"), false);
+  assert.equal(inCheck(initial.board, "black"), false);
+  const unrestrictedMateInTwo = [...legalMoves(initial)].filter(first => {
+    const checked = afterLegalMove(initial, first);
+    if (boardResult(checked)) return boardResult(checked)?.reason === "mate";
+    return [...legalMoves(checked)].every(reply => mateInOne(afterLegalMove(checked, reply)).length > 0);
+  });
+  assert.deepEqual(unrestrictedMateInTwo, []);
+  assert.deepEqual(exerciseAnswers("three-mate", initial, phase, 3).map(formatIccs).sort(), ["f7f8", "g6e7"]);
+
+  // Independently enumerate every defense against both first moves and every
+  // defense against each accepted continuation, including the shorter branch.
+  for (const [first, defenses] of [
+    ["f7f8", [["f9e9", "g5e5", [["d9e8", ["e5e8"]]]]]],
+    ["g6e7", [["d9e8", "g5g9", []], ["f9e9", "e7c8", [["e9e8", ["g5e5", "g5g8"]], ["e9f9", ["g5g9"]]]]]],
+  ] as const) {
+    const firstCheck = afterLegalMove(initial, move(first));
+    assert.deepEqual(legal(firstCheck), defenses.map(([reply]) => reply).sort());
+    for (const [reply, second, finishes] of defenses) {
+      const red = afterLegalMove(firstCheck, move(reply));
+      assert.deepEqual(exerciseAnswers("three-mate", red, phase, 2).map(formatIccs), [second]);
+      const secondCheck = afterLegalMove(red, move(second));
+      assert.deepEqual(legal(secondCheck), finishes.map(([defense]) => defense).sort());
+      if (!finishes.length) assert.deepEqual(boardResult(secondCheck), { reason: "mate", winner: "red" });
+      for (const [defense, answers] of finishes) {
+        const final = afterLegalMove(secondCheck, move(defense));
+        assert.deepEqual(mateInOne(final).map(formatIccs).sort(), answers);
+        assert.deepEqual(exerciseAnswers("three-mate", final, phase, 1).map(formatIccs).sort(), answers);
+      }
+    }
+  }
+});
+
+test("interactive three-move drill shows defenses, explains a failed check, and picks the harder reply", () => {
+  const attempt = new ExerciseGame("three-mate");
+  assert.equal(attempt.play(move("g6g7")).legal, false);
+  assert.equal(attempt.game.history.length, 0);
+  assert.match(attempt.play(move("g6h8")).text, /将6平5.*余下2步内/);
+  assert.equal(attempt.phase, "retry");
+  assert.equal(attempt.game.history.length, 1);
+  assert.match(new ExerciseGame("three-mate").play(move("g5h5")).text, /未将军/);
+
+  for (const [first, second, finish, firstReply, secondReply] of [
+    ["f7f8", "g5e5", "e5e8", "f9e9", "d9e8"],
+    ["g6e7", "e7c8", "g5g9", "f9e9", "e9f9"],
+  ] as const) {
+    const session = new ExerciseGame("three-mate");
+    const step = session.play(move(first));
+    assert.equal(step.legal, true);
+    assert.match(step.text, first === "g6e7" ? /士4进5、将6平5.*步数最多.*将6平5/ : /只有将6平5/);
+    assert.equal(session.redMovesLeft, 2);
+    assert.equal(session.play(move(second)).legal, true);
+    assert.equal(session.redMovesLeft, 1);
+    assert.match(session.play(move(finish)).text, /答对了.*将死/);
+    assert.equal(session.phase, "solved");
+    assert.deepEqual(session.game.history.map(ply => formatIccs(ply.move)), [first, firstReply, second, secondReply, finish]);
+    assert.deepEqual(session.game.result, { reason: "mate", winner: "red" });
+  }
 });

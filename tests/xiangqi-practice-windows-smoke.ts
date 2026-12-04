@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { closeWindow, connectToApp, openPort, spawnPreview, wait } from "../scripts/windows-app-test";
+import { closeWindow, connectToApp, openPort, spawnPreview, switchTable, wait } from "../scripts/windows-app-test";
 import { iccsPoint } from "../src/variants/xiangqi/record";
 
 const data = await mkdtemp(join(tmpdir(), "dkt-xiangqi-practice-"));
@@ -29,8 +29,16 @@ try {
       rows.map(row => invoke("read_table_record", { variant: "xiangqi", id: row.id }))
     ));
   })()`);
+  async function chooseExercise(id: string) {
+    await evaluate(`(() => {
+      const picker = document.querySelector("[data-xq-exercise]");
+      picker.value = ${JSON.stringify(id)};
+      picker.dispatchEvent(new Event("change", { bubbles: true }));
+    })()`);
+  }
 
-  await click('main [data-route="xiangqi"]');
+  await switchTable(browser, "xiangqi");
+  await click('main [data-action="navigate"][data-route="variant-play"]');
   await wait(() => count(live + " .xq-point"), "Xiangqi board");
   await move(live, "b2", "e2");
   await move(live, "h9", "g7");
@@ -60,11 +68,7 @@ try {
   await move(practice, "g8", "e7");
   assert.match((await feedback())!, /吃掉将军的黑炮/);
 
-  await evaluate(`(() => {
-    const picker = document.querySelector("[data-xq-exercise]");
-    picker.value = "mate";
-    picker.dispatchEvent(new Event("change", { bubbles: true }));
-  })()`);
+  await chooseExercise("mate");
   await move(practice, "a7", "a9");
   assert.match((await feedback())!, /黑方只有将5进1/);
   await move(practice, "f7", "e7");
@@ -74,6 +78,31 @@ try {
   assert.match((await feedback())!, /黑方只有将5平6/);
   await move(practice, "g6", "h8");
   assert.match((await feedback())!, /答对了.*将死/);
+
+  await call("Emulation.setDeviceMetricsOverride", { width: 320, height: 850, deviceScaleFactor: 1, mobile: true });
+  await wait(() => evaluate("innerWidth === 320"), "320px viewport");
+  await chooseExercise("three-mate");
+  assert.equal(await evaluate("document.documentElement.scrollWidth <= innerWidth"), true);
+  assert.match((await feedback())!, /三步内将死/);
+  await move(practice, "g6", "h8");
+  assert.match((await feedback())!, /将6平5.*余下2步内/);
+  await action("answers");
+  assert.match((await text(practice + " .xq-record"))!, /兵四进一、马三进五/);
+  await action("retry");
+  await move(practice, "g6", "e7");
+  assert.match((await feedback())!, /士4进5、将6平5.*步数最多.*将6平5/);
+  await move(practice, "e7", "c8");
+  assert.match((await feedback())!, /将5平6.*将5进1/);
+  await move(practice, "g5", "g9");
+  assert.match((await feedback())!, /答对了.*将死/);
+  await action("retry");
+  await move(practice, "f7", "f8");
+  assert.match((await feedback())!, /只有将6平5/);
+  await move(practice, "g5", "e5");
+  assert.match((await feedback())!, /只有士4进5/);
+  await move(practice, "e5", "e8");
+  assert.match((await feedback())!, /答对了.*将死/);
+  assert.equal(await evaluate("document.documentElement.scrollWidth <= innerWidth"), true);
   await action("return");
   assert.equal(await count(practice), 0);
   assert.equal(await slot(), current);
@@ -134,7 +163,7 @@ try {
   assert.deepEqual(await archived(), [current]);
   assert.equal(await slot(), current);
   await closeWindow(app);
-  console.log("PASS: offline 320px rule lessons, 360px drills and daily mate, unchanged live slot and SQLite archive");
+  console.log("PASS: offline 320px three-move mate and rule lessons, existing drills and daily, unchanged live slot and SQLite archive");
 } finally {
   browser?.ws.close();
   if (app.exitCode === null) app.kill();
