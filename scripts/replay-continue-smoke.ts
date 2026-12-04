@@ -11,7 +11,10 @@ import { closeWindow, connectToApp, openPort, spawnPreview, wait } from "./windo
 
 const android = process.argv[2] === "--android";
 const worker = process.argv.includes("--worker");
-const packageName = "com.ray011116.dragon_kings_table";
+const defaultPackage = "com.ray011116.dragon_kings_table";
+const packageOption = process.argv.indexOf("--package");
+const packageName = packageOption >= 0 ? process.argv[packageOption + 1]! : defaultPackage;
+const component = packageName + "/" + defaultPackage + ".MainActivity";
 const port = await openPort();
 const profile = android ? undefined : await mkdtemp(join(tmpdir(), "dkt-replay-continue-"));
 const executable = resolve(process.argv[2] ?? "src-tauri/target/release/dragon-kings-table.exe");
@@ -22,7 +25,7 @@ let c: Awaited<ReturnType<typeof connectToApp>>;
 const connect = async () => {
   if (android) {
     assert(process.argv[3] && process.argv[4], "pass --android adb.exe serial");
-    adb("shell", "am", "start", "-n", packageName + "/.MainActivity");
+    adb("shell", "am", "start", "-n", component);
     const pid = await wait(async () => {
       try { return adb("shell", "pidof", packageName); } catch { return undefined; }
     }, "Android app PID");
@@ -159,7 +162,7 @@ try {
       const latest = (await records()).find(game => game.id === created.id);
       return latest && latest.revision > replied.revision ? latest : undefined;
     }, "Android pauses and saves the clock in the background");
-    adb("shell", "am", "start", "-n", packageName + "/.MainActivity");
+    adb("shell", "am", "start", "-n", component);
     await wait(async () => (await c.text(".score"))?.includes("已暂停"), "Android shows the paused game");
     assert.deepEqual((await records()).find(game => game.id === created.id), paused);
     adb("shell", "cmd", "window", "user-rotation", ...initialRotation);

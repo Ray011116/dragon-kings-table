@@ -1,5 +1,28 @@
 # Android 验证交接
 
+## 五桌桌面功能真机对照
+
+2026-12-04，在 PNM-AN10（Android 17，ARM64，4 KiB 页）上验收 `f4a345c` 的标准和四引擎 Debug QA 包，实际竖屏为 360 × 806 CSS px。两个 QA 包分别使用独立应用 ID 后缀 `.fullstdqa` 与 `.fullqa`，原有应用和存档独立。标准包 SHA-256 为 `fe2a6cc978d1f1b4aa7eac3bd548536f1ce8a815565e3761a1c0496baceb7381`，四引擎包 SHA-256 为 `a64b49eed7aa1d330d42bdfcaf5eda2f39ff2187b25976466df828ed6ef7e88c`。
+
+| 范围 | 真机验收结果 |
+| --- | --- |
+| 公共 | 五桌切换、中日英与桌牌、默认桌子在重启后保留，系统返回和竖屏边角触控。标准包五桌离线应手和规则入口通过 |
+| 备份 | 通过 Android 系统文件选择器分别导出、再次选择和预览将棋档案、四桌备份。确认合并后，恢复了一条测试将棋及其收藏和一条测试围棋归档 |
+| 将棋 | 同屏计时、YaneuraOu 形势分与建议、单步悔棋；Worker 和原生复盘均出建议。收藏、KIF 与 CSA 粘贴导入、分支撤回及从分支接电脑通过。原生续弈还测旋转、后台停钟、重启续局和历史保留 |
+| 将棋训练与棋谱文件 | 规则课与战术课全部按内置步骤完成，五个残局提示通过。诘将棋验证提示、解答和错题复练。当天七道在线每日题取得成功，断网后仍能看答案。系统文件选择器完成 UTF-8 KIFU、Shift-JIS KIF 及两版 CSA 的导出再导入 |
+| 围棋 | 实测 9／13／19 路人机、同屏停着、死子确认与撤回；SGF 导入、原谱搜索和实走比较、选边与 KataGo 试走、撤回暂停与继续。九路六门教学通过 |
+| 国际象棋 | 同屏与人机撤回；Stockfish 应手、实战形势和推荐、PGN/FEN 导入、棋谱分析和比较、选边试走与撤回。规则课与三道战术残局的提示、解答、升变和重试通过 |
+| 中国象棋 | 同屏与人机撤回；皮卡鱼应手、实战形势和推荐、ICCS 导入、归档分析、选边试走和撤回，移除棋谱的取消与确认。每日杀局、解将、残局和规则训练通过 |
+| 日本麻将 | 三种开局、东风局跨局续局换庄、实际 CPU 应手、东风局与南风局终场排名、SQLite 归档中的决策前后回放。每日何切和既有离线何切、何鸣、规则训练通过 |
+
+Android 当前开放将棋单局面分析和一条候选。整局评分曲线、关键手跳转和桌面的多候选显示仍有平台差异。当前设备未覆盖 16 KiB 页或长时间搜索的内存与发热。 [后续执行计划](roadmap/table-product-plan.md#真机验收后的执行顺序)
+
+复测用独立 APK。以下命令的第二个参数是真机序列号，第三个参数是 QA 应用 ID；测试写入合成棋谱、开局数据和本机进度。
+
+- 公共和 Worker 用 `pnpm exec tsx scripts/five-table-android-smoke.ts <adb> <serial> <标准QA包名> com.ray011116.dragon_kings_table.MainActivity`。
+- 引擎版对弈、复盘、训练与日麻赛制用 [同屏对弈](../../scripts/android-local-play-smoke.ts)、[复盘](../../scripts/android-replay-smoke.ts)、[训练](../../scripts/android-practice-smoke.ts)和[日麻赛制](../../scripts/android-mahjong-match-smoke.ts)。每日题联网再离线在训练脚本末尾加 `--published-daily`。
+- 将棋续弈用 `pnpm exec tsx scripts/replay-continue-smoke.ts --android <adb> <serial> --package <引擎QA包名>`。系统文件选择器用 [存档与棋谱导入导出](../../scripts/android-archive-smoke.ts)，加 `--records` 验证棋谱文件。
+
 ## 三引擎预览包真机验收
 
 2026-12-04，在 PNM-AN10（Android 17，原生 ARM64，4 KiB 内存页）安装下节的三引擎调试包。通过 360 × 806 CSS px 的竖屏 WebView 串行触控，测试时 WebView 离线。手机上原有的独立 QA 包与存档保持原样。

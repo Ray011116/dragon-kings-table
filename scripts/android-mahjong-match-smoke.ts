@@ -1,0 +1,97 @@
+import assert from "node:assert/strict";
+import { Round, seats } from "../src/variants/mahjong/round";
+import { wall } from "./analysis/mahjong/fixture";
+import { openAndroidTest } from "./android-ui-test";
+import { wait } from "./windows-app-test";
+
+const [adb, serial, pkg] = process.argv.slice(2);
+assert(adb && serial && pkg, "Pass adb, device serial and the disposable QA package.");
+const activity = "com.ray011116.dragon_kings_table.MainActivity";
+const savedKey = "dragon-kings-table.variant.mahjong";
+const app = await openAndroidTest(adb, serial, pkg, activity);
+const { desk, tap, visible, expectText, evaluate, key } = app;
+const cmd = (name: string) => tap(`[data-mj="${name}"]`);
+const save = () => evaluate<string | null>(`localStorage.getItem("${savedKey}")`);
+const match = <T>(read: (state: Record<string, unknown>) => T) => wait(async () => {
+  const raw = await save();
+  return raw ? read(JSON.parse(raw)) : null;
+}, "updated Mahjong match");
+const play = async () => {
+  await desk("mahjong");
+  await tap('main [data-route="variant-play"][data-action="navigate"]');
+};
+
+function drawnMatch(mode: "east" | "south", hands: number) {
+  const tiles = wall();
+  const round = new Round(tiles, mode);
+  for (let index = 0; index < hands; index++) {
+    if (index) round.advanceHand(tiles);
+    while (!round.ended) {
+      round.step(seats.map(seat => round.phase !== "dapai" && seat === round.board.lunban
+        ? `discard:${round.board.shoupai[seat]!._zimo}_` : "pass"));
+    }
+  }
+  return round.serialize();
+}
+async function load(mode: "east" | "south", hands: number) {
+  await desk("shogi");
+  await evaluate(`localStorage.setItem("${savedKey}", ${JSON.stringify(drawnMatch(mode, hands))})`);
+  await play();
+  await wait(() => visible(".mj-result h2"), "return to saved settlement");
+}
+
+try {
+  await app.offline();
+  await play();
+  if (await visible('[data-mj="new"]')) await cmd("new");
+  await cmd("start:east-one");
+  await match(state => state.version === 1);
+  await cmd("new");
+  const original = await save();
+  await cmd("cancel");
+  assert.equal(await save(), original);
+  await cmd("new");
+  await cmd("start:south");
+  await match(state => state.mode === "south");
+  await cmd("new");
+  await cmd("start:east");
+  await match(state => state.mode === "east");
+
+  await load("east", 1);
+  await cmd("advance-hand");
+  await expectText(".mj-center > strong", /东二局/);
+  await expectText(".mj-seat-0 .mj-seat-head", /北家你/);
+  // The CPU after the dealer rotation can ask the human to pass a call.
+  const until = Date.now() + 15_000;
+  while (Date.now() < until && !await visible('[data-mj^="discard:"]:enabled')) {
+    if (await visible('[data-mj="pass"]')) await cmd("pass");
+    await new Promise(resolve => setTimeout(resolve, 80));
+  }
+  await tap('[data-mj^="discard:"]:enabled');
+  await desk("shogi");
+  const continued = await save();
+  await desk("mahjong");
+  await tap('main [data-action="desk-resume"]');
+  assert(continued);
+  assert.deepEqual(JSON.parse((await save())!).hands, JSON.parse(continued).hands);
+
+  for (const [mode, hands, label] of [["east",4,/东风局复盘/], ["south",8,/半庄.*复盘/]] as const) {
+    await load(mode, hands);
+    await cmd("advance-hand");
+    await match(state => state.finished === true);
+    await expectText('[aria-label="终场排名"] h2', /终场排名/);
+    await tap('[data-record-tool="library"]');
+    await tap("[data-table-open]");
+    await expectText(".mj-header h1", label);
+    await expectText(".mj-replay-state", /决策前/);
+    await tap('[data-mj-replay="reveal"]');
+    await expectText(".mj-replay-state", /实走后/);
+    await tap('[data-mj-replay="next"]');
+    await expectText(".mj-replay-state", /第 2 /);
+    key("BACK");
+    await wait(() => visible(".record-library"), "return to archive");
+  }
+  console.log("PASS Mahjong formats, settlement resume, dealer rotation, native CPU turn, final ranking and both archived replays");
+} finally {
+  app.close();
+}
