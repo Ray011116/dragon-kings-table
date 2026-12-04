@@ -167,7 +167,7 @@ Windows 11 x64 Debug 和 WebView2 原生通过。使用模拟断网完成三课�
 
 Windows 和 macOS 优先用本机 Stockfish。人机复用桌面 `chess_review_search` 命令的 30,000 节点、单线程和 MultiPV 1 搜索，提交标准起局 FEN 与坐标走法历史，仅从当前合法着中采用 `bestmove`。引擎缺失时界面显示原生错误及路径，可手动选择「改用基础电脑」。Android 默认使用「基础电脑 · 本机离线」，以 chess.js 合法着为候选并用两层搜索、子力和中心位置估值择着。暂停、翻谱、离桌或重开会丢弃过期应手；已启动的原生搜索在现有预算或超时内结束。[官方 Stockfish 19 发布](https://github.com/official-stockfish/Stockfish/releases/tag/sf_19)
 
-将死和规则和棋沿用 ChessMatch。玩家可手动保存已走棋谱，终局会尝试自动归档；入库失败时可重试。归档保存在本桌 SQLite 棋谱库，可在归档复盘或导出 PGN。「人机对弈」使用独立本地续局槽，四桌备份可带走已归档的人机棋谱，活跃人机槽当前仅在本机保留。首版为标准起局、每种电脑来源一档。公共路由可从国际象棋模块调用 `mountCpu(root)` 获取卸载函数，并用 `hasUnfinishedCpu()` 判断是否有可续的人机对局。
+将死和规则和棋沿用 ChessMatch。玩家可手动保存已走棋谱，终局会尝试自动归档；入库失败时可重试。归档保存在本桌 SQLite 棋谱库，可在归档复盘或导出 PGN。「人机对弈」使用独立本地续局槽，四桌备份可带走已归档的人机棋谱，活跃人机槽当前仅在本机保留。人机从标准起始局面开局，难度选项见后文。公共路由可从国际象棋模块调用 `mountCpu(root)` 获取卸载函数，并用 `hasUnfinishedCpu()` 判断是否有可续的人机对局。
 
 ### 人机验证
 
@@ -225,3 +225,30 @@ pnpm exec tsx tests/chess-compare-windows-smoke.ts $env:CHESS_PROBE_STOCKFISH
 ```
 
 2026-12-04，专项 37 项通过，指定实际引擎后全量 253 项通过、1 项可选中国象棋浏览器测试跳过。Windows x64 生产前端、Tauri Debug 和 Android 目标前端构建通过。Windows WebView2 原生脚本使用本页已校验的官方通用 Stockfish 19，验证 PGN 吃过路兵、纯 FEN 起局易位、双方自走、两种执色、撤回或返回主线后丢弃真实迟到应手、电脑回合显式继续及断网下的基础电脑。原有人机与逐手比较的原生回归也通过。macOS 与 Android 真机待测。
+
+## 人机开局难度
+
+从「国际象棋 → 人机对弈」开局或点「重新开局」，选「入门」或「标准」，再选执棋方开始。桌面可选 Stockfish 或基础电脑，Android 当前可选基础电脑的两档。续局会恢复原难度，旧档缺少难度时沿用原来的标准档。重开预选当前难度及可用的电脑来源，选执棋方开局后才覆盖原对局，取消则继续原局。Stockfish 缺失后手动切换基础电脑时保留选定的难度。档位只作用于人机对局。
+
+| 来源 | 入门 | 标准 |
+| --- | --- | --- |
+| Stockfish | 先取得原首选，再从合法着法中用单层基础估值提名一手备选，发送 `searchmoves` 复核。仅在两着都有完整兵值评分、备选低 15 至 180 cp 时采用备选。两着各自采用同一根局面、同一行棋方视角下与该着一致的最后完整评分。遇到将杀、缺少可比评分、备选无效或复核失败时沿用首选。 | 使用现有 UCI 搜索返回的合法 `bestmove`。 |
+| 基础电脑 | 看落子后的子力与中心位置，识别立即将死、逼和和常见子力不足。 | 保留首版的两层策略，按对手最不利的应手估计每个候选。 |
+
+Stockfish 仍通过现有 `chess_review_search` 和应用数据目录 `engines/stockfish.exe`（Windows）或 `engines/stockfish`（macOS）运行。每次搜索请求 30,000 节点、单线程、16 MiB Hash、MultiPV 1。入门每回合最多发起两次独立搜索，节点预算合计 60,000。撤销后丢弃旧搜索结果。两档可在部分局面选出同一着。档位强度以当前策略为准，未作 Elo 标定。
+
+实测引擎为官方 Stockfish 19 通用 Windows 版，沿用本页所列官方来源及 EXE SHA-256，UCI 报告默认权重 `nn-1a298aa575a0.nnue`。初始局面下，标准走 `e4`，入门复核后走 `Nc3`，两手完整评价分别为白方 `+32 cp` 与 `0 cp`。基础电脑在 `1. e4 e5 2. Nf3 Nc6` 后，入门走 `Nxe5`，标准考虑黑马可以反吃后走 `Nc3`。基础电脑使用本地 chess.js 1.4.0，无需引擎文件或下载权重。
+
+```powershell
+$env:CHESS_PROBE_STOCKFISH = 'D:/engines/stockfish.exe'
+pnpm exec tsx --test tests/variant-chess-cpu.test.ts tests/variant-chess.test.ts tests/variant-chess-replay.test.ts tests/variant-chess-review-branch.test.ts tests/variant-chess-compare.test.ts
+pnpm test
+$env:TAURI_ENV_PLATFORM = 'windows'
+pnpm build
+cargo build --offline --locked --features tauri/custom-protocol --manifest-path src-tauri/Cargo.toml
+pnpm exec tsx tests/chess-cpu-difficulty-windows-smoke.ts $env:CHESS_PROBE_STOCKFISH
+pnpm exec tsx tests/chess-cpu-windows-smoke.ts $env:CHESS_PROBE_STOCKFISH
+pnpm exec tsx tests/chess-review-branch-windows-smoke.ts $env:CHESS_PROBE_STOCKFISH
+```
+
+2026-12-04，专项 41 项通过，指定真实引擎后全量 257 项通过、1 项可选中国象棋浏览器测试跳过。Windows x64 前端生产构建及 Tauri Debug 构建通过，WebView2 实测覆盖两来源的两档不同着法、重开后取消、重启续局、旧档迁移、基础电脑断网对局和撤回后丢弃迟到的真实限定搜索。同屏隔离、原有人机和棋谱试走的 Windows 原生回归通过。Android 目标前端构建通过，Android 真机与 macOS 原生待测。

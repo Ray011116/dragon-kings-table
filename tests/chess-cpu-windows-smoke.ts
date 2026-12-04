@@ -77,6 +77,7 @@ try {
     };
   })()`);
   await action("new");
+  await action("engine-stockfish");
   await action("start-b");
   assert.equal((await slot()).human, "b");
   await wait(() => browser!.evaluate<boolean>("typeof window.releaseCpu === 'function'"), "real first Stockfish response");
@@ -150,7 +151,7 @@ try {
   // for Stockfish to play the intentionally weak White moves from the start.
   const game = new ChessMatch();
   for (const move of ["f2f3", "e7e5", "g2g4"]) assert.ok(game.play(move));
-  const terminalFixture = encodeCpu({ game, human: "b", engine: "stockfish", paused: false, archived: false });
+  const terminalFixture = encodeCpu({ game, human: "b", engine: "stockfish", difficulty: "standard", paused: false, archived: false });
   await browser!.evaluate(`localStorage.setItem(${JSON.stringify(cpuSlotKey)}, ${JSON.stringify(terminalFixture)})`);
   await openCpu();
   await square("d8");
