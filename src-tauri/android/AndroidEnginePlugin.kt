@@ -1,6 +1,8 @@
 package com.ray011116.dragon_kings_table
 
 import android.app.Activity
+import android.system.Os
+import android.system.OsConstants
 import app.tauri.annotation.Command
 import app.tauri.annotation.TauriPlugin
 import app.tauri.plugin.Invoke
@@ -15,12 +17,31 @@ class AndroidEnginePlugin(activity: Activity) : Plugin(activity) {
     private val context = activity.applicationContext
     private val weightLock = Any()
 
+    private fun installedProgram(filename: String): File {
+        val program = File(context.applicationInfo.nativeLibraryDir, filename)
+        check(program.isFile && program.canExecute()) { "Android engine executable is missing: $filename" }
+        return program
+    }
+
+    @Command
+    fun stockfishProgram(invoke: Invoke) {
+        try {
+            // The official Stockfish 19 executable has 4 KiB PT_LOAD segments.
+            check(Os.sysconf(OsConstants._SC_PAGESIZE) == 4096L) {
+                "This packaged Stockfish build requires 4 KiB memory pages"
+            }
+            val program = installedProgram("libdkt_stockfish.so")
+            invoke.resolve(JSObject().apply { put("program", program.absolutePath) })
+        } catch (error: Exception) {
+            invoke.reject(error.message ?: "Android Stockfish lookup failed")
+        }
+    }
+
     @Command
     fun prepare(invoke: Invoke) {
         Thread({
             try {
-                val program = File(context.applicationInfo.nativeLibraryDir, "libdkt_yaneuraou.so")
-                check(program.canExecute()) { "Android USI executable is missing or not executable" }
+                val program = installedProgram("libdkt_yaneuraou.so")
                 val directory = synchronized(weightLock) { prepareWeights() }
                 invoke.resolve(JSObject().apply {
                     put("program", program.absolutePath)

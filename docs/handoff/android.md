@@ -31,3 +31,34 @@
 ## 构建和制品
 
 标准 APK 用 `pnpm tauri android build --debug --target aarch64 --apk`。ARM64 原生引擎预览用 `scripts/build-android-engine.ps1` 和 `scripts/package-android-engine.ps1` 生成，输出在 `src-tauri/target/p7/`。交接新 APK 时注明使用的引擎、设备和系统版本。 [Android 构建说明](../../README.md#android-development)
+
+## ARM64 Stockfish 原生预览
+
+初始化 Tauri Android 工程后，可依次构建普通包、Stockfish 预览和双引擎预览。脚本暂存 Kotlin 桥、引擎和许可文件，构建结束或失败时恢复 Gradle 配置和原来的普通 APK。普通构建与预览构建应在同一工作树串行执行，或分别在两个工作树进行。
+
+```powershell
+pnpm tauri android build --debug --target aarch64 --apk
+./scripts/package-android-engine.ps1 -Stockfish
+./scripts/package-android-engine.ps1 -StockfishArchive <已下载的官方归档路径>
+./scripts/package-android-engine.ps1 -Stockfish -Engine <YaneuraOu路径> -Weights <将棋权重路径>
+```
+
+两种单引擎构建方式任选一种。无本地归档参数时，脚本下载官方发布件并缓存在 `src-tauri/target/p7/`。预览为同目录的 `Dragon-Kings-Table_Android_ARM64_Stockfish-debug.apk`，双引擎预览为 `Dragon-Kings-Table_Android_ARM64_YaneuraOu-Stockfish-debug.apk`。预览沿用应用 ID `com.ray011116.dragon_kings_table`。普通 APK 由 Tauri 写入 `app-universal-debug.apk`。 [打包脚本](../../scripts/package-android-engine.ps1)
+
+- 官方 Stockfish 19（`sf_19`），对应源码提交 `edb0d9db6731067ec50ce619ff372b463bc4dd5d`。归档 SHA-256 为 `ebb24051aa4a222b4daaf049b882ecf1163d370c128fe02316602643f4d5e426`，原生可执行文件为 `ffd8fc2004d3d19f9fdab95d84c92709aea92e8d3af405eda0b281b23cf1daf8`。内置 `nn-1a298aa575a0.nnue` 的 SHA-256 为 `1a298aa575a085434d29027978dc36867fe9c5bcea9376654b7a8eba1e52dfc2`。 [官方归档](https://github.com/official-stockfish/Stockfish/releases/download/sf_19/stockfish-android-arm64-universal.tar.gz) · [对应源码](https://github.com/official-stockfish/Stockfish/tree/edb0d9db6731067ec50ce619ff372b463bc4dd5d)
+- APK 的 `assets/dkt-stockfish/` 含 GPLv3、作者名单、版本、哈希及官方对应源码地址。公开分发含引擎的制品时，同时提供上述官方归档中的对应源码与构建脚本，并按 GPLv3 保留许可和署名。双引擎分发还需满足所用 YaneuraOu 及其权重的分发条款。 [Stockfish 分发条款](https://github.com/official-stockfish/Stockfish/tree/sf_19#terms-of-use)
+- Gradle 为预览包启用原生库提取。安装后 Kotlin 桥只从 `ApplicationInfo.nativeLibraryDir` 定位固定名 `libdkt_stockfish.so`，Rust 以该路径启动可执行文件。Android 10 起限制从应用可写主目录执行程序。Stockfish 从 ELF 内部加载 NNUE。官方 ELF 含 4 KiB 对齐的 `PT_LOAD` 段，能力查询会在非 4 KiB 页系统返回 `false`。 [Android 执行限制](https://developer.android.com/about/versions/10/behavior-changes-10) · [16 KiB 页要求](https://developer.android.com/guide/practices/page-sizes)
+
+### IPC 与复用
+
+- `invoke<boolean>("chess_stockfish_available")` 查询当前是否能定位引擎。普通 Android 构建返回 `false`。ARM64 预览检查安装路径、执行权限及页大小。Windows/macOS 查询既有的用户引擎目录和应用资源路径。查询本身不启动进程，调用方仍需处理实际搜索失败。
+- `invoke<string[]>("chess_review_search", { initialFen, moves, searchMove })` 支持现有分析、人机和逐手对照调用。可省略 `searchMove`。输入是起始 FEN 和 UCI 坐标着法历史。现有预算为单线程、16 MiB 哈希、MultiPV 1、30,000 节点，评分按当前行棋方解释。并发 Stockfish 请求沿用单进程限制。Android 业务入口由棋桌接线后开放。
+- Kotlin 的 `installedProgram` 可供其他固定名的 APK 原生程序复用。现有 Rust UCI 进程管理可供 Pikafish 使用，象棋适配器继续负责 ICCS 和权重。KataGo 可共享安装路径与子进程退出清理，仍用带请求 ID 的 JSON 分析协议。需要独立权重或配置的引擎可按版本和哈希把数据放在应用缓存内，沿用将棋权重准备的做法。 [Kotlin 桥](../../src-tauri/android/AndroidEnginePlugin.kt) · [Rust 定位](../../src-tauri/src/android_engine.rs) · [UCI 进程](../../src-tauri/src/usi.rs)
+
+### 验证
+
+2026-12-04 在 Windows 11 x64、Android Studio JBR、SDK 37 和 NDK 30.0.16248370 构建了 ARM64 Debug 普通包、Stockfish 包、Stockfish 与 YaneuraOu 双引擎包，并在预览构建后重建普通包。三种 APK 的签名和架构通过检查。两种预览的清单启用了原生库提取，包内 Stockfish 文件与官方 ELF 逐字节一致，内嵌 NNUE 与 Windows 官方引擎导出的网络逐字节一致。错误归档被拒绝，暂存插件被清理，Gradle 与前次普通 APK 哈希保持一致。普通包 SHA-256 为 `6a48290664620e463713327083b77b3995e293946cfccdc976374707ad2bc54f`，Stockfish 包为 `18020ad0abefd5efc7f95e2910443b2e7a5c36b7c703d6ab0a3382f353660624`，双引擎包为 `a7888b286ed98d7f07f38f850a2bed185b87f1c79ba6503815f87846cbb5ca57`。
+
+Windows WebView2 以官方 Stockfish 19 通过原生 IPC 回归，覆盖缺文件时报错、复制引擎后能力变更、黑方一步杀、限定着法和删除引擎后降级。前端编译通过，TypeScript 测试 244 项通过、1 项条件跳过，Rust 测试 26 项通过。
+
+Windows 测试命令为 `pnpm exec tsx scripts/chess-stockfish-windows-smoke.ts <官方 stockfish.exe 路径>`。Android 由统筹串行验证。普通 APK 检查能力查询为 `false`、基础电脑可应手。4 KiB 页 ARM64 设备上的预览 APK 检查能力查询为 `true`、冷启动 UCI、断网搜索及杀进程后重新启动。用标准起局与 `["f2f3","e7e5","g2g4"]` 检查黑方 `mate +1` 和 `bestmove d8h4`，再以 `searchMove: "a7a6"` 检查限定搜索返回 `bestmove a7a6`。真机和模拟器运行结果待补。 [Windows IPC 回归](../../scripts/chess-stockfish-windows-smoke.ts)

@@ -1,7 +1,7 @@
-use std::sync::Mutex;
-use tauri::{path::BaseDirectory, AppHandle, Manager};
+use std::{path::PathBuf, sync::Mutex};
+use tauri::AppHandle;
 
-// Analysis is user-triggered. Limit concurrent engine processes on a desktop.
+// The live computer and review share a single Stockfish process budget.
 static SEARCH: Mutex<()> = Mutex::new(());
 
 fn valid_move(mv: &str) -> bool {
@@ -37,23 +37,50 @@ fn position_command(initial: &str, moves: &[String]) -> Result<String, String> {
     Ok(command)
 }
 
+#[cfg(any(windows, target_os = "macos"))]
+fn stockfish_path(app: &AppHandle) -> Result<PathBuf, String> {
+    use tauri::{path::BaseDirectory, Manager};
+
+    let name = if cfg!(windows) { "stockfish.exe" } else { "stockfish" };
+    let external = crate::games::path(app)?.with_file_name("engines").join(name);
+    let bundled = app.path().resolve(format!("engine/{name}"), BaseDirectory::Resource).map_err(|err| err.to_string())?;
+    if external.is_file() { Ok(external) } else if bundled.is_file() { Ok(bundled) } else {
+        Err(format!("未找到 Stockfish。请将本机版本的引擎放在 {} 再重试。", external.display()))
+    }
+}
+
+#[cfg(all(target_os = "android", feature = "android-stockfish"))]
+fn stockfish_path(app: &AppHandle) -> Result<PathBuf, String> {
+    crate::android_engine::stockfish_program(app)
+}
+
+#[cfg(all(target_os = "android", not(feature = "android-stockfish")))]
+fn stockfish_path(_: &AppHandle) -> Result<PathBuf, String> {
+    Err("此 Android 构建没有打包 Stockfish".into())
+}
+
+#[cfg(not(any(windows, target_os = "macos", target_os = "android")))]
+fn stockfish_path(_: &AppHandle) -> Result<PathBuf, String> {
+    Err("此平台没有 Stockfish 本地分析支持".into())
+}
+
+#[tauri::command]
+pub async fn chess_stockfish_available(app: AppHandle) -> bool {
+    tauri::async_runtime::spawn_blocking(move || stockfish_path(&app).is_ok())
+        .await.unwrap_or(false)
+}
+
 #[tauri::command]
 pub async fn chess_review_search(
     app: AppHandle, initial_fen: String, moves: Vec<String>, search_move: Option<String>,
 ) -> Result<Vec<String>, String> {
-    if !cfg!(any(windows, target_os = "macos")) { return Err("Stockfish 分析当前支持 Windows 和 macOS".into()); }
     let command = position_command(&initial_fen, &moves)?;
     if search_move.as_deref().is_some_and(|mv| !valid_move(mv)) {
         return Err("实走坐标格式无效".into());
     }
-    let name = if cfg!(windows) { "stockfish.exe" } else { "stockfish" };
-    let external = crate::games::path(&app)?.with_file_name("engines").join(name);
-    let bundled = app.path().resolve(format!("engine/{name}"), BaseDirectory::Resource).map_err(|err| err.to_string())?;
-    let path = if external.is_file() { external } else if bundled.is_file() { bundled } else {
-        return Err(format!("未找到 Stockfish。请将本机版本的引擎放在 {} 再重试。", external.display()));
-    };
     tauri::async_runtime::spawn_blocking(move || {
         let _one = SEARCH.try_lock().map_err(|_| "上一次分析仍在运行，请稍后重试。")?;
+        let path = stockfish_path(&app)?;
         crate::usi::stockfish_search(&path, &command, search_move.as_deref())
     }).await.map_err(|err| err.to_string())?
 }
