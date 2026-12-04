@@ -2,7 +2,7 @@ import "./go.css";
 import { goAnalysisTransport, kataGoUnavailable, watchKataGo } from "./analysis-transport";
 import { playBasic } from "./basic-cpu";
 import { boardHtml, button, counts, moveBoardFocus, stats, toggleZoom } from "./board-ui";
-import { createCpuOpponent, createKataGoPlayer, isCpuTurn } from "./cpu";
+import { cpuDifficultyNames, createCpuOpponent, createKataGoPlayer, isCpuTurn, kataGoCpuBudgetNote, kataGoCpuVisits } from "./cpu";
 import { mountLessons } from "./lesson-ui";
 import { mountCpu } from "./cpu-ui";
 import { assessment, mountLiveAnalysis } from "./live-analysis";
@@ -315,6 +315,10 @@ export function mountReplay(root: HTMLElement, raw: string): () => void {
       <label class="go-select" data-go-trial-engine-field hidden>电脑<select data-go-trial-engine>
         <option value="katago">本机 KataGo</option>
         <option value="basic">基础电脑</option></select></label>
+      <label class="go-select" data-go-trial-difficulty-field hidden>难度<select data-go-trial-difficulty>
+        <option value="standard">${cpuDifficultyNames.standard}</option>
+        <option value="beginner">${cpuDifficultyNames.beginner}</option></select></label>
+      <p class="go-note" data-go-trial-budget hidden>${kataGoCpuBudgetNote}</p>
       <div class="go-actions">${button("trial", "开始试走")}${button("variation-cancel-setup", "取消选择")}</div>
     </div></div><div class="go-actions">
     ${button("trial-pass", "试走停着")}${button("trial-undo", "撤回一手")}
@@ -345,6 +349,9 @@ export function mountReplay(root: HTMLElement, raw: string): () => void {
   const trialSeat = get<HTMLSelectElement>("[data-go-trial-seat]");
   const trialEngine = get<HTMLSelectElement>("[data-go-trial-engine]");
   const trialEngineField = get<HTMLElement>("[data-go-trial-engine-field]");
+  const trialDifficulty = get<HTMLSelectElement>("[data-go-trial-difficulty]");
+  const trialDifficultyField = get<HTMLElement>("[data-go-trial-difficulty-field]");
+  const trialBudget = get<HTMLElement>("[data-go-trial-budget]");
   const trialNotice = get<HTMLElement>("[data-go-trial-notice]");
   const analysisNotice = get<HTMLElement>("[data-go-analysis-notice]");
   const comparisonHint = get<HTMLElement>("[data-go-comparison-hint]");
@@ -366,7 +373,7 @@ export function mountReplay(root: HTMLElement, raw: string): () => void {
     move: string;
     positions: ReplayTrial[];
     ply: number;
-    setup?: { seat: string; engine: string };
+    setup?: { seat: string; engine: string; difficulty: string };
   } | null = null;
   let engine: "basic" | "katago" = "basic";
   let cursor = Math.floor(replay.seek(0).board.length / 2);
@@ -415,7 +422,8 @@ export function mountReplay(root: HTMLElement, raw: string): () => void {
     const waiting = computer && !activeCpu?.paused && cpuState.status !== "error";
     const status = game.phase === "play" ? `轮到${names[game.turn]}` : gameResult(game, result);
     const opponentName = engine === "basic" ? "基础电脑" : "本机 KataGo";
-    const mode = activeCpu ? `<p>你执${activeCpu.human === black ? "黑" : "白"} · ${opponentName}${
+    const mode = activeCpu ? `<p>你执${activeCpu.human === black ? "黑" : "白"} · ${opponentName} · ${cpuDifficultyNames[activeCpu.difficulty]}${
+      engine === "katago" ? ` · 每手最多 ${kataGoCpuVisits[activeCpu.difficulty]} 次访问` : ""}${
       activeCpu.paused ? " · 电脑落子已暂停" : cpuState.status === "thinking" ? " · 电脑思考中…" : ""}。</p>` : "";
     const confirmations = onRecord && (game.phase === "review" || game.phase === "scored") ?
       `<p class="go-note">${([black, white] as const).map(color => `${names[color]}${game.confirmed.has(color) ? "已确认" : "待确认"}`).join(" · ")}</p>` : "";
@@ -455,7 +463,8 @@ export function mountReplay(root: HTMLElement, raw: string): () => void {
       upcoming ? "" : "此处没有可比较的正谱下一手。";
     cancel.hidden = !pending;
     trialSetup.hidden = !!trial || blocked !== null || (!!variation && !choosing);
-    trialEngineField.hidden = trialSeat.value === "manual";
+    trialEngineField.hidden = trialDifficultyField.hidden = trialSeat.value === "manual";
+    trialBudget.hidden = trialEngineField.hidden || trialEngine.value !== "katago";
     startTrial.disabled = trialSetup.hidden;
     variationCancelSetup.hidden = !choosing;
     trialPass.hidden = !trial;
@@ -544,9 +553,10 @@ export function mountReplay(root: HTMLElement, raw: string): () => void {
 
   function discardVariationSetup() {
     if (!variation?.setup) return;
-    const { seat, engine: previousEngine } = variation.setup;
+    const { seat, engine: previousEngine, difficulty } = variation.setup;
     trialSeat.value = seat;
     trialEngine.value = available() ? previousEngine : "basic";
+    trialDifficulty.value = difficulty;
     variation.setup = undefined;
   }
 
@@ -566,7 +576,8 @@ export function mountReplay(root: HTMLElement, raw: string): () => void {
     wholeGame.pause();
     analysis.reset();
     engine = available() && trialEngine.value === "katago" ? "katago" : "basic";
-    trial = startReplayTrial(game, trialSeat.value === "1" ? black : trialSeat.value === "2" ? white : null);
+    const human = trialSeat.value === "1" ? black : trialSeat.value === "2" ? white : null;
+    trial = startReplayTrial(game, human, trialDifficulty.value === "beginner" ? "beginner" : "standard");
     if (variation) cursor = game.last ?? Math.floor(game.board.length / 2);
     variation = null;
     feedback = "";
@@ -640,7 +651,7 @@ export function mountReplay(root: HTMLElement, raw: string): () => void {
       case "variation-return": leaveVariation(); break;
       case "variation-trial":
         if (!variation || variation.setup) return;
-        variation.setup = { seat: trialSeat.value, engine: trialEngine.value };
+        variation.setup = { seat: trialSeat.value, engine: trialEngine.value, difficulty: trialDifficulty.value };
         render();
         trialSeat.focus();
         break;
@@ -693,6 +704,7 @@ export function mountReplay(root: HTMLElement, raw: string): () => void {
   board.addEventListener("keydown", keydown, events);
   slider.addEventListener("input", scrub, events);
   trialSeat.addEventListener("change", render, events);
+  trialEngine.addEventListener("change", render, events);
   window.addEventListener("pagehide", suspend, events);
   window.addEventListener("pageshow", maybePlay, events);
   document.addEventListener("visibilitychange", () => {

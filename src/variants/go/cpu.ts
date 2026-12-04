@@ -4,6 +4,8 @@ import { applyAction, black, createGame, restoreGame, saveGame, undoLastTurn, wh
 export const goCpuStorageKey = "dragon-kings-table.variant.go.cpu";
 
 export const cpuDifficultyNames = { beginner: "入门", standard: "标准" } as const;
+export const kataGoCpuVisits = { beginner: 64, standard: 128 } as const;
+export const kataGoCpuBudgetNote = `KataGo 每手最多访问：入门 ${kataGoCpuVisits.beginner} 次，标准 ${kataGoCpuVisits.standard} 次。实际 CPU 占用随设备和局面变化。`;
 export type CpuDifficulty = keyof typeof cpuDifficultyNames;
 export interface CpuMatch { id: string; human: Color; difficulty: CpuDifficulty; game: Game; paused: boolean }
 
@@ -46,7 +48,7 @@ export const isCpuTurn = (match: CpuMatch | null) => match !== null &&
   match.game.phase === "play" && match.game.turn !== match.human;
 
 interface Transport {
-  search(input: ReturnType<typeof searchInput> & { requestId: string }): Promise<unknown>;
+  search(input: ReturnType<typeof searchInput> & { requestId: string; cpuDifficulty: CpuDifficulty }): Promise<unknown>;
   cancel(requestId: string): Promise<unknown>;
 }
 
@@ -65,7 +67,7 @@ export function createKataGoPlayer(transport: Transport): CpuPlayer {
     signal.throwIfAborted();
     signal.addEventListener("abort", cancel, { once: true });
     try {
-      const raw = await transport.search({ ...searchInput(game), requestId });
+      const raw = await transport.search({ ...searchInput(game), requestId, cpuDifficulty: difficulty });
       signal.throwIfAborted();
       const actions = readReviewResult(raw, game).candidates.map(candidate => candidate.action);
       const action = chooseCpuCandidate(actions, difficulty);

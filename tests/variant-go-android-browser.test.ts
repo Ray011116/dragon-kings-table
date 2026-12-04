@@ -50,7 +50,7 @@ window.__TAURI_INTERNALS__ = {
       }));
     }
     if (holdReply) await new Promise(resolve => { releaseReply = resolve; });
-    const metrics = { scoreLead:1.2, winrate:.52, visits:12 };
+    const metrics = { scoreLead:1.2, winrate:.52, visits:args.cpuDifficulty === "beginner" ? 64 : 128 };
     const move = args.moves.includes("D4") ? "E5" : "D4";
     return {
       turnNumber:args.moves.length, isDuringSearch:false,
@@ -75,6 +75,7 @@ void (async () => { try {
   await until(() => !cmd("live-analyze").disabled, "native analysis button");
   cmd("live-analyze").click();
   await until(() => get("[data-go-live-analysis-result]"), "local engine analysis score");
+  assert(captures.at(-1).cpuDifficulty === undefined, "live analysis does not use the CPU profile");
   unmount();
   unmount = mountReplay(root, record);
   await until(() => !cmd("analyze").disabled, "native replay analysis button");
@@ -84,12 +85,15 @@ void (async () => { try {
   cmd("trial").click();
   await until(() => get(".go-stone"), "native reply in replay branch");
   assert(get("[data-go-point='48'] .go-stone"), "native player uses reported D4 candidate");
+  assert(captures.at(-1).cpuDifficulty === "standard", "replay trial defaults to standard");
   unmount();
   unmount = mountCpu(root);
   get("[data-go-cpu-seat]").value = "2";
+  get("[data-go-cpu-difficulty]").value = "beginner";
   cmd("start-cpu").click();
   await until(() => cpuMoves() === 1, "native reply in CPU game");
   assert(get("[data-go-point='48'] .go-stone"), "CPU game uses reported D4 candidate");
+  assert(captures.at(-1).cpuDifficulty === "beginner" && get("[data-go-cpu-budget]").textContent.includes("64"), "CPU uses and displays the selected beginner budget");
   unmount();
   localStorage.removeItem(goCpuStorageKey);
   failSearch = true;
@@ -123,6 +127,7 @@ void (async () => { try {
   cmd("variation-trial").click();
   assert(get("[data-go-variation-setup] [data-go-trial-seat]"), "shared setup under the preview");
   seat("1");
+  get("[data-go-trial-difficulty]").value = "beginner";
   get("[data-go-trial-engine]").value = "basic";
   cmd("variation-cancel-setup").click();
   assert(board() === previewBoard && variation() === previewStep, "cancelling keeps the variation position");
@@ -130,6 +135,7 @@ void (async () => { try {
   cmd("variation-trial").click();
   assert(get("[data-go-trial-seat]").value === "manual" && get("[data-go-trial-engine]").value === "katago",
     "cancel restores the former selections");
+  assert(get("[data-go-trial-difficulty]").value === "standard", "cancel restores the former difficulty");
   cmd("trial").click();
   assert(heading() === "临时试走 · 1 手" && captures.length === previewCalls, "manual starts from PV with no call");
   cmd("trial-undo").click();
@@ -139,6 +145,7 @@ void (async () => { try {
   await openPv();
   cmd("variation-trial").click();
   seat("1");
+  get("[data-go-trial-difficulty]").value = "beginner";
   const beforeNative = captures.length;
   holdReply = true;
   cmd("trial").click();
@@ -146,6 +153,7 @@ void (async () => { try {
   await until(() => releaseReply, "KataGo scheduled from PV");
   assert(captures.length === beforeNative + 1, "computer first must schedule exactly one request");
   assert(JSON.stringify(captures.at(-1).moves) === '["D4"]', "first reply sends the full PV prefix");
+  assert(captures.at(-1).cpuDifficulty === "beginner", "PV trial sends its selected difficulty");
   holdReply = false;
   releaseReply();
   await until(() => heading() === "临时试走 · 2 手", "KataGo replied");
@@ -158,6 +166,7 @@ void (async () => { try {
   cmd("trial-continue").click();
   await until(() => releaseReply, "explicit Continue sends a new reply request");
   assert(captures.length === beforeNative + 2 && captures.at(-1).requestId !== captures.at(-2).requestId, "new reply identity");
+  assert(captures.at(-1).cpuDifficulty === "beginner", "resuming PV trial retains its selected difficulty");
   cmd("clear-trial").click();
   holdReply = false;
   releaseReply();

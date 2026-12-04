@@ -23,12 +23,15 @@ export async function verifyGoReview(browser: Browser) {
   const variation = "[data-go-variation]:not([hidden])";
   const openVariation = "[data-go-variation-open]";
   const searchCount = () => evaluate<number>("window.goReviewSearchCount");
+  const lastBudget = () => evaluate<{ difficulty?: string; visits: number }>("window.goReviewBudgets.at(-1)");
   const variationProgress = () => text("[data-go-variation-progress]");
   const chooseSeat = (seat: "manual" | "1" | "2") => evaluate(`(() => {
     const select = document.querySelector("[data-go-trial-seat]");
     select.value = ${JSON.stringify(seat)};
     select.dispatchEvent(new Event("change", { bubbles: true }));
   })()`);
+  const chooseDifficulty = (difficulty: "beginner" | "standard") =>
+    evaluate(`document.querySelector("[data-go-trial-difficulty]").value = ${JSON.stringify(difficulty)}`);
   const waitResult = () => wait(async () => {
     const error = await text("[data-go-analysis-output] .go-feedback");
     if (error) throw new Error(error);
@@ -51,16 +54,26 @@ export async function verifyGoReview(browser: Browser) {
   const original = await record(archive.id);
   await evaluate(`(() => {
     window.goReviewSearchCount = 0;
+    window.goReviewBudgets = [];
     const fetch = window.fetch.bind(window);
-    window.fetch = (url, init) => {
-      if (String(url).endsWith("/go_review_search")) window.goReviewSearchCount++;
-      return fetch(url, init);
+    window.fetch = async (url, init) => {
+      const native = fetch(url, init);
+      if (!String(url).endsWith("/go_review_search")) return native;
+      window.goReviewSearchCount++;
+      const { cpuDifficulty } = await new Request(url, init).json();
+      const response = await native;
+      if (response.headers.get("tauri-response") === "ok") {
+        const body = await response.clone().json();
+        window.goReviewBudgets.push({ difficulty: cpuDifficulty, visits: body.rootInfo.visits });
+      }
+      return response;
     };
   })()`);
   await cmd("next");
   assert.equal(await text("[data-go-progress]"), "操作 1 / 5");
   await cmd("analyze");
   await waitResult();
+  assert.deepEqual(await lastBudget(), { visits: 128 });
   assert.match(await text(result) ?? "", /黑方视角.*目.*胜率.*访问/);
   assert.ok(await count(candidate));
   assert.ok(await count(recommendation));
@@ -134,17 +147,25 @@ export async function verifyGoReview(browser: Browser) {
   await click(nonPassVariation);
   await cmd("variation-trial");
   await chooseSeat("1");
+  await chooseDifficulty("beginner");
   const beforeOpponent = await searchCount();
   await cmd("trial");
   await wait(async () => (await text(trial))?.includes("临时试走 · 2 手"), "real KataGo replies from PV", 29_000);
   assert.match(await text(trial) ?? "", /你执黑 · 本机 KataGo/);
   assert.equal(await searchCount(), beforeOpponent + 1);
+  assert.deepEqual(await lastBudget(), { difficulty: "beginner", visits: 64 });
   await cmd("trial-undo");
   assert.match(await text(trial) ?? "", /临时试走 · 1 手.*电脑落子已暂停/s);
   assert.equal(await searchCount(), beforeOpponent + 1);
   await cmd("trial-undo");
   assert.match(await text(trial) ?? "", /临时试走 · 0 手/);
   assert.equal(await count('[data-go-cmd="trial-undo"]:disabled'), 1);
+  await cmd("clear-trial");
+  await chooseSeat("2");
+  await chooseDifficulty("standard");
+  await cmd("trial");
+  await wait(async () => (await text(trial))?.includes("临时试走 · 1 手"), "standard KataGo replies from the recorded position", 29_000);
+  assert.deepEqual(await lastBudget(), { difficulty: "standard", visits: 128 });
   await cmd("clear-trial");
   await cmd("analyze");
   await waitResult();

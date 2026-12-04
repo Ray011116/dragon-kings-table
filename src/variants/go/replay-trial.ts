@@ -1,14 +1,14 @@
-import { isCpuTurn, newCpuMatch, undoCpuMatch, type CpuMatch } from "./cpu";
+import { isCpuTurn, newCpuMatch, undoCpuMatch, type CpuDifficulty, type CpuMatch } from "./cpu";
 import { reviewBoundary, tryReviewMove } from "./review-analysis";
 import { undoLastTurn, type Color, type Game } from "./rules";
 
 export type ReplayTrial = { human: null; game: Game } | CpuMatch;
 
-export function startReplayTrial(game: Game, human: Color | null): ReplayTrial {
+export function startReplayTrial(game: Game, human: Color | null, difficulty: CpuDifficulty = "standard"): ReplayTrial {
   const blocked = reviewBoundary(game);
   if (blocked) throw new Error(blocked);
   const position = structuredClone(game);
-  return human === null ? { human, game: position } : { ...newCpuMatch(human, game.size), game: position };
+  return human === null ? { human, game: position } : { ...newCpuMatch(human, game.size, difficulty), game: position };
 }
 
 export function playReplayTrial(trial: ReplayTrial, action: Parameters<typeof tryReviewMove>[1]): ReplayTrial {

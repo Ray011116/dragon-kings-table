@@ -184,7 +184,7 @@ pnpm exec tsx tests/variant-go-lessons.ui.ts src-tauri/target/debug/dragon-kings
 
 ## 九路人机对弈
 
-首版提供九路和黑白选边，现已扩展为下文的[三种棋盘与两档难度](#人机开局尺寸与难度)。重新进入时恢复当前人机局；重开前确认覆盖。Windows 显示「本机 KataGo」，从实际返回且符合本桌规则的候选中落子，当前每回合最多 128 visits。缺引擎或搜索失败时显示原因，装好资源或排除错误后可点「重试电脑落子」。Windows 的引擎、DLL 和权重放置方式见上文「安装引擎」。
+首版提供九路和黑白选边，现已扩展为下文的[三种棋盘与两档难度](#人机开局尺寸与难度)。重新进入时恢复当前人机局；重开前确认覆盖。Windows 显示「本机 KataGo」，从实际返回且符合本桌规则的候选中落子。缺引擎或搜索失败时显示原因，装好资源或排除错误后可点「重试电脑落子」。Windows 的引擎、DLL 和权重放置方式见上文「安装引擎」。
 
 Android 显示「基础电脑」，可断网选边和对弈。它只用桌规试算每个空点的一步结果，优先提子，再按气数和离边距离选点，平分时取棋盘顺序靠前的点。对方先停着且没有立即可提的棋子时，它会停着；无可选落点时也会停着。它不提供目差、胜率或赛后分析，既有复盘维持原有分析能力。Android 原生构建的平台标志或 Android 用户代理会选择这条路径。
 
@@ -218,9 +218,9 @@ pnpm exec tsx tests/variant-go-review.ui.ts src-tauri/target/debug/dragon-kings-
 
 进入「围棋 → 人机对弈」，选择 9／13／19 路、执黑或执白，以及「入门」或「标准」。重开时预填当前设置，确认覆盖后按新选择开局。黑方先行，玩家选白时由电脑先下。三种尺寸都沿用中国数子、情境超级劫与固定黑贴 3¾ 子（KataGo 白贴 7.5 目）。
 
-「标准」采用第一合法候选。「入门」在合法落点中优先取第三个，只有两个时取第二个，候选稀少时可能和标准相同。若首选是停着，两档都保留。基础电脑的候选按提子、气数和离边距离排序。KataGo 两档均走原生 128 visits 路径，分析为黑方视角。难度表示选着策略，暂未标定棋力，也未调节模型或搜索预算。
+「标准」采用第一合法候选。「入门」在合法落点中优先取第三个，只有两个时取第二个，候选稀少时可能和标准相同。若首选是停着，两档都保留。基础电脑的候选按提子、气数和离边距离排序。难度暂未标定棋力。
 
-独立续局槽的外层格式升为 v2，保存棋局尺寸、难度和执色。旧 v1 九路局按标准档读入，在下一步有效操作后写成 v2。归档仍使用原围棋棋谱格式，可在本桌棋谱复盘。Android 仍选用基础电脑，桌面仍按现有方式找 KataGo。
+独立续局槽的外层格式升为 v2，保存棋局尺寸、难度和执色。旧 v1 九路局按标准档读入，在下一步有效操作后写成 v2。归档仍使用原围棋棋谱格式，可在本桌棋谱复盘。Android 按 APK 的引擎能力选择 KataGo 或基础电脑，桌面沿用现有的本机引擎路径。
 
 ```powershell
 pnpm exec tsx --test tests/variant-go-cpu.test.ts tests/variant-go.test.ts
@@ -237,6 +237,27 @@ pnpm exec tsx tests/variant-go-cpu.ui.ts src-tauri/target/debug/dragon-kings-tab
 ```
 
 Windows x64 Tauri Debug、360 像素宽 WebView2 断网实测通过。使用官方 KataGo v1.18.1 Eigen AVX2 与 g170 b6c96 小权重，来源和 SHA-256 见本文第一节。三份隔离档案分别验证 9／13／19 路首次执黑开局与白方电脑应手，取消覆盖、改为下一尺寸并执白、黑方电脑先下，以及通过首页继续入口重启并再次应手。验证了两档设置、贴目显示、键盘移动和同屏存档内容。将用户代理设为 Android 后，基础电脑通过同一矩阵。原人机专项交互另验缺引擎后重试、人机归档、旧 v1 九路待数子存档重开并在确认数子时保存成 v2，以及基础电脑实际两次停着。
+
+### KataGo 人机预算
+
+9／13／19 路人机实战、正谱选边试走和从推荐变化选边试走共用预算。KataGo「入门」每手最多 64 visits，「标准」每手最多 128 visits。实战开局和复盘试走默认标准，旧 v1 九路续局仍按标准恢复，v2 按已保存的难度。基础电脑沿用现有两档选着规则。访问数限制每手搜索量，实际 CPU 占用随设备、局面和引擎启动开销变化。
+
+前台 IPC 接受两个固定人机档位，原生决定上限。普通局面分析和正谱单手对照仍各用 128 visits，整局扫描每局面 32 visits，评分为黑方视角。人机选着顺序、规则和模型沿用各自原有设置。
+
+```powershell
+pnpm exec tsc --noEmit
+$env:GO_ANDROID_BROWSER = 'C:/Program Files/Google/Chrome/Application/chrome.exe'
+pnpm exec tsx --test --test-concurrency=2 tests/variant-go-cpu.test.ts tests/variant-go-replay-trial.test.ts tests/variant-go-android-browser.test.ts tests/variant-go-review.test.ts tests/variant-go-compare.test.ts tests/variant-go-whole-game.test.ts
+pwsh -NoProfile -Command '$env:CARGO_BUILD_JOBS="2"; cargo test --locked --manifest-path src-tauri/Cargo.toml table_analysis::tests'
+$stage = Join-Path $env:TEMP 'dragon-table-katago-v1.18.1'
+$engineDir = Join-Path $stage 'engine'
+$weights = Join-Path $stage 'kata1-b6c96-s175395328-d26788732.txt.gz'
+$exe = 'src-tauri/target/debug/dragon-kings-table.exe'
+pnpm exec tsx tests/variant-go-cpu-setup.ui.ts $exe $engineDir $weights
+pnpm exec tsx tests/variant-go-review.ui.ts $exe $engineDir $weights
+```
+
+TypeScript 静态检查及 46 项轻量专项通过。Windows 无头 Chrome 使用 Android 前端配置和 IPC 替身验证了档位派发、复盘默认值及撤回续走。原生脚本待集成版使用官方 KataGo v1.18.1 Eigen AVX2 和 g170 b6c96 权重，核对前台根访问数、实际合法着、新旧续局和复盘两档。Rust 专项、真实引擎、Android 真机及 macOS 本轮未跑。
 
 围棋人机与规则专项 27 项通过，全仓 245 项通过、2 项跳过。前端与 Windows 原生调试构建通过。Android 真机、macOS、发行包及长局性能待测。
 

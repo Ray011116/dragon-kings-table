@@ -3,8 +3,9 @@ import { copyFile, cp, mkdir, mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { closeWindow, connectToApp, openPort, spawnPreview, wait } from "../scripts/windows-app-test";
-import { goCpuStorageKey, restoreCpuMatch, type CpuDifficulty } from "../src/variants/go/cpu";
-import { black, sizes, white, type Color, type Size } from "../src/variants/go/rules";
+import { chooseCpuCandidate, goCpuStorageKey, kataGoCpuVisits, newCpuMatch, restoreCpuMatch, type CpuDifficulty } from "../src/variants/go/cpu";
+import { readReviewResult } from "../src/variants/go/review-analysis";
+import { black, saveGame, sizes, undoLastTurn, white, type Color, type Size } from "../src/variants/go/rules";
 
 const [exe, engineDir, weights] = process.argv.slice(2);
 assert(exe && Boolean(engineDir) === Boolean(weights), "Pass the Windows executable, optionally with KataGo folder and weights.");
@@ -21,6 +22,9 @@ const readMatch = async (w: Client) => {
   return match;
 };
 
+interface Search { size: Size; cpuDifficulty?: CpuDifficulty; response: unknown }
+const lastSearch = (w: Client) => w.evaluate<Search>("window.goBudgetSearches.at(-1)");
+
 async function launch(profile: string, check: (w: Client) => Promise<void>) {
   const port = await openPort();
   const app = spawnPreview(resolve(exe!), profile, port);
@@ -31,6 +35,20 @@ async function launch(profile: string, check: (w: Client) => Promise<void>) {
     await client.call("Network.emulateNetworkConditions", { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 });
     await client.call("Emulation.setDeviceMetricsOverride", { width: 360, height: 780, deviceScaleFactor: 1, mobile: true });
     if (basic) await client.call("Emulation.setUserAgentOverride", { userAgent: "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36" });
+    else await client.evaluate(`(() => {
+      const fetch = window.fetch.bind(window);
+      window.goBudgetSearches = [];
+      window.fetch = async (url, init) => {
+        const native = fetch(url, init);
+        if (!String(url).endsWith("/go_review_search")) return native;
+        const { size, cpuDifficulty } = await new Request(url, init).json();
+        const response = await native;
+        if (response.headers.get("tauri-response") === "ok") {
+          window.goBudgetSearches.push({ size, cpuDifficulty, response: await response.clone().json() });
+        }
+        return response;
+      };
+    })()`);
     assert.equal(await client.evaluate("navigator.onLine"), false);
     await client.click(".mobile-desk");
     await client.click('.desk-picker[open] [data-desk="go"]');
@@ -71,6 +89,17 @@ async function reply(w: Client, size: Size, human: Color, moves: number) {
   assert.equal(match.game.size, size);
   assert.equal(match.human, human);
   assert.equal(match.game.turn, human);
+  if (!basic) {
+    const search = await lastSearch(w);
+    const position = undoLastTurn(match.game);
+    assert(position);
+    assert.equal(search.size, size);
+    assert.equal(search.cpuDifficulty, match.difficulty);
+    const { root, candidates } = readReviewResult(search.response, position);
+    assert.equal(root.visits, kataGoCpuVisits[match.difficulty]);
+    assert.deepEqual(match.game.actions.at(-1), chooseCpuCandidate(candidates.map(candidate => candidate.action), match.difficulty));
+    assert.match(await w.text("[data-go-cpu-budget]") ?? "", new RegExp(String(root.visits)));
+  }
   return match;
 }
 
@@ -101,6 +130,13 @@ for (const [index, firstSize] of sizes.entries()) {
     assert.equal(first.difficulty, "beginner");
     assert.equal(first.game.board[firstSize ** 2 - 1], black);
     const firstRaw = await raw(w);
+    if (!basic && index === 0) {
+      await cmd(w, "live-analyze");
+      await wait(() => w.count("[data-go-live-analysis-result]"), "analysis stays separate from beginner CPU", 29_000);
+      const analysis = await lastSearch(w);
+      assert.equal(analysis.cpuDifficulty, undefined);
+      assert.equal(readReviewResult(analysis.response, first.game).root.visits, 128);
+    }
 
     await cmd(w, "new-cpu");
     assert.equal(await w.evaluate('document.querySelector(".go-cpu dialog [data-go-cpu-size]").value'), String(firstSize));
@@ -140,6 +176,16 @@ for (const [index, firstSize] of sizes.entries()) {
     assert.equal(resumed.id, match.id);
     assert.equal(resumed.game.board[point], white);
     assert.equal(await sameScreen(w), liveRaw);
+
+    if (!basic && index === 0) {
+      await w.click('.desk-bottom [data-route="home"]');
+      const legacy = newCpuMatch(white);
+      const snapshot = JSON.stringify({ version: 1, id: legacy.id, human: legacy.human, game: saveGame(legacy.game) });
+      await w.evaluate(`localStorage.setItem(${JSON.stringify(goCpuStorageKey)}, ${JSON.stringify(snapshot)})`);
+      await w.click('main [data-action="desk-resume"][data-route="variant-cpu"]');
+      assert.equal((await reply(w, 9, white, 1)).difficulty, "standard");
+      assert.equal(JSON.parse((await raw(w))!).version, 2);
+    }
   });
   console.log(`${firstSize} 路执黑开局、取消覆盖、${nextSize} 路执白重开与重启续局通过。`);
 }

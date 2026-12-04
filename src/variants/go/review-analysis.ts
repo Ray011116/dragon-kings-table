@@ -1,3 +1,4 @@
+import type { CpuDifficulty } from "./cpu";
 import { applyAction, black, type Action, type Color, type Game, type Size } from "./rules";
 
 export const gtpColumns = "ABCDEFGHJKLMNOPQRST";
@@ -27,7 +28,9 @@ export interface MoveComparison {
 }
 interface SearchInput { size: Size; moves: string[] }
 export interface GoAnalysisTransport {
-  search(input: SearchInput & { requestId: string; onlyMove?: string; scanTurns?: number[]; scanMore?: boolean; scanEngineKey?: string }): Promise<unknown>;
+  search(input: SearchInput & {
+    requestId: string; onlyMove?: string; scanTurns?: number[]; scanMore?: boolean; scanEngineKey?: string; cpuDifficulty?: CpuDifficulty;
+  }): Promise<unknown>;
   cancel(requestId: string): Promise<unknown>;
 }
 type ReviewState =

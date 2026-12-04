@@ -3,7 +3,7 @@ import { android } from "../../platform";
 import { goAnalysisTransport, kataGoUnavailable, watchKataGo } from "./analysis-transport";
 import { playBasic } from "./basic-cpu";
 import { boardHtml, button, counts, moveBoardFocus, stats, toggleZoom } from "./board-ui";
-import { advanceCpuMatch, cpuDifficultyNames, createCpuOpponent, createKataGoPlayer, goCpuStorageKey, isCpuTurn,
+import { advanceCpuMatch, cpuDifficultyNames, createCpuOpponent, createKataGoPlayer, goCpuStorageKey, isCpuTurn, kataGoCpuBudgetNote, kataGoCpuVisits,
   newCpuMatch, restoreCpuMatch, saveCpuMatch, undoCpuMatch, type CpuDifficulty, type CpuMatch } from "./cpu";
 import { mountLiveAnalysis } from "./live-analysis";
 import { describeRecord, gameResult, names } from "./record";
@@ -28,7 +28,7 @@ function setupFields({ size, human, difficulty }: Setup) {
     <label class="go-select">难度<select data-go-cpu-difficulty>
       ${option("beginner", cpuDifficultyNames.beginner, difficulty === "beginner")}
       ${option("standard", cpuDifficultyNames.standard, difficulty === "standard")}</select></label>
-    <p class="go-note">入门会在有多个候选时选择靠后的落点，标准优先选择首选着。</p>
+    <p class="go-note">入门会在有多个候选时选择靠后的落点，标准优先选择首选着。${kataGoCpuBudgetNote}</p>
     </div>`;
 }
 
@@ -51,6 +51,7 @@ export function mountCpu(root: HTMLElement, options: GoCpuOptions = {}): () => v
   const view = document.createElement("section");
   view.className = "go-table go-cpu";
   view.innerHTML = `<header class="go-heading"><h1>围棋人机对弈</h1><p data-go-cpu-summary></p>
+    <p data-go-cpu-budget hidden></p>
     ${options.onBack ? button("leave-cpu", "返回同屏对弈") : ""}</header>
     <div class="go-layout"><div class="go-board-panel"><div class="go-board-head"><strong data-go-cpu-board-name></strong>
     ${button("zoom", "放大棋盘")}</div><div class="go-scroll"><div data-go-cpu-board></div></div></div>
@@ -123,8 +124,13 @@ export function mountCpu(root: HTMLElement, options: GoCpuOptions = {}): () => v
   function drawBoard() {
     const game = match?.game ?? empty;
     const evaluated = game.phase === "review" || game.phase === "scored" ? score(game) : undefined;
+    const native = available() && !engineFailed;
+    const difficulty = match?.difficulty ?? setup.difficulty;
     get("[data-go-cpu-summary]").textContent =
-      `${game.size} 路 · ${available() === null ? "正在检查引擎" : available() && !engineFailed ? "本机 KataGo" : "基础电脑"} · ${cpuDifficultyNames[match?.difficulty ?? setup.difficulty]}`;
+      `${game.size} 路 · ${available() === null ? "正在检查引擎" : native ? "本机 KataGo" : "基础电脑"} · ${cpuDifficultyNames[difficulty]}`;
+    const budget = get("[data-go-cpu-budget]");
+    budget.hidden = !match || !native;
+    budget.textContent = `电脑每手最多 ${kataGoCpuVisits[difficulty]} 次访问`;
     get("[data-go-cpu-board-name]").textContent = `${game.size} 路棋盘`;
     board.innerHTML = boardHtml(game, !!match && !isCpuTurn(match), cursor, evaluated, analysis.recommendations());
     return evaluated;

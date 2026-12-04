@@ -73,8 +73,9 @@ for (const size of sizes) {
     const recapture = startReplayTrial(capture.game, white);
     assert.throws(() => playReplayTrial(recapture, place(2 * size + 2)), /劫/);
 
-    const trial = startReplayTrial(passed.game, white);
+    const trial = startReplayTrial(passed.game, white, "beginner");
     assert(trial.human !== null);
+    assert.equal(trial.difficulty, "beginner");
     assert.equal(isCpuTurn(trial), true);
     assert.equal(trial.game.captured[black], 1);
     assert.equal(trial.game.passes, 1);
@@ -85,6 +86,7 @@ for (const size of sizes) {
     const replied = advanceCpuMatch(trial, place(size * size - 2));
     const backToPreview = undoReplayTrial(replied, original);
     assert(backToPreview?.human !== null && backToPreview?.paused);
+    assert.equal(backToPreview.difficulty, "beginner");
     assert.deepEqual(backToPreview.game, passed.game);
     const backToCapture = undoReplayTrial(backToPreview, original);
     assert(backToCapture?.human !== null && backToCapture?.paused === false);

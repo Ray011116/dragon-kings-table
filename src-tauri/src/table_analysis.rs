@@ -158,6 +158,15 @@ pub async fn xiangqi_compare_move(app: AppHandle, moves: Vec<String>, actual: St
     }).await.map_err(|e| e.to_string())?
 }
 
+const GO_STANDARD_VISITS: u32 = 128;
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum GoCpuDifficulty {
+    Beginner,
+    Standard,
+}
+
 fn go_query(size: u8, moves: &[String], only_move: Option<&str>) -> Result<Value, String> {
     const COLUMNS: &str = "ABCDEFGHJKLMNOPQRST";
     if !matches!(size, 9 | 13 | 19) || moves.len() > 2048 {
@@ -178,7 +187,7 @@ fn go_query(size: u8, moves: &[String], only_move: Option<&str>) -> Result<Value
         "id":"review", "boardXSize":size, "boardYSize":size, "initialPlayer":"B", "komi":7.5,
         "rules":{"ko":"SITUATIONAL","scoring":"AREA","tax":"NONE","suicide":false,
             "hasButton":false,"whiteHandicapBonus":"0","friendlyPassOk":true},
-        "moves":history, "analyzeTurns":[moves.len()], "maxVisits":128
+        "moves":history, "analyzeTurns":[moves.len()], "maxVisits":GO_STANDARD_VISITS
     });
     if let Some(mv) = only_move {
         let player = if moves.len() % 2 == 0 { "B" } else { "W" };
@@ -195,6 +204,22 @@ fn go_scan_query(size: u8, moves: &[String], turns: &[usize]) -> Result<Value, S
     let mut query = go_query(size, moves, None)?;
     query["analyzeTurns"] = json!(turns);
     query["maxVisits"] = json!(32);
+    Ok(query)
+}
+
+fn go_search_query(size: u8, moves: &[String], only_move: Option<&str>, scan_turns: Option<&[usize]>,
+                   cpu_difficulty: Option<GoCpuDifficulty>) -> Result<Value, String> {
+    if cpu_difficulty.is_some() && (only_move.is_some() || scan_turns.is_some()) {
+        return Err("围棋电脑应手不可限定实走或扫描整局".into());
+    }
+    if let Some(turns) = scan_turns {
+        if only_move.is_some() { return Err("整局扫描不可限定实走".into()); }
+        return go_scan_query(size, moves, turns);
+    }
+    let mut query = go_query(size, moves, only_move)?;
+    if matches!(cpu_difficulty, Some(GoCpuDifficulty::Beginner)) {
+        query["maxVisits"] = json!(64);
+    }
     Ok(query)
 }
 
@@ -387,15 +412,14 @@ fn go_scan_batch(engine: &Engine, query_id: &str, turns: &[usize], cancelled: &i
 #[tauri::command]
 pub async fn go_review_search(app: AppHandle, size: u8, moves: Vec<String>, request_id: String,
                               only_move: Option<String>, scan_turns: Option<Vec<usize>>,
-                              scan_more: Option<bool>, scan_engine_key: Option<String>) -> Result<Value, String> {
+                              scan_more: Option<bool>, scan_engine_key: Option<String>,
+                              cpu_difficulty: Option<GoCpuDifficulty>) -> Result<Value, String> {
     let more = scan_more.unwrap_or(false);
     let is_scan = scan_turns.is_some();
-    let mut query = match &scan_turns {
-        Some(turns) if only_move.is_none() => go_scan_query(size, &moves, turns)?,
-        Some(_) => return Err("整局扫描不可限定实走".into()),
-        None if more || scan_engine_key.is_some() => return Err("续用引擎需要整局分析批次".into()),
-        None => go_query(size, &moves, only_move.as_deref())?,
-    };
+    if !is_scan && (more || scan_engine_key.is_some()) {
+        return Err("续用引擎需要整局分析批次".into());
+    }
+    let mut query = go_search_query(size, &moves, only_move.as_deref(), scan_turns.as_deref(), cpu_difficulty)?;
     let request = Request::start(request_id)?;
     let foreground = (!is_scan).then(GoForeground::enter);
     tauri::async_runtime::spawn_blocking(move || {
@@ -496,6 +520,26 @@ mod tests {
         assert_eq!(scan, go_query(19, &moves, None).unwrap());
         for turns in [&[][..], &[0, 0], &[1, 0], &[3], &[0, 1, 2, 3, 4, 5, 6, 7, 8]] {
             assert!(go_scan_query(19, &moves, turns).is_err());
+        }
+    }
+
+    #[test]
+    fn go_cpu_difficulty_changes_only_the_beginner_visit_budget() {
+        let moves = ["D4".into(), "pass".into()];
+        for size in [9, 13, 19] {
+            let usual = go_search_query(size, &moves, None, None, None).unwrap();
+            let standard = go_search_query(size, &moves, None, None, Some(GoCpuDifficulty::Standard)).unwrap();
+            let mut beginner = go_search_query(size, &moves, None, None, Some(GoCpuDifficulty::Beginner)).unwrap();
+            assert_eq!(usual["maxVisits"], 128);
+            assert_eq!(standard, usual);
+            assert_eq!(beginner["maxVisits"], 64);
+            beginner["maxVisits"] = json!(128);
+            assert_eq!(beginner, usual);
+        }
+        assert!(go_search_query(9, &moves, Some("pass"), None, Some(GoCpuDifficulty::Beginner)).is_err());
+        assert!(go_search_query(9, &moves, None, Some(&[1]), Some(GoCpuDifficulty::Standard)).is_err());
+        for value in [json!(2048), json!("2048"), json!("advanced")] {
+            assert!(serde_json::from_value::<GoCpuDifficulty>(value).is_err());
         }
     }
 
