@@ -116,7 +116,7 @@ pnpm exec tsx tests/chess-pgn-copy-windows-smoke.ts
 
 在归档复盘点「查看 PGN → 保存 .pgn」，通过 Tauri 保存对话框选择目标，默认文件名为 `chess.pgn`。文件用 UTF-8 写入，内容与弹窗中的归档主线一致，包含自定义起局 FEN 和棋谱头字段。弹窗会提示保存成功、取消或失败，复制和手动全选仍可使用。关闭弹窗后才返回的选址结果会被丢弃。
 
-静态检查和 8 项专项通过。Edge 受控 IPC 覆盖了 `.pgn` 筛选、原路径写入、UTF-8 中文头字段、FEN 棋谱重新导入、取消、写入失败、关闭弹窗后的选址响应和试走隔离。原生文件写入待统筹在隔离会话实测。
+静态检查和 8 项专项通过。Edge 受控 IPC 覆盖了 `.pgn` 筛选、原路径写入、UTF-8 中文头字段、FEN 棋谱重新导入、取消、写入失败、关闭弹窗后的选址响应和试走隔离。
 
 ```powershell
 pnpm exec tsc --noEmit
@@ -124,7 +124,7 @@ $env:CHESS_ANDROID_BROWSER = 'C:/Program Files (x86)/Microsoft/Edge/Application/
 pnpm exec tsx --test --test-concurrency=2 tests/variant-chess-replay.test.ts tests/variant-chess-android-browser.test.ts
 ```
 
-已构建 Windows 调试版后，可用下列脚本复验。脚本打印专属测试进程 PID 和隔离临时路径，只需确认该进程的「保存 PGN 主线棋谱」对话框并接受预填路径。脚本检查原生返回路径和实际写出的 UTF-8 内容，再通过棋谱库文件入口回读，核对 FEN、中文头字段、正谱短易位、长易位试走和活跃对局隔离。该脚本已做静态检查，真实对话框待统筹运行。
+Windows 11 x64 Tauri Debug、WebView2 原生保存对话框和文件往返通过。脚本打印专属测试进程 PID 和隔离临时路径，确认该进程的「保存 PGN 主线棋谱」对话框并接受预填路径即可复验。脚本检查原生返回路径和实际写出的 UTF-8 内容，再通过棋谱库文件入口回读，核对 FEN、中文头字段、正谱短易位、长易位试走和活跃对局隔离。macOS、Android 原生保存本轮待测。
 
 ```powershell
 pnpm exec tsx tests/chess-pgn-save-windows-smoke.ts

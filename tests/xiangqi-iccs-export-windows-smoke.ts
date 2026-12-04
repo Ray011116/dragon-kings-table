@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { closeWindow, connectToApp, openPort, spawnPreview, switchTable, wait } from "../scripts/windows-app-test";
@@ -7,6 +7,8 @@ import { iccsPoint, importRecord, replayRecord } from "../src/variants/xiangqi/r
 
 const exe = resolve(process.argv[2] ?? "src-tauri/target/debug/dragon-kings-table.exe");
 const data = await mkdtemp(join(tmpdir(), "dkt-xiangqi-iccs-export-"));
+const output = join(data, "export");
+await mkdir(output);
 const port = await openPort();
 const app = spawnPreview(exe, data, port);
 let browser: Awaited<ReturnType<typeof connectToApp>> | undefined;
@@ -49,8 +51,10 @@ try {
   await importButton();
   await wait(async () => (await text(".table-import [role=status]")).includes("第 3 手的坐标格式无效"), "invalid ICCS ply number");
   const numbered = "1. B2-B9 ; 红炮吃马\n\n1... A9-B9\n";
-  await writeFile(join(data, "numbered.iccs"), numbered, "utf8");
-  await importFile("numbered.iccs", numbered);
+  const fixtures = join(data, "fixtures");
+  await mkdir(fixtures);
+  await writeFile(join(fixtures, "numbered.iccs"), numbered, "utf8");
+  await importFile(join("fixtures", "numbered.iccs"), numbered);
   await importButton();
   await click('[data-xq-ply="1"]');
   await click("[data-xq-branch]");
@@ -64,7 +68,7 @@ try {
   // Keep the native picker and write, but seed the temporary destination so
   // accepting the dialog needs no clipboard or input in another application.
   const nativePaths = await evaluate<string[]>(`(() => {
-    const directory = ${JSON.stringify(data)};
+    const directory = ${JSON.stringify(output)};
     const original = window.fetch.bind(window);
     window.iccsNativePaths = [];
     window.fetch = async (url, options) => {
@@ -81,7 +85,7 @@ try {
   })()`);
   assert.deepEqual(nativePaths, []);
   for (const extension of ["iccs", "txt"]) {
-    const path = join(data, "xiangqi." + extension);
+    const path = join(output, "xiangqi." + extension);
     console.log(`In the upcoming .${extension} dialog, save to: ${path}`);
     await click(`[data-xq-iccs-save="${extension}"]`);
     await wait(async () => (await text("[data-xq-iccs-status]")) === "已保存 ICCS 正谱。", extension + " native save", 120_000);
@@ -94,7 +98,7 @@ try {
   }
 
   await library();
-  await importFile("xiangqi.iccs", raw);
+  await importFile(join("export", "xiangqi.iccs"), raw);
   await importButton();
   await wait(() => count(".xq-replay"), "reimported replay");
   assert.equal(await piece("b9"), "马");

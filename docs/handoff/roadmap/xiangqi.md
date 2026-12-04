@@ -65,7 +65,7 @@ pnpm exec tsx tests/xiangqi-iccs-export-windows-smoke.ts src-tauri/target/debug/
 
 导入后前两手为「炮八进七」「车1平2」，导出的正谱为 `b2b9 a9b9`。若末尾另起一行加 `2. j0i0`，应提示第 3 手坐标格式无效。重复终局样例可在每两手前加相应编号，第 13 手仍判和，第 14 手无论有没有回合号都禁止导入。
 
-Windows x64 的 TypeScript 检查及上方两份象棋回放专项通过，共 13 项，含 Chrome 在 304 像素宿主中的编号谱回看、4 MiB 文本扫描和本桌规则校验。上方 Windows 原生冒烟脚本已加入编号文件和非法着手号的验证，待用本次集成的调试程序运行。macOS 和 Android 真机本轮未测。
+Windows x64 的 TypeScript 检查及上方两份象棋回放专项通过，共 13 项，含 Chrome 在 304 像素宿主中的编号谱回看、4 MiB 文本扫描和本桌规则校验。Windows 11 x64 Tauri Debug 在 320 像素离线 WebView2 通过了编号文件导入、错误手数反馈、原生保存 `.iccs` 和 `.txt`、再导入及原对局隔离。脚本将输入夹具和导出目录分开，确认预填文件名后保存。macOS 和 Android 真机本轮待测。
 
 ## 阶段 3 · 归档局面分析与试走
 
