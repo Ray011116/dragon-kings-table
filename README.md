@@ -3,6 +3,7 @@
 An offline board game app for shogi, Go, chess, xiangqi and riichi mahjong. The app targets Windows, Android and macOS.
 
 See the [platform handoff](docs/handoff/README.md) for the latest verification results and follow-up checks.
+When switching to a Mac, start with the [macOS handoff](docs/handoff/macos.md).
 
 ## Five tables
 
