@@ -297,6 +297,63 @@ test("fourth-file ranging rook develops Mino or guards the eighth file according
   }
 });
 
+test("double-wing opening trades both rook pawns and distinguishes the two rook retreats", () => {
+  const lesson = lessons.find(item => item.id === "opening-double-wing")!;
+  const [push, take, retreat, exchange, reinforce, develop] = lesson.steps;
+  assert.equal(lesson.topic, "opening");
+  assert.equal(lesson.steps.length, 6);
+  assert(push?.reply && take?.reply && retreat && exchange?.reply && reinforce?.reply && reinforce.mistake && develop);
+
+  const play = (position: Position, usi: string) => {
+    const move = findLegalMove(position, usi);
+    assert(move, usi);
+    return afterMove(position, move);
+  };
+  const prefix = ["2g2f", "8c8d", "2f2e", "8d8e", "6i7h", "4a3b"];
+  const start = prefix.reduce(play, readPosition(InitialPositionSFEN.STANDARD));
+  assert.equal(start.sfen, push.initial);
+  assert(start.board.hasPower(new Square(8, 7), BLACK));
+  assert(start.board.hasPower(new Square(2, 3), WHITE));
+  const whiteTook = [push.accepted[0]!, push.reply].reduce(play, start);
+  assert.equal(whiteTook.sfen, take.initial);
+  assert.equal(whiteTook.hand(WHITE).count("pawn"), 1);
+  const blackTook = play(whiteTook, take.accepted[0]!);
+  for (const color of [BLACK, WHITE]) assert.equal(blackTook.hand(color).count("pawn"), 1);
+  const choice = play(blackTook, take.reply);
+  assert.equal(choice.sfen, retreat.initial);
+  assert.deepEqual(retreat.accepted, ["2d2f", "2d2h"]);
+
+  const floating = play(choice, retreat.accepted[0]!);
+  const withdrawn = play(choice, retreat.accepted[1]!);
+  const whiteTrade = ["8e8f", exchange.accepted[0]!, exchange.reply];
+  const defendedByRook = [...whiteTrade, "2f8f"].reduce(play, floating);
+  assert.equal(defendedByRook.hand(BLACK).count("rook"), 1);
+  const blockedRook = ["9c9d", "7g7f", ...whiteTrade].reduce(play, floating);
+  assert(!findLegalMove(blockedRook, "2f8f"));
+  const developSilver = ["9c9d", "3i3h", "1c1d", "3h2g", "7a6b"];
+  assert(!findLegalMove(developSilver.reduce(play, floating), "2g2f"));
+  assert(findLegalMove(developSilver.reduce(play, withdrawn), "2g2f"));
+
+  const eighthFile = play(withdrawn, whiteTrade[0]!);
+  assert.equal(eighthFile.sfen, exchange.initial);
+  const bothTraded = whiteTrade.reduce(play, withdrawn);
+  assert.equal(bothTraded.sfen, reinforce.initial);
+  assert.equal(bothTraded.hand(BLACK).count("pawn"), 2);
+  assert.equal(bothTraded.hand(WHITE).count("pawn"), 1);
+  const exposed = [reinforce.mistake.usi, "8f8g+"].reduce(play, bothTraded);
+  assert.equal(exposed.board.at(new Square(8, 7))?.type, "dragon");
+  assert(![...legalMoves(exposed)].some(move => move.to.sfen === "8g"));
+
+  const reinforced = play(bothTraded, reinforce.accepted[0]!);
+  const capturedRook = ["8f8g+", "7h8g"].reduce(play, reinforced);
+  assert.equal(capturedRook.hand(BLACK).count("rook"), 1);
+  const ready = play(reinforced, reinforce.reply);
+  assert.equal(ready.sfen, develop.initial);
+  const silverUp = play(ready, develop.accepted[0]!);
+  assert.equal(silverUp.board.at(new Square(3, 8))?.type, "silver");
+  assert.equal(silverUp.board.at(new Square(7, 8))?.type, "gold");
+});
+
 test("bishop-exchange opening replays the exchange, rook retreat, and early eighth-file push", () => {
   const lesson = lessons.find(item => item.id === "opening-bishop-exchange")!;
   const [guard, prepare, recapture, retreat, earlyPush] = lesson.steps;
