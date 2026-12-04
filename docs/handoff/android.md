@@ -1,5 +1,18 @@
 # Android 验证交接
 
+## 最新五桌调试包
+
+2026-12-04，构建源 `13dd0c4`。标准包和三引擎包均通过 APK v2 签名校验，应用名为「竜王の卓」，目标 ABI 为 `arm64-v8a`。
+
+| 调试 APK | 大小（字节） | SHA-256 |
+| --- | ---: | --- |
+| 标准 | 197,240,115 | `ff20137feb96132ae5f73aa80b14e696b26d8e781c59157fed3c51ee5d959cb3` |
+| Stockfish、皮卡鱼与 KataGo | 204,119,828 | `1426557a80e9c33061f09bedac61f8c193f95d12b61c639a2b4bfab23cc633ab` |
+
+两包均在 Android 17 x86_64 转译模拟器的 360 × 800 CSS px 视口通过同一套离线回归。覆盖导航与语言、四种棋的人机悔棋和继续、将棋 Worker 复盘推荐与试走、围棋续局与棋谱、日麻赛制与每日何切。三项原生引擎能力查询均返回 `false`，围棋、国际象棋和中国象棋的基础电脑均可应手。三引擎包的 KataGo ELF 与可复现候选的 SHA-256 一致。Windows 同版用真实 KataGo 验证 9／13／19 路的实战分析和原生 IPC，完整 TypeScript 299 项及 Rust 26 项通过。
+
+实体 ARM64 验收需覆盖首次离线搜索、复盘、后台取消、权重缓存和耗时。当前打包的 Stockfish 与皮卡鱼要求 4 KiB 页，KataGo 构建设定支持 4 KiB 和 16 KiB 页。 [五桌 Android 回归](../../scripts/five-table-android-smoke.ts) · [引擎 IPC 回归](../../scripts/android-engine-ipc-smoke.ts)
+
 ## 基础对弈模拟器回归
 
 2026-12-04，基线 `9ce7c5f`。Android 17、x86_64 模拟器通过系统 ARM64 转译运行调试 APK，WebView 411 × 914 CSS px。标准包 SHA-256 为 `78c7d5d20fe1addf6d41e563c1feb6961d8ee50a05fb8d71e51c52ac40d0f93d`，大小 234,678,658 字节。通过只读模拟器会话安装并模拟 WebView 离线。
@@ -28,14 +41,10 @@
 - 标准 APK 使用 TypeScript Worker。预览 APK 已确认 YaneuraOu V9.00 进程能完成残局 CPU 应手。两种 APK 均可在 WebView 模拟断网时打开已缓存的每日题。
 - 两种 APK 都有「从此局面续弈」，「分析当前局面」仍为桌面端入口，残局玩家侧仍待增加「提示下一手」。
 
-## 原交接检查
-
-2026-12-03。用户在 Android 真机上看不到复盘页的「分析当前局面」。当前前端只为 Windows 和 macOS 启用此入口。Android 的原生引擎预览可用于人机对局、对弈中的形势分和提示，以及残局的 CPU 应手。请先核对手机上 APK 的构建提交，再用最新版确认功能差异。 [平台判断](../../src/platform.ts)
-
 ## 优先检查
 
-- 分别安装标准 APK 和 ARM64 引擎预览 APK，从本机棋谱及导入的 KIF、CSA 进入复盘，记录分析入口状态。若将桌面复盘分析补到 Android，复用现有试走流程，分别验证内置引擎的一手推荐和 YaneuraOu 的最多三条候选。检查切换手数更新、进入与退出分支、旋转屏幕和切到后台时的取消行为。
-- 分别验证人机对局和残局中的 CPU 应手。标准 APK 走 TypeScript Worker，ARM64 原生预览可使用 YaneuraOu V9.00，原生搜索失败后继续使用 Worker。当前残局页面缺少给玩家的「提示下一手」，请把这一项和复盘入口一起标记为待补齐。 [Android 引擎检查脚本](../../scripts/p7-android-engine-smoke.ts)
+- 在原生 ARM64 设备上分别安装标准 APK 和引擎预览。从本机棋谱及导入的 KIF、CSA 进入将棋复盘，验证单局面评估和推荐。检查切换手数、进入与退出分支、旋转屏幕和切到后台时的取消行为。将棋整局分析仍为桌面入口。
+- 分别验证将棋人机对局、残局 CPU 应手和玩家侧「提示下一手」。标准 APK 走 TypeScript Worker，含 YaneuraOu 的预览可使用 V9.00，原生搜索失败后继续使用 Worker。 [Android 引擎检查脚本](../../scripts/p7-android-engine-smoke.ts)
 - 在两种 APK 上回归安装或升级、暂停续局和旋转、棋谱收藏筛选、删除、JSON 恢复、KIF 与 CSA 导入导出。每日题检查断网缓存和恢复联网后的重试。历史真机结果可以作为参考，本轮请补上新 APK 的结果。 [既有 Android 真机记录](../../README.md#current-milestone--p6-data-portability)
 
 ## 构建和制品
@@ -136,4 +145,4 @@ $manifest = Get-Content "$candidate/manifest.json" -Raw | ConvertFrom-Json
 
 Windows WebView2 使用真实 KataGo v1.18.1 及同一模型通过资源缺失检测、9/13/19 路搜索、A9 限定搜索和取消重试。Stockfish、皮卡鱼的 Windows 原生 IPC 回归也通过。TypeScript 测试 244 项通过、1 项条件跳过，Rust 测试 26 项通过，前端生产构建通过。Android 原生进程运行与缓存重建待统筹验收。
 
-Windows 专项可用 `pnpm exec tsx scripts/go-katago-windows-smoke.ts <官方 katago.exe 所在目录> <权重路径>`。统筹可先用普通 APK 或 x86_64 转译模拟器核对能力为 `false`，再在原生 ARM64 真机测能力、断网冷启动和缓存重建。用 `{size:9,moves:["D4","pass"],requestId:"go-katago-qa",onlyMove:"A9"}` 检查 `rootInfo.currentPlayer === "B"`、有分根局面、候选仅有 A9，然后检查 13/19 路和取消。 [Windows IPC 回归](../../scripts/go-katago-windows-smoke.ts)
+Windows 专项可用 `pnpm exec tsx scripts/go-katago-windows-smoke.ts <官方 katago.exe 所在目录> <权重路径>`。Android IPC 检查用 `pnpm exec tsx scripts/android-engine-ipc-smoke.ts <adb> <序列号> <包名> katago <available 或 absent>`，预览包在兼容设备上用 `available` 验证离线 9／13／19 路及限定候选。另测真机冷启动、缓存重建和取消。 [Windows IPC 回归](../../scripts/go-katago-windows-smoke.ts)
