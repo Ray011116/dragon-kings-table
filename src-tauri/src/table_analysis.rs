@@ -106,12 +106,35 @@ fn xiangqi_position(moves: &[String]) -> Result<String, String> {
 }
 
 #[tauri::command]
+pub async fn xiangqi_pikafish_available(app: AppHandle) -> bool {
+    tauri::async_runtime::spawn_blocking(move || {
+        #[cfg(all(target_os = "android", feature = "android-pikafish"))]
+        { crate::android_engine::pikafish_installed(&app) }
+        #[cfg(not(all(target_os = "android", feature = "android-pikafish")))]
+        { pikafish_files(&app).is_ok() }
+    }).await.unwrap_or(false)
+}
+
+fn pikafish_files(app: &AppHandle) -> Result<(PathBuf, PathBuf), String> {
+    #[cfg(not(target_os = "android"))]
+    { engine_files(app, "pikafish", "pikafish", "pikafish.nnue") }
+    #[cfg(all(target_os = "android", feature = "android-pikafish"))]
+    { crate::android_engine::prepare_pikafish(app) }
+    #[cfg(all(target_os = "android", not(feature = "android-pikafish")))]
+    {
+        let _ = app;
+        Err("此 Android 构建没有打包皮卡鱼".into())
+    }
+}
+
+#[tauri::command]
 pub async fn xiangqi_review_search(app: AppHandle, moves: Vec<String>, request_id: String) -> Result<Vec<String>, String> {
     let position = xiangqi_position(&moves)?;
     let request = Request::start(request_id)?;
-    let (program, network) = engine_files(&app, "pikafish", "pikafish", "pikafish.nnue")?;
     tauri::async_runtime::spawn_blocking(move || {
         let _worker = request.acquire(&XIANGQI)?;
+        let (program, network) = pikafish_files(&app)?;
+        if request.cancelled() { return Err("引擎计算已取消".into()); }
         uci_review(&program, &position, "Pikafish", Some(&network), "3", &|| request.cancelled())
     }).await.map_err(|e| e.to_string())?
 }

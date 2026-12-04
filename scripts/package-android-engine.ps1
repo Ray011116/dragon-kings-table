@@ -2,12 +2,16 @@ param(
     [string]$Engine,
     [string]$Weights,
     [switch]$Stockfish,
-    [string]$StockfishArchive
+    [string]$StockfishArchive,
+    [switch]$Pikafish,
+    [string]$PikafishArchive
 )
 
 $ErrorActionPreference = 'Stop'
 if ([bool]$Engine -ne [bool]$Weights) { throw 'Specify both -Engine and -Weights for YaneuraOu.' }
-if (!$Engine -and !$Stockfish -and !$StockfishArchive) { throw 'Select YaneuraOu, -Stockfish, or both.' }
+if (!$Engine -and !$Stockfish -and !$StockfishArchive -and !$Pikafish -and !$PikafishArchive) {
+    throw 'Select at least one of YaneuraOu, -Stockfish, or -Pikafish.'
+}
 $repo = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 $android = Join-Path $repo 'src-tauri\gen\android\app'
 $gradlePath = (Resolve-Path -LiteralPath (Join-Path $android 'build.gradle.kts')).Path
@@ -17,13 +21,15 @@ $plugin = Join-Path $main 'java\com\ray011116\dragon_kings_table\AndroidEnginePl
 $program = Join-Path $main 'jniLibs\arm64-v8a\libdkt_yaneuraou.so'
 $stockfishProgram = Join-Path $main 'jniLibs\arm64-v8a\libdkt_stockfish.so'
 $stockfishNotices = Join-Path $main 'assets\dkt-stockfish'
+$pikafishProgram = Join-Path $main 'jniLibs\arm64-v8a\libdkt_pikafish.so'
+$pikafishAssets = Join-Path $main 'assets\dkt-pikafish'
 $weightsTarget = Join-Path $assets 'nn.bin'
 $metadataTarget = Join-Path $assets 'weights.txt'
 $generatedApk = Join-Path $android 'build\outputs\apk\universal\debug\app-universal-debug.apk'
 $outputDirectory = Join-Path $repo 'src-tauri\target\p7'
 $null = New-Item -ItemType Directory -Force -Path $outputDirectory
 $apkBackup = Join-Path $outputDirectory ("normal-debug-" + [guid]::NewGuid() + ".apk")
-$stockfishStage = Join-Path $outputDirectory ("stockfish-" + [guid]::NewGuid())
+$archiveStage = Join-Path $outputDirectory ("engines-" + [guid]::NewGuid())
 $features = @()
 $names = @()
 if ($Engine) {
@@ -36,18 +42,27 @@ if ($Stockfish -or $StockfishArchive) {
     $features += 'android-stockfish'
     $names += 'Stockfish'
 }
+if ($Pikafish -or $PikafishArchive) {
+    $features += 'android-pikafish'
+    $names += 'Pikafish'
+}
 $yaneuraOuFiles = @($program, $weightsTarget, $metadataTarget)
 $stockfishFiles = @($stockfishProgram,
     (Join-Path $stockfishNotices 'Copying.txt'), (Join-Path $stockfishNotices 'AUTHORS'),
     (Join-Path $stockfishNotices 'NOTICE.txt'))
+$pikafishFiles = @($pikafishProgram)
+foreach ($name in @('pikafish.nnue', 'weights.txt', 'Copying.txt', 'NNUE-License.md', 'AUTHORS', 'NOTICE.txt')) {
+    $pikafishFiles += Join-Path $pikafishAssets $name
+}
 $stockfishArchivePath = if ($StockfishArchive) { (Resolve-Path -LiteralPath $StockfishArchive).Path }
+$pikafishArchivePath = if ($PikafishArchive) { (Resolve-Path -LiteralPath $PikafishArchive).Path }
 $lock = [IO.File]::Open((Join-Path $outputDirectory 'android-engine-package.lock'), 'OpenOrCreate', 'ReadWrite', 'None')
 $staged = @()
 $gradleChanged = $false
 $buildStarted = $false
 Push-Location -LiteralPath $repo
 try {
-    foreach ($item in (@($plugin) + $yaneuraOuFiles + $stockfishFiles)) {
+    foreach ($item in (@($plugin) + $yaneuraOuFiles + $stockfishFiles + $pikafishFiles)) {
         if (Test-Path -LiteralPath $item) { throw "An Android engine file is already staged at $item." }
     }
 
@@ -72,10 +87,18 @@ try {
         $hash = (Get-FileHash -LiteralPath $weightsFile.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
         [IO.File]::WriteAllText($metadataTarget, "$hash $($weightsFile.Length)", [Text.UTF8Encoding]::new($false))
     }
-    if ($features -contains 'android-stockfish') {
+    if ($names -contains 'Stockfish' -or $names -contains 'Pikafish') {
+        $null = New-Item -ItemType Directory -Path $archiveStage
+    }
+    if ($names -contains 'Stockfish') {
         $staged += $stockfishFiles
         & (Join-Path $PSScriptRoot 'prepare-android-stockfish.ps1') -Archive $stockfishArchivePath `
-            -Cache $outputDirectory -Staging $stockfishStage -Program $stockfishProgram -Notices $stockfishNotices
+            -Cache $outputDirectory -Staging (Join-Path $archiveStage 'stockfish') -Program $stockfishProgram -Notices $stockfishNotices
+    }
+    if ($names -contains 'Pikafish') {
+        $staged += $pikafishFiles
+        & (Join-Path $PSScriptRoot 'prepare-android-pikafish.ps1') -Archive $pikafishArchivePath `
+            -Cache $outputDirectory -Staging (Join-Path $archiveStage 'pikafish') -Program $pikafishProgram -Assets $pikafishAssets
     }
     $gradleChanged = $true
     [IO.File]::WriteAllText($gradlePath, $withEngine, [Text.UTF8Encoding]::new($false))
@@ -100,8 +123,8 @@ try {
         foreach ($item in $staged) {
             if (Test-Path -LiteralPath $item) { Remove-Item -LiteralPath $item }
         }
-        if (Test-Path -LiteralPath $stockfishStage) {
-            $resolvedStage = (Resolve-Path -LiteralPath $stockfishStage).Path
+        if (Test-Path -LiteralPath $archiveStage) {
+            $resolvedStage = (Resolve-Path -LiteralPath $archiveStage).Path
             $resolvedOutput = (Resolve-Path -LiteralPath $outputDirectory).Path
             if ((Split-Path -Parent $resolvedStage) -eq $resolvedOutput) {
                 Remove-Item -LiteralPath $resolvedStage -Recurse
