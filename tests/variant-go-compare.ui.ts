@@ -47,7 +47,9 @@ try {
     return actual;
   }
 
-  await w.click("main .card[data-route=go]");
+  await w.click(".mobile-desk");
+  await w.click('.desk-picker[open] [data-desk="go"]');
+  await w.click('main [data-action="navigate"][data-route="variant-play"]');
   await wait(() => w.count("[data-table-root][data-ready]"), "Go table");
   await cmd("start");
   await w.click('[data-go-point="40"]');

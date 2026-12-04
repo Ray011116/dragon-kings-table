@@ -25,7 +25,7 @@ export interface MoveComparison {
   source: "candidate" | "restricted" | null;
 }
 interface SearchInput { size: Size; moves: string[] }
-interface Transport {
+export interface GoAnalysisTransport {
   search(input: SearchInput & { requestId: string; onlyMove?: string }): Promise<unknown>;
   cancel(requestId: string): Promise<unknown>;
 }
@@ -35,11 +35,12 @@ type ReviewState =
   | { status: "ready"; result: ReviewResult; comparison: MoveComparison | null }
   | { status: "error"; message: string };
 
-export function reviewBoundary(game: Game): string | null {
-  if (game.phase === "review") return "双方停着后进入死子确认，此处暂停分析与试走。";
-  if (game.phase !== "play") return "棋局已结束。可回到着手阶段分析与试走。";
+export function reviewBoundary(game: Game, view: "replay" | "live" = "replay"): string | null {
+  const feature = view === "live" ? "分析" : "分析与试走";
+  if (game.phase === "review") return `双方停着后进入死子确认，此处暂停${feature}。`;
+  if (game.phase !== "play") return view === "live" ? "棋局已结束。可悔棋回到着手阶段后分析。" : "棋局已结束。可回到着手阶段分析与试走。";
   if (game.actions.some(action => action.type === "resume")) {
-    return "争议续弈保留本桌的劫历史，KataGo 可能按终局处理之前的两次停着。此处暂停分析与试走。";
+    return `争议续弈保留本桌的劫历史，KataGo 可能按终局处理之前的两次停着。此处暂停${feature}。`;
   }
   return null;
 }
@@ -132,7 +133,7 @@ export function readReviewResult(raw: unknown, game: Game, recorded?: string): R
 }
 
 /** A cancellation invalidates the callback locally even if the native search already finished. */
-export function createReviewAnalysis(transport: Transport, changed: () => void, nextId = () => crypto.randomUUID()) {
+export function createReviewAnalysis(transport: GoAnalysisTransport, changed: () => void, nextId = () => crypto.randomUUID()) {
   let state: ReviewState = { status: "idle" };
   function reset() {
     const previous = state;
