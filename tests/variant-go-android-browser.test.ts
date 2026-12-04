@@ -11,6 +11,7 @@ import { build } from "vite";
 const browser = process.env.GO_ANDROID_BROWSER;
 const fixture = String.raw`
 import { mount, mountCpu, mountReplay, restoreCpuMatch, goCpuStorageKey } from "/src/variants/go/index.ts";
+import { mountLessons } from "/src/variants/go/lesson-ui.ts";
 import { applyAction, createGame, saveGame } from "/src/variants/go/rules.ts";
 const root = document.querySelector("main"), result = document.querySelector("output");
 const get = selector => root.querySelector(selector);
@@ -246,6 +247,37 @@ void (async () => { try {
   engineKey = "model-b";
   await openArchive(first);
   assert(get("[data-go-scan-output]").hidden && captures.length === beforeReopen + 1, "a changed model invalidates the report");
+  unmount();
+
+  const beforeLesson = captures.length;
+  unmount = mountLessons(root, () => {});
+  const chooseLesson = index => {
+    const picker = get("[data-go-lesson]");
+    picker.selectedIndex = index;
+    picker.dispatchEvent(new Event("change"));
+  };
+  const lessonPoint = point => get('[data-go-point="' + point + '"]');
+  const lessonFeedback = () => get("[data-go-lesson-feedback]");
+  chooseLesson(10);
+  lessonPoint(40).click();
+  assert(lessonFeedback().dataset.solved === "false" && !lessonPoint(40).querySelector(".go-stone"), "wrong atari leaves the board unchanged");
+  cmd("retry-lesson").click();
+  assert(!lessonFeedback().textContent, "retry clears the hint");
+  lessonPoint(48).click();
+  assert(lessonPoint(40).disabled && document.activeElement === cmd("show-lesson-move"), "scripted turn is stepped with the demonstration control");
+  cmd("show-lesson-move").click();
+  assert(lessonPoint(40).querySelector(".go-c2") && !lessonPoint(41).disabled, "one click advances exactly one ply");
+  lessonPoint(41).click();
+  for (let i = 0; i < 13; i++) cmd("show-lesson-move").click();
+  lessonPoint(80).click();
+  assert(lessonFeedback().dataset.solved === "true" && !get(".go-stone.go-c2"), "the edge capture removes the complete chain");
+  cmd("next-lesson").click();
+  lessonPoint(48).click();
+  for (let i = 0; i < 10; i++) cmd("show-lesson-move").click();
+  lessonPoint(69).click();
+  assert(lessonFeedback().dataset.solved === "true" && lessonFeedback().textContent.includes("三口气"), "the same path connects to the breaker");
+  assert(lessonPoint(39).querySelector(".go-c2") && lessonPoint(70).querySelector(".go-c2"), "the protected chain survives");
+  assert(captures.length === beforeLesson, "lessons never dispatch KataGo requests");
   unmount();
 
   result.dataset.result = "pass";

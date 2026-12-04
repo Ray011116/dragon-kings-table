@@ -182,6 +182,21 @@ pnpm exec tsx tests/variant-go-lessons.ui.ts src-tauri/target/debug/dragon-kings
 
 围棋教学与规则专项 30 项通过，全仓 295 项通过、4 项跳过。前端和 Windows x64 Tauri 调试构建通过。360 像素宽的原生 WebView2 在断网下跑完十题，验证连接与做活的两种等效答案、主动选错后重试、实际提子，以及返回后 13 路续局和 SQLite 棋谱逐字节一致。Android 真机、macOS 和发行包待测。
 
+### 征子与引征
+
+在「围棋 → 九路入门教学 → 选择练习」选「征子 · 沿斜线追到角上」，完成后点「下一题」进入「引征 · 接到远处的白子」。两题共用原创的 D5 局部。练习者亲自下打吃、最后一提或接上引征子的关键手，其余手通过「看下一手」逐步演示。每手调用桌规落子后核对气数、提子或连接结果。答错保留局面，可当场改下或重试本题。
+
+第一题的 17 手把白棋赶到右下角，黑棋在 J1 提掉整串九颗白子。第二题只增加 H2 的白子，沿同一路线走到 G2，白方接上引征子后获得三口气。演示针对这两条局部路线。教程离线运行，练习只在当前界面进行。
+
+```powershell
+pnpm exec tsc --noEmit
+$env:GO_ANDROID_BROWSER = 'C:/Program Files/Google/Chrome/Application/chrome.exe'
+pnpm exec tsx --test --test-concurrency=2 tests/variant-go-lessons.test.ts tests/variant-go-android-browser.test.ts tests/variant-go.test.ts
+pnpm exec tsx tests/variant-go-lessons.ui.ts src-tauri/target/debug/dragon-kings-table.exe
+```
+
+静态检查和 33 项轻量专项通过。规则测试逐手比较桌规回放，另枚举第一题白方改落其他空点的合法应手，确认黑方仍可填最后一气提子。Windows 无头 Chrome 检查了错误重试、逐手演示、两种结局和零引擎请求。Windows 原生窄屏、返回实战与 SQLite 隔离待统筹复验，Android 真机和 macOS 未测。
+
 ## 九路人机对弈
 
 首版提供九路和黑白选边，现已扩展为下文的[三种棋盘与两档难度](#人机开局尺寸与难度)。重新进入时恢复当前人机局；重开前确认覆盖。Windows 显示「本机 KataGo」，从实际返回且符合本桌规则的候选中落子。缺引擎或搜索失败时显示原因，装好资源或排除错误后可点「重试电脑落子」。Windows 的引擎、DLL 和权重放置方式见上文「安装引擎」。

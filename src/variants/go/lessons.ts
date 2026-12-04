@@ -1,4 +1,5 @@
 import { applyAction, black, createGame, libertiesAt, sameChain, white, type Color, type Game } from "./rules";
+import { coordinateOf } from "./review-analysis";
 
 function position(blackPoints: number[], whitePoints: number[], player: Color = black) {
   const game = createGame(9);
@@ -61,6 +62,9 @@ interface GuidedStep {
   prompt: string;
   feedback: string;
   expect?: "ko" | "capture" | "review";
+  demonstrate?: boolean;
+  retry?: string;
+  verify?: (game: Game) => boolean;
 }
 
 interface GuidedLesson {
@@ -165,7 +169,73 @@ const tacticalLessons = [
   },
 ] as const;
 
-export const lessons = [...pointLessons, koLesson, passLesson, ...tacticalLessons] as const;
+const ladderTarget = 39; // D5
+const ladderBreaker = 70; // H2
+const ladderChase = [48, 40, 41, 49, 58, 50, 51, 59, 68, 60, 61, 69, 78, 70, 71, 79, 80] as const;
+
+function ladderSteps(withBreaker: boolean): GuidedStep[] {
+  const chase = withBreaker ? ladderChase.slice(0, 12) : ladderChase;
+  return chase.map((point, index) => {
+    const move = { type: "play", point } as const;
+    if (index === chase.length - 1) {
+      return withBreaker ? {
+        move,
+        prompt: "你执白，往哪一格长能接上 H2 的引征子？",
+        feedback: "接上了。白棋整串有三口气，黑棋再填一口也打吃不了。遇到引征子，先读完路线再决定是否开征。",
+        retry: "这串白棋只剩一口气。找能同时接到白棋和 H2 的那个空点。",
+        verify: game => sameChain(game, ladderTarget, ladderBreaker) && libertiesAt(game, ladderTarget).size === 3,
+      } : {
+        move,
+        prompt: "白棋被赶到了右下角。你执黑，填掉最后一口气。",
+        feedback: "整串白棋被提掉。黑棋一路交替封住两侧，白棋每次只能沿斜线跑，角上终于没有退路。",
+        retry: "沿白棋看向右下角，找贴着这串白棋的最后一个空点。",
+        expect: "capture",
+        verify: game => game.board[ladderTarget] === 0,
+      };
+    }
+    const attacking = index % 2 === 0;
+    const liberties = attacking || index === chase.length - 2 ? 1 : 2;
+    const feedback = attacking ? "黑棋打吃，白棋只剩一口气。" :
+      liberties === 1 ? "白棋挤到角上，仍只有一口气。" : "白棋长了一手，又有两口气。";
+    const verify = (game: Game) => libertiesAt(game, ladderTarget).size === liberties;
+    if (index === 0) {
+      return {
+        move, feedback, verify,
+        prompt: withBreaker ? "先照上一题，让 D5 的白棋往右逃。你执黑，下一手打吃。" :
+          "你执黑。打吃 D5 的白棋，逼它往右逃。",
+        retry: "D5 白子只有右边和下边两口气。想往右赶，就先堵住下边。",
+      };
+    }
+    if (index === 2 && !withBreaker) {
+      return {
+        move, feedback, verify,
+        prompt: "白棋逃到 E5。轮到你执黑，再打吃，逼它往下逃。",
+        retry: "白棋现在有右边和下边两口气。想往下赶，就先堵住右边。",
+      };
+    }
+    return {
+      move, feedback, verify, demonstrate: true,
+      prompt: `点「看下一手」，观看${attacking ? "黑棋打吃" : "白棋逃征"}（${coordinateOf(point, 9)}）。`,
+    };
+  });
+}
+
+const ladderLessons = [
+  {
+    title: "征子 · 沿斜线追到角上",
+    explanation: "征子靠连续打吃。白棋每次长出两口气，黑棋就封住一边，使白棋只能沿折线跑向棋盘边。",
+    setup: () => position([38, 30, 31], [ladderTarget]),
+    steps: ladderSteps(false),
+  },
+  {
+    title: "引征 · 接到远处的白子",
+    explanation: "开征前要顺着折线往远处看。和上一题相比，右下 H2 多了一颗白子。看看相同的追法走到那里会怎样。",
+    setup: () => position([38, 30, 31], [ladderTarget, ladderBreaker]),
+    steps: ladderSteps(true),
+  },
+] as const satisfies readonly GuidedLesson[];
+
+export const lessons = [...pointLessons, koLesson, passLesson, ...tacticalLessons, ...ladderLessons] as const;
 export type Lesson = typeof lessons[number];
 type PointLesson = typeof pointLessons[number] | typeof tacticalLessons[number];
 
@@ -232,13 +302,13 @@ export function answerGuidedLesson(lesson: GuidedLesson, game: Game, index: numb
   const step = lesson.steps[index]!;
   if (step.move.type !== move.type ||
       (step.move.type === "play" && move.type === "play" && step.move.point !== move.point)) {
-    return { correct: false, board: game, feedback: step.prompt };
+    return { correct: false, board: game, feedback: step.retry ?? step.prompt };
   }
   const next = structuredClone(game);
   const error = applyAction(next, move);
   const expected = step.expect === "ko" ? !!error?.includes("违反劫规则") :
     !error && (step.expect !== "capture" || next.captured[game.turn] > game.captured[game.turn]) &&
-    (step.expect !== "review" || next.phase === "review");
+    (step.expect !== "review" || next.phase === "review") && (step.verify?.(next) ?? true);
   return {
     correct: expected,
     board: expected && !error ? next : game,

@@ -148,3 +148,72 @@ test("guided pass uses the table's actual two-pass transition and can restart fr
   assert.match(second.feedback, /进入死子确认/);
   assert.deepEqual(lesson.setup(), start);
 });
+
+test("the original ladder removes all nine white stones via legal moves and accepts a retry", () => {
+  const lesson = lessons[10];
+  const start = lesson.setup();
+  assert.deepEqual(libertiesAt(start, 39), new Set([40, 48]));
+  const wrong = answerGuidedLesson(lesson, start, 0, { type: "play", point: 40 });
+  assert.equal(wrong.correct, false);
+  assert.equal(wrong.board, start);
+  assert.match(wrong.feedback, /先堵住下边/);
+  const otherDirection = structuredClone(start);
+  assert.equal(applyAction(otherDirection, { type: "play", point: 40 }), null);
+  assert.equal(applyAction(otherDirection, { type: "play", point: 48 }), null);
+  assert.equal(libertiesAt(otherDirection, 39).size, 3);
+
+  let game = start;
+  const lengths = [1, 2, 1, 2, 1, 2, 1, 2, 1, 2, 1, 2, 1, 2, 1, 1, 0];
+  assert.equal(lesson.steps.length, lengths.length);
+  for (const [index, step] of lesson.steps.entries()) {
+    const played = structuredClone(game);
+    if (game.turn === white) {
+      assert.equal(step.move.type, "play");
+      assert.deepEqual(libertiesAt(game, 39), new Set([step.move.point]));
+      for (const [point, cell] of game.board.entries()) {
+        if (cell || point === step.move.point) continue;
+        const elsewhere = structuredClone(game);
+        if (applyAction(elsewhere, { type: "play", point })) continue;
+        assert.deepEqual(libertiesAt(elsewhere, 39), new Set([step.move.point]));
+        assert.equal(applyAction(elsewhere, step.move), null);
+        assert.equal(elsewhere.board[39], 0);
+      }
+    }
+    assert.equal(applyAction(played, step.move), null, step.prompt);
+    const outcome = answerGuidedLesson(lesson, game, index, step.move);
+    assert.equal(outcome.correct, true, step.prompt);
+    assert.deepEqual(outcome.board, played);
+    assert.equal(libertiesAt(played, 39).size, lengths[index], step.prompt);
+    game = outcome.board;
+  }
+  assert.equal(game.captured[black], 9);
+  assert.equal(game.board.includes(white), false);
+  assert.deepEqual(lesson.setup(), start);
+});
+
+test("the same chase reaches a different result only after White connects to the ladder breaker", () => {
+  const plain = lessons[10], guided = lessons[11];
+  let clean = plain.setup(), withBreaker = guided.setup();
+  assert.deepEqual(clean.board.flatMap((cell, point) => cell === withBreaker.board[point] ? [] : [point]), [70]);
+  assert.deepEqual(libertiesAt(clean, 39), libertiesAt(withBreaker, 39));
+  for (const [index, step] of guided.steps.entries()) {
+    assert.deepEqual(step.move, plain.steps[index]?.move);
+    const next = answerGuidedLesson(guided, withBreaker, index, step.move);
+    assert.equal(next.correct, true, step.prompt);
+    assert.equal(applyAction(clean, step.move), null);
+    withBreaker = next.board;
+    if (index < guided.steps.length - 1) {
+      assert.deepEqual(libertiesAt(clean, 39), libertiesAt(withBreaker, 39));
+      assert.equal(sameChain(withBreaker, 39, 70), false);
+    }
+  }
+  assert.deepEqual(libertiesAt(clean, 39), new Set([70, 78]));
+  assert.deepEqual(libertiesAt(withBreaker, 39), new Set([71, 78, 79]));
+  assert.equal(sameChain(withBreaker, 39, 70), true);
+  assert.equal(withBreaker.captured[black], 0);
+  for (const liberty of libertiesAt(withBreaker, 39)) {
+    const next = structuredClone(withBreaker);
+    assert.equal(applyAction(next, { type: "play", point: liberty }), null);
+    assert.equal(libertiesAt(next, 39).size, 2);
+  }
+});

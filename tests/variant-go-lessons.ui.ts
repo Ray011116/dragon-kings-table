@@ -163,6 +163,37 @@ export async function verifyGoLessons(browser: Browser) {
   assert.equal(await count(`${teach} .go-stone.go-c1`), 0);
   assert.equal(await stone(0, 2), 1);
 
+  await command(teach, "next-lesson");
+  assert.match(await title() ?? "", /征子/);
+  await point(teach, 40);
+  assert.equal(await solved(false), 1);
+  assert.match(await feedback() ?? "", /先堵住下边/);
+  assert.equal(await stone(40, 1), 0);
+  await command(teach, "retry-lesson");
+  assert.equal(await feedback(), "");
+  await point(teach, 48);
+  assert.equal(await count(`${teach} [data-go-point]:disabled`), 81);
+  await command(teach, "show-lesson-move");
+  assert.equal(await stone(40, 2), 1);
+  await point(teach, 41);
+  for (let i = 0; i < 13; i++) await command(teach, "show-lesson-move");
+  assert.equal(await count(`${teach} .go-stone.go-c2`), 9);
+  await point(teach, 80);
+  assert.equal(await solved(true), 1);
+  assert.equal(await count(`${teach} .go-stone.go-c2`), 0);
+
+  await command(teach, "next-lesson");
+  assert.match(await title() ?? "", /引征/);
+  assert.equal(await stone(70, 2), 1);
+  await point(teach, 48);
+  for (let i = 0; i < 10; i++) await command(teach, "show-lesson-move");
+  await point(teach, 69);
+  assert.equal(await solved(true), 1);
+  assert.match(await feedback() ?? "", /三口气/);
+  assert.equal(await stone(39, 2), 1);
+  assert.equal(await stone(69, 2), 1);
+  assert.equal(await stone(70, 2), 1);
+
   await command(teach, "leave-lessons");
   assert.equal(await count(teach), 0);
   assert.equal(await slot(), before);
@@ -192,7 +223,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     await verifyGoLessons(client);
     assert.ok(await client.evaluate("document.documentElement.scrollWidth <= 360"));
     await closeWindow(app);
-    console.log("Native offline Go lessons, equivalent answers, retry, and 13-line live/archive isolation passed.");
+    console.log("Native offline Go lessons, including ladder and breaker, retries, and 13-line live/archive isolation passed.");
   } finally {
     client?.ws.close();
     if (app.exitCode === null) app.kill();

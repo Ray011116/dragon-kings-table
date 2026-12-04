@@ -9,6 +9,7 @@ export function mountLessons(root: HTMLElement, leave: () => void): () => void {
       <div class="go-board-head"><strong>9 路练习棋盘</strong>${button("zoom", "放大棋盘")}</div>
       <p data-go-lesson-prompt></p><div class="go-scroll"><div data-go-lesson-board></div></div>
       <div class="go-actions" data-go-lesson-pass hidden>${button("pass-lesson", "停着", true)}</div>
+      <div class="go-actions" data-go-lesson-demo hidden>${button("show-lesson-move", "看下一手", true)}</div>
       <p class="go-lesson-feedback" data-go-lesson-feedback role="status"></p>
     </div><aside class="go-panel">
       <label class="go-select">选择练习<select data-go-lesson>${lessons.map((lesson, i) =>
@@ -22,6 +23,8 @@ export function mountLessons(root: HTMLElement, leave: () => void): () => void {
   const notice = get("[data-go-lesson-feedback]");
   const prompt = get("[data-go-lesson-prompt]");
   const pass = get("[data-go-lesson-pass]");
+  const demo = get("[data-go-lesson-demo]");
+  const showMove = get<HTMLButtonElement>('[data-go-cmd="show-lesson-move"]');
   const retry = get<HTMLButtonElement>('[data-go-cmd="retry-lesson"]');
   const next = get<HTMLButtonElement>('[data-go-cmd="next-lesson"]');
   let lesson: Lesson = lessons[0];
@@ -30,13 +33,17 @@ export function mountLessons(root: HTMLElement, leave: () => void): () => void {
   let done = false;
   let step = 0;
 
+  const currentStep = () => "steps" in lesson ? lesson.steps[step] : undefined;
+
   function renderExercise() {
     const focused = board.contains(document.activeElement);
-    const current = "steps" in lesson ? lesson.steps[step] : undefined;
+    const current = currentStep();
     prompt.textContent = current?.prompt ?? ("prompt" in lesson ? lesson.prompt : "");
     pass.hidden = current?.move.type !== "pass";
-    board.innerHTML = boardHtml(game, !done, done ? null : cursor);
-    if (focused && !done) board.querySelector<HTMLButtonElement>(`[data-go-point="${cursor}"]`)?.focus({ preventScroll: true });
+    demo.hidden = !(current && "demonstrate" in current && current.demonstrate);
+    const interactive = !done && demo.hidden;
+    board.innerHTML = boardHtml(game, interactive, interactive ? cursor : null);
+    if (focused && interactive) board.querySelector<HTMLButtonElement>(`[data-go-point="${cursor}"]`)?.focus({ preventScroll: true });
   }
 
   function choose(index: number) {
@@ -56,6 +63,7 @@ export function mountLessons(root: HTMLElement, leave: () => void): () => void {
 
   function attempt(move: LessonMove) {
     if (done) return;
+    const wasDemonstrating = !demo.hidden;
     const outcome = "steps" in lesson ? answerGuidedLesson(lesson, game, step, move) :
       move.type === "play" ? answerLesson(lesson, game, move.point) : null;
     if (!outcome) return;
@@ -65,12 +73,17 @@ export function mountLessons(root: HTMLElement, leave: () => void): () => void {
       return;
     }
     game = outcome.board;
+    if (wasDemonstrating && move.type === "play") cursor = move.point;
     step++;
     done = !("steps" in lesson) || step === lesson.steps.length;
     if (done) notice.dataset.solved = "true";
     else delete notice.dataset.solved;
     renderExercise();
     if (done) (next.disabled ? retry : next).focus({ preventScroll: true });
+    else if (!demo.hidden) showMove.focus({ preventScroll: true });
+    else if (wasDemonstrating) {
+      board.querySelector<HTMLButtonElement>(`[data-go-point="${cursor}"]`)?.focus({ preventScroll: true });
+    }
   }
 
   const controller = new AbortController();
@@ -78,7 +91,7 @@ export function mountLessons(root: HTMLElement, leave: () => void): () => void {
   view.addEventListener("click", event => {
     const target = event.target instanceof Element ? event.target.closest<HTMLButtonElement>("button") : null;
     if (!target || target.disabled) return;
-    if (target.dataset.goPoint !== undefined && !done) {
+    if (target.dataset.goPoint !== undefined && !done && demo.hidden) {
       cursor = Number(target.dataset.goPoint);
       attempt({ type: "play", point: cursor });
       return;
@@ -87,13 +100,18 @@ export function mountLessons(root: HTMLElement, leave: () => void): () => void {
       case "leave-lessons": leave(); break;
       case "zoom": toggleZoom(view, target); break;
       case "pass-lesson": attempt({ type: "pass" }); break;
+      case "show-lesson-move": {
+        const current = currentStep();
+        if (!demo.hidden && current) attempt(current.move);
+        break;
+      }
       case "retry-lesson": choose(picker.selectedIndex); break;
       case "next-lesson": choose(picker.selectedIndex + 1); break;
     }
   }, options);
   picker.addEventListener("change", () => choose(picker.selectedIndex), options);
   board.addEventListener("keydown", event => {
-    if (!done) cursor = moveBoardFocus(board, event, 9) ?? cursor;
+    if (!done && demo.hidden) cursor = moveBoardFocus(board, event, 9) ?? cursor;
   }, options);
   choose(0);
   root.append(view);
