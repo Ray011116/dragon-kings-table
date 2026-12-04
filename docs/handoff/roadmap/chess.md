@@ -1,5 +1,7 @@
 # 国际象棋开发交接
 
+Android ARM64 已提供可选 Stockfish 19 原生预览的构建和 IPC。手机端业务入口待统筹接线。已有基础电脑可供常规 APK 使用。 [APK 构建、能力查询与验收样例](../android.md#arm64-stockfish-原生预览)
+
 阶段 1 的桌面 UCI 评分原型已通过真实 Windows Stockfish 验证。玩法基线为 `158a29d`。探针是独立的命令行入口，可使用另一台电脑上的本地引擎。后续顺序见[总计划](README.md)。
 
 ## 运行方式

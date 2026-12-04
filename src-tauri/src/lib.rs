@@ -1,4 +1,4 @@
-#[cfg(all(target_os = "android", feature = "android-usi"))]
+#[cfg(all(target_os = "android", any(feature = "android-usi", feature = "android-stockfish")))]
 mod android_engine;
 mod archive;
 mod chess_review;
@@ -18,7 +18,7 @@ pub fn run_with_data(ui_check: Option<std::path::PathBuf>, test_data: Option<std
     let hidden = ui_check.is_some();
     let cpu = usi::Cpu::default();
     let builder = tauri::Builder::default();
-    #[cfg(all(target_os = "android", feature = "android-usi"))]
+    #[cfg(all(target_os = "android", any(feature = "android-usi", feature = "android-stockfish")))]
     let builder = builder.plugin(android_engine::plugin());
     builder
         .plugin(tauri_plugin_fs::init())
@@ -57,6 +57,7 @@ pub fn run_with_data(ui_check: Option<std::path::PathBuf>, test_data: Option<std
             archive::export_archive,
             archive::preview_archive,
             archive::import_archive,
+            chess_review::chess_stockfish_available,
             chess_review::chess_review_search,
             table_analysis::go_review_search,
             table_analysis::xiangqi_review_search,
