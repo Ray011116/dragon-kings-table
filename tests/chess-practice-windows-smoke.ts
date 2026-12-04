@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { closeWindow, connectToApp, openPort, spawnPreview, wait } from "../scripts/windows-app-test";
+import { closeWindow, connectToApp, openPort, spawnPreview, switchTable, wait } from "../scripts/windows-app-test";
 
 const exe = resolve(process.argv[2] ?? "src-tauri/target/debug/dragon-kings-table.exe");
 const data = await mkdtemp(join(tmpdir(), "dkt-chess-practice-"));
@@ -37,7 +37,8 @@ try {
     await call("Network.emulateNetworkConditions", { offline, latency: 0, downloadThroughput: 0, uploadThroughput: 0 });
   }
 
-  await click('button[data-route="chess"]');
+  await switchTable(browser, "chess");
+  await click('main [data-action="navigate"][data-route="variant-play"]');
   await move("e2", "e4");
   await move("e7", "e5");
   await click('[data-chess-ply="1"]');
@@ -66,6 +67,38 @@ try {
   await move("c7", "c8", practice);
   await click(practice + ' [data-promote="c7c8r"]');
   assert.match((await text(feedback))!, /c8=R.*达成/);
+
+  await call("Emulation.setDeviceMetricsOverride", { width: 360, height: 720, deviceScaleFactor: 1, mobile: false });
+  await choose(3);
+  await action("hint");
+  assert.match((await text(practice + " [data-practice-hint]"))!, /f8 黑王.*b8 黑后/);
+  await move("f6", "h7", practice);
+  assert.match((await text(feedback))!, /Nh7\+.*没有攻击.*黑后/);
+  await action("retry");
+  await move("f6", "d7", practice);
+  assert.match((await text(feedback))!, /Nfd7\+.*达成/);
+  await action("retry");
+  await move("b6", "d7", practice);
+  assert.match((await text(feedback))!, /Nbd7\+.*达成/);
+  await action("solution");
+  assert.match((await text(practice + " [data-practice-answer]"))!, /Nbd7\+、Nfd7\+.*所有合法应将/s);
+
+  await choose(4);
+  await move("a1", "a7", practice);
+  assert.match((await text(feedback))!, /Ra7.*没有排成一线.*c6/);
+  await action("retry");
+  await move("a1", "e1", practice);
+  assert.match((await text(feedback))!, /Rae1.*达成/);
+  await action("retry");
+  await move("h1", "e1", practice);
+  assert.match((await text(feedback))!, /Rhe1.*达成/);
+  await action("solution");
+  assert.match((await text(practice + " [data-practice-answer]"))!, /Rae1、Rhe1.*会暴露黑王/s);
+  assert.equal(await evaluate(`(() => {
+    const dialog = document.querySelector(${JSON.stringify(practice)});
+    return innerWidth === 360 && dialog.scrollWidth <= dialog.clientWidth && dialog.getBoundingClientRect().right <= innerWidth;
+  })()`), true, "360px training dialog has no horizontal overflow");
+  await call("Emulation.clearDeviceMetricsOverride");
   await action("close");
   assert.match((await text(".ch-status"))!, /第 1 手/);
   assert.equal(await evaluate(slot), current);
@@ -86,7 +119,7 @@ try {
   assert.match((await text(".ch-status"))!, /第 2 手/);
   assert.equal(await evaluate(slot), current);
   await closeWindow(app);
-  console.log("PASS: offline exercises, promotion retries, live cursor and archived branch isolation");
+  console.log("PASS: five offline exercises, fork and pin alternatives and feedback at 360px, live cursor and archived branch isolation");
 } finally {
   browser?.ws.close();
   if (app.exitCode === null) app.kill();

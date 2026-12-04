@@ -58,3 +58,45 @@ test("the queen promotion is legal but stalemates, while the rook promotion leav
   assert.deepEqual(session.position.moves(), ["Ka6"]);
   assert.equal(session.attempt?.solved, true);
 });
+
+test("both knight forks survive every check reply, with distinct feedback for a check that misses the queen", () => {
+  const session = new Practice(exercises[3]!);
+  assert.deepEqual(solutions(session.exercise), ["Nbd7+", "Nfd7+"]);
+  move(session, "f6h7");
+  assert.equal(session.position.isCheck(), true);
+  assert.ok(session.position.moves().includes("Kg8"));
+  assert.equal(session.attempt?.solved, false);
+  assert.match(session.attempt!.feedback, /没有攻击.*黑后/);
+  session.retry();
+  for (const lan of ["b6d7", "f6d7"]) {
+    move(session, lan);
+    assert.equal(session.attempt?.solved, true);
+    const replies = session.position.moves({ verbose: true });
+    assert.ok(replies.length > 0);
+    for (const reply of replies) assert.ok(new Chess(reply.after).moves().includes("Nxb8"), reply.san);
+    session.retry();
+  }
+  // A bishop on c8 can take the checking knight, even though d7 still attacks the queen.
+  const defended = new Practice({ ...session.exercise, fen: "1qb2k2/8/1N3N2/8/8/8/8/4K3 w - - 0 1" });
+  move(defended, "b6d7");
+  assert.ok(defended.position.moves().includes("Bxd7"));
+  assert.equal(defended.attempt?.solved, false);
+});
+
+test("either rook can pin the knight to the king, while attacking sideways leaves a legal knight move", () => {
+  const session = new Practice(exercises[4]!);
+  assert.deepEqual(solutions(session.exercise), ["Rae1", "Rhe1"]);
+  move(session, "a1a7");
+  assert.ok(session.position.moves({ square: "e7" }).includes("Nc6"));
+  assert.equal(session.attempt?.solved, false);
+  assert.match(session.attempt!.feedback, /没有排成一线/);
+  session.retry();
+  for (const lan of ["a1e1", "h1e1"]) {
+    move(session, lan);
+    assert.equal(session.position.isCheck(), false);
+    assert.deepEqual(session.position.moves({ square: "e7" }), []);
+    assert.ok(session.position.moves().length > 0);
+    assert.equal(session.attempt?.solved, true);
+    session.retry();
+  }
+});

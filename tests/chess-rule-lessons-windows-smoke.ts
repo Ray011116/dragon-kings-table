@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { closeWindow, connectToApp, openPort, spawnPreview, wait } from "../scripts/windows-app-test";
+import { closeWindow, connectToApp, openPort, spawnPreview, switchTable, wait } from "../scripts/windows-app-test";
 
 const exe = resolve(process.argv[2] ?? "src-tauri/target/debug/dragon-kings-table.exe");
 const data = await mkdtemp(join(tmpdir(), "dkt-chess-rules-"));
@@ -29,7 +29,8 @@ try {
   const network = (offline: boolean) => call("Network.emulateNetworkConditions",
     { offline, latency: 0, downloadThroughput: 0, uploadThroughput: 0 });
 
-  await click('button[data-route="chess"]');
+  await switchTable(browser, "chess");
+  await click('main [data-action="navigate"][data-route="variant-play"]');
   await click(square("e2", ".chess-table"));
   await click(square("e4", ".chess-table"));
   const original = await evaluate<string>(slot);
@@ -89,8 +90,9 @@ try {
   assert.equal(await evaluate(slot), original);
 
   assert.equal(await evaluate(`(async () => {
-    const feature = performance.getEntriesByType("resource").find(item => /assets\\/chess-[^/]+\\.js$/.test(item.name));
-    const { mountRuleLessons } = await import(feature.name);
+    const assets = performance.getEntriesByType("resource").filter(item => /assets\\/(?:chess|practice-ui)-[^/]+\\.js$/.test(item.name));
+    const features = await Promise.all(assets.map(item => import(item.name)));
+    const { mountRuleLessons } = features.find(feature => typeof feature.mountRuleLessons === "function");
     const root = document.createElement("div");
     document.body.append(root);
     let exited = false;

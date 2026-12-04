@@ -93,26 +93,32 @@ pnpm exec tsx --test tests/variant-chess.test.ts tests/variant-chess-replay.test
 
 ## 阶段 4 · 离线战术与基础残局练习首版
 
-从「国际象棋」或归档复盘页点击「离线练习」，选择例题并在棋盘上走棋。走完可看反馈、提示和解法，也可重试。「返回棋桌」恢复进入练习前的对局、复盘或试走位置。练习使用独立局面，原棋谱与当前对局保持原样。
+从「国际象棋 → 离线练习」进入，也可在对局或归档复盘页点击「离线练习」。选择例题后在棋盘上走棋，可查看提示、答案和讲解，也可重试。「返回棋桌」恢复进入练习前的对局、复盘或试走位置。练习使用独立局面，原棋谱与当前对局保持原样。
 
 | 自制例题 | 判定目标 |
 | --- | --- |
 | 底线一手杀 | 白方任意合法一手将死，接受 `Ra8#` 和 `Rd8#` |
 | 王车收网 | 白方使用王车配合立刻将死，`Rh8#` |
 | 升变避免逼和 | 白兵升为后或车，且黑方仍有合法着法。升后造成逼和，升车后黑王可走 `Ka6` |
+| 马叉黑王与黑后 | 白马同时攻击黑王和黑后，黑方每种合法应将都留下下一手吃后的机会。接受 `Nbd7+` 和 `Nfd7+`。尝试 `Nh7+` 会得到只将军、黑后仍安全的讲解。 |
+| 车牵制黑马 | 白车沿 e 线把 e7 黑马牵制在 e8 黑王前，使马跳开会暴露自己的王。接受 `Rae1` 和 `Rhe1`。尝试 `Ra7` 会得到黑马仍可跳到 c6 的讲解。 |
 
-可落点、升变和终局由 `chess.js@1.4.0` 判定。练习棋盘复用对局的渲染、坐标标注和方向键操作。三道例题及讲解随应用本地提供，练习进度保留在当次窗口。本批为固定的单手练习，多手残局、每日题和错题记录留待后续。[国际棋联规则第 3、5 条](https://handbook.fide.com/chapter/E012023) · [题目与判题](../../../src/variants/chess/practice.ts)
+走法、攻击关系和应将由 `chess.js@1.4.0` 判定。棋盘复用对局的渲染、坐标标注和方向键操作。五道原创例题与讲解随应用本地提供，练习进度保留在当次窗口。叉击和牵制按实际走法与局面判题，查看答案时列出所有达成目标的着法。[国际棋联规则第 3、5 条](https://handbook.fide.com/chapter/E012023) · [题目与判题](../../../src/variants/chess/practice.ts)
 
 ```powershell
 pnpm install --frozen-lockfile --offline
+pnpm exec tsx --test tests/variant-chess-practice.test.ts tests/variant-chess-rule-lessons.test.ts
 pnpm test
 $env:TAURI_ENV_PLATFORM = "windows"
 pnpm build
 cargo build --offline --locked --features tauri/custom-protocol --manifest-path src-tauri/Cargo.toml
 pnpm exec tsx tests/chess-practice-windows-smoke.ts
+pnpm exec tsx tests/chess-rule-lessons-windows-smoke.ts
 ```
 
-Windows 11 x64 实测通过，项目测试 186 项通过、2 项按现有配置跳过，前端生产构建和原生 Debug 构建通过。WebView2 回归在练习期间模拟断网，验证提示、失败重试、等价将杀、王车将死、升变逼和和返回后对局游标相同。恢复连接后，又验证归档试走分支往返和主线保留。[规则测试](../../../tests/variant-chess-practice.test.ts) · [Windows 交互回归](../../../tests/chess-practice-windows-smoke.ts)
+Windows 11 x64 首批实测通过，项目测试 186 项通过、2 项按现有配置跳过，前端生产构建和原生 Debug 构建通过。WebView2 回归在练习期间模拟断网，验证提示、失败重试、等价将杀、王车将死、升变逼和和返回后对局游标相同。恢复连接后，又验证归档试走分支往返和主线保留。[规则测试](../../../tests/variant-chess-practice.test.ts) · [Windows 交互回归](../../../tests/chess-practice-windows-smoke.ts)
+
+2026-12-04，叉击和牵制扩充通过 9 项专项测试。全量在构建结束后重跑，296 项通过，2 项未启用的围棋和中国象棋浏览器测试跳过。Windows x64 生产前端和 Tauri Debug 构建通过。原生 WebView2 在模拟断网下完成五题与三课，验证两道新题的等效解、错手讲解和 360 像素窄屏无横向溢出。对局游标和归档试走状态均保持。Android 真机与 macOS 原生待测。
 
 ## 阶段 3 · 比较归档主线的一手
 
