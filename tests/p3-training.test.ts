@@ -297,6 +297,66 @@ test("fourth-file ranging rook develops Mino or guards the eighth file according
   }
 });
 
+test("central rook opens the fifth file safely or guards the bishop head when the threat changes", () => {
+  const lesson = lessons.find(item => item.id === "opening-central-rook")!;
+  const [advance, turn, , developBishop, , trade, recapture, guard, answer] = lesson.steps;
+  assert.equal(lesson.topic, "opening");
+  assert.equal(lesson.steps.length, 9);
+  assert(advance && turn && developBishop && trade && recapture && guard?.reply && guard.mistake && answer);
+
+  const play = (position: Position, usi: string) => {
+    const move = findLegalMove(position, usi);
+    assert(move, usi);
+    return afterMove(position, move);
+  };
+
+  let position = readPosition(InitialPositionSFEN.STANDARD);
+  let branch: Position | undefined;
+  for (const step of lesson.steps.slice(0, 7)) {
+    assert.equal(position.sfen, step.initial);
+    assert.equal(step.accepted.length, 1);
+    if (step === trade) assert(findLegalMove(position, "4h3h"));
+    position = play(position, step.accepted[0]!);
+    if (step === turn) {
+      assert.equal(position.board.at(new Square(5, 8))?.type, "rook");
+      assert.equal(position.board.at(new Square(8, 2))?.type, "rook");
+      assert(findLegalMove(readPosition(turn.initial), "2h6h"));
+    }
+    if (step === developBishop) {
+      branch = position;
+      assert(position.board.hasPower(new Square(8, 6), BLACK));
+    }
+    if (step.reply) position = play(position, step.reply);
+  }
+  assert.equal(position.hand(BLACK).count("pawn"), 1);
+  assert(![...legalMoves(position)].some(move => move.to.sfen === "5e"));
+  const openedAfterTrade = play(position, "3c3d");
+  assert(findLegalMove(openedAfterTrade, "5e5h"));
+  const delayedRetreat = play(openedAfterTrade, "4h3h");
+  assert.equal(play(delayedRetreat, "2b5e").hand(WHITE).count("rook"), 1);
+
+  assert(branch);
+  const pressure = ["7c7d", "6g6f", "7d7e", "7i6h", "3c3d"].reduce(play, branch);
+  assert.equal(pressure.sfen, guard.initial);
+  const premature = play(pressure, guard.mistake.usi);
+  const bishopHead = new Square(7, 6);
+  const missedHead = play(premature, guard.reply);
+  assert(missedHead.board.hasPower(new Square(7, 7), WHITE));
+  assert(![...legalMoves(missedHead)].some(move => move.to.sfen === bishopHead.sfen));
+  const lostRook = ["5d5e", recapture.accepted[0]!, "2b5e"].reduce(play, premature);
+  assert.equal(lostRook.hand(WHITE).count("rook"), 1);
+  assert(![...legalMoves(lostRook)].some(move => move.to.sfen === "5e"));
+
+  const reinforced = play(pressure, guard.accepted[0]!);
+  assert(reinforced.board.hasPower(bishopHead, BLACK));
+  const pawnTook = play(reinforced, guard.reply);
+  assert.equal(pawnTook.sfen, answer.initial);
+  const recovered = play(pawnTook, answer.accepted[0]!);
+  assert.equal(recovered.hand(BLACK).count("pawn"), 1);
+  assert.equal(recovered.board.at(bishopHead)?.type, "silver");
+  assert.equal(recovered.board.at(new Square(7, 7))?.type, "bishop");
+});
+
 test("double-wing opening trades both rook pawns and distinguishes the two rook retreats", () => {
   const lesson = lessons.find(item => item.id === "opening-double-wing")!;
   const [push, take, retreat, exchange, reinforce, develop] = lesson.steps;

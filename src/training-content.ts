@@ -1,4 +1,4 @@
-import { BLACK, WHITE, type Color } from "./shogi";
+import { BLACK, WHITE, InitialPositionSFEN, type Color } from "./shogi";
 import type { Difficulty } from "./game";
 
 const contentVersion = 1;
@@ -372,6 +372,39 @@ export const lessons: readonly Lesson[] = [
     step("lnsgkgsnl/1r5b1/p1pppp1pp/6p2/9/1pPP5/PPB1PPPPP/3R5/LNSGKGSNL b - 1",
       "用步或角吃掉 8六步。落子前想一想，后手飞车若吃回来，你还能用哪枚棋子吃回飞车？", ["8g8f", "7g8f"],
       "如果先用步吃，飞车吃回来后角能接住；如果先用角吃，飞车吃回来后步还能接住。后手也可以保留飞车。看到八筋先开战，就先处理飞车的攻击线。"),
+  ]),
+  course("opening", "opening-central-rook", "中飞车 · 从五筋步到完成基础部署",
+    "你执先手。先伸五筋步、把飞车转到中央，再看何时能交换五筋步。后手若改压角头，就先补守备。", [
+    step(InitialPositionSFEN.STANDARD,
+      "把 5七步向前推一格，为五筋布阵腾出空间。", "5g5f",
+      "5六步先占住中央。示范后手推 8四步，打算从原来飞车所在的八筋进攻。", "8c8d"),
+    step("lnsgkgsnl/1r5b1/p1ppppppp/1p7/9/4P4/PPPP1PPPP/1B5R1/LNSGKGSNL b - 1",
+      "把 2八飞沿横线移到五筋，放到五筋步后面。", "2h5h",
+      "飞车转到 5八是中飞车。四间飞车的先手飞车会转到 6八。后手飞车还在原位 8二，仍是居飞车。示范后手推 5四步。", "5c5d"),
+    step("lnsgkgsnl/1r5b1/p1pp1pppp/1p2p4/9/4P4/PPPP1PPPP/1B2R4/LNSGKGSNL b - 1",
+      "移动 7七步，给 8八角打开斜线。", "7g7f",
+      "7六步让 7七空了出来。示范后手把飞车前的步推到 8五。", "8d8e"),
+    step("lnsgkgsnl/1r5b1/p1pp1pppp/4p4/1p7/2P1P4/PP1P1PPPP/1B2R4/LNSGKGSNL b - 1",
+      "后手要进 8六。把角移到能照应 8六的格子。", "8h7g",
+      "7七角守住 8六。角前的 7六步也要留意，后手若转攻七筋，角自己吃不到正前方的棋子。本课先示范后手把玉移到 4二。", "5a4b"),
+    step("lnsg1gsnl/1r3k1b1/p1pp1pppp/4p4/1p7/2P1P4/PPBP1PPPP/4R4/LNSGKGSNL b - 1",
+      "把 5九玉移向飞车的右侧，先走到 4八。", "5i4h",
+      "玉先离开五筋，后手示范走 1四步。先手可以继续走 3八玉布阵。接下来先看后手角道还关着时，怎样交换五筋步。", "1c1d"),
+    step("lnsg1gsnl/1r3k1b1/p1pp1ppp1/4p3p/1p7/2P1P4/PPBP1PPPP/4RK3/LNSG1GSNL b - 1",
+      "确认 2二角还被 3三步挡住。把 5六步推到 5五，开始交换。", "5f5e",
+      "示范后手用 5四步吃到 5五，五筋步后面的竖线打开了。", "5d5e"),
+    step("lnsg1gsnl/1r3k1b1/p1pp1ppp1/8p/1p2p4/2P6/PPBP1PPPP/4RK3/LNSG1GSNL b p 1",
+      "用 5八飞沿五筋吃回 5五步。", "5h5e",
+      "先手得到一枚持步。此时后手无法马上吃飞。若后手接着推 3四步打开角道，就得重新检查 2二角通往 5五的斜线，必要时把飞车退回。"),
+    {
+      ...step("lnsgkgsnl/1r5b1/p2p1p1pp/4p1p2/1pp6/2PPP4/PPB2PPPP/3SR4/LN1GKGSNL b - 1",
+        "回到刚走完 7七角的分岔。后手改推 7五步并打开角道，先手已走了 6六步和 6八银。现在用银补住角前的 7六。", "6h6g",
+        "6七银可以斜走到 7六吃回。示范后手用 7五步吃 7六步。其他局面也可考虑退角，或等对方先改变阵形。", "7e7f"),
+      mistake: { usi: "5f5e", explanation: "先推 5五步，后手可吃到 7六威胁 7七角，你还不能马上吃回。即使后手改用 5四步吃到 5五，贸然用飞车回吃，也会被已经打开角道的 2二角吃掉。" },
+    },
+    step("lnsgkgsnl/1r5b1/p2p1p1pp/4p1p2/1p7/2pPP4/PPBS1PPPP/4R4/LN1GKGSNL b p 1",
+      "后手的步到了角前。用准备好的 6七银吃掉 7六步。", "6g7f",
+      "银吃回了 7六步，角和飞车都留在原位。7六的直接威胁解除了。若要转攻五筋，仍要先处理后手角对 5五的攻击。"),
   ]),
   course("opening", "opening-double-wing", "相挂 · 互换飞车头步后怎么部署",
     "双方都用居飞车，先伸飞车前的步，再用金保护己方角头。本课走一条较早换步的相挂手顺。实战也可以先观察对方的布阵，再决定何时换步。", [
