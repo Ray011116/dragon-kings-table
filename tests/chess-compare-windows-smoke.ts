@@ -20,6 +20,15 @@ try {
   const compare = '[data-chess-cmd="compare"]';
   const comparePly = (ply: number) => '[data-comparison-ply="' + ply + '"]';
   const ply = (n: number) => click('[data-chess-ply="' + n + '"]');
+  const next = '[data-chess-replay-controls] [data-chess-cmd="next"]';
+  const currentPly = () => evaluate<string>(`document.querySelector('[data-chess-ply][aria-current="step"]')?.dataset.chessPly ?? "0"`);
+  const key = (key: string, selector?: string) => evaluate<boolean>(`(() => {
+    const selector = ${JSON.stringify(selector ?? null)};
+    if (selector) document.querySelector(selector).focus();
+    const event = new KeyboardEvent("keydown", { key: ${JSON.stringify(key)}, bubbles: true, cancelable: true });
+    document.activeElement.dispatchEvent(event);
+    return event.defaultPrevented;
+  })()`);
   type Request = { initialFen: string; moves: string[]; searchMove?: string };
   const requests = () => evaluate<Request[]>("window.chessCalls.slice()");
   const reset = () => evaluate("window.chessCalls.length = 0");
@@ -27,6 +36,7 @@ try {
   async function importPgn(pgn: string) {
     await click('[data-record-tool="library"]');
     await wait(() => count(".table-import textarea"), "PGN import form");
+    assert.equal(await key("ArrowRight", ".table-import textarea"), false);
     await evaluate("document.querySelector('.table-import textarea').value = " + JSON.stringify(pgn));
     await click(".table-import button[type=submit]");
     await wait(() => count(compare), "archive comparison control");
@@ -57,6 +67,16 @@ try {
   await switchTable(browser, "chess");
   await click('main [data-action="navigate"][data-route="variant-play"]');
   await importPgn("1. f3 e5 2. g4 Qh4# 0-1");
+  assert.equal(await key("End", next), true);
+  assert.equal(await currentPly(), "4");
+  assert.equal(await key("Home"), true, "focus stays in replay controls at the end");
+  assert.equal(await currentPly(), "0");
+  assert.equal(await key("ArrowRight", '[data-chess-square="e2"]'), true);
+  assert.equal(await evaluate("document.activeElement.dataset.chessSquare"), "f2");
+  assert.equal(await currentPly(), "0");
+  await click('[data-chess-cmd="pgn"]');
+  assert.equal(await key("Home", ".ch-pgn"), false);
+  await click('[data-chess-cmd="cancel"]');
   assert.equal(await evaluate(`document.querySelector(${JSON.stringify(compare)}).disabled`), true);
   await ply(1);
   await click(compare);
@@ -83,7 +103,8 @@ try {
   await evaluate("window.holdChess = true");
   await click(compare);
   await wait(() => evaluate<boolean>("typeof window.releaseChess === 'function'"), "held Stockfish response");
-  await ply(2);
+  assert.equal(await key("ArrowRight", next), true);
+  assert.equal(await currentPly(), "2");
   await click(compare);
   assert.equal(await count(comparePly(1)), 0);
   await evaluate("window.releaseChess(); delete window.releaseChess");

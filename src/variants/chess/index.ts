@@ -32,10 +32,12 @@ const results: Record<Outcome, string> = {
   fifty: "五十回合无动兵或吃子，和棋", agreement: "双方协议和棋",
 };
 
-function button(cmd: string, label: string, disabled = false) {
-  return `<button type="button" data-chess-cmd="${cmd}" ${disabled ? "disabled" : ""}>${label}</button>`;
+function button(cmd: string, label: string, disabled = false, shortcut?: string) {
+  return `<button type="button" data-chess-cmd="${cmd}" ${disabled ? "disabled" : ""}
+    ${shortcut ? `aria-keyshortcuts="${shortcut}"` : ""}>${label}</button>`;
 }
 
+const replayKeys = new Map([["ArrowLeft", "back"], ["ArrowRight", "next"], ["Home", "first"], ["End", "live"]]);
 const engineNames = { stockfish: "Stockfish", basic: "基础电脑" } as const;
 
 function scoreText({ unit, value, bound }: ReviewAnalysis) {
@@ -222,6 +224,7 @@ function mountChess(root: HTMLElement, options: { slot?: Slot; record?: ArchiveC
       `<tr><th scope="row">${round}</th><td>${row.w ?? ""}</td><td>${row.b ?? ""}</td></tr>`).join("");
     const focus = document.activeElement instanceof HTMLButtonElement && host.contains(document.activeElement)
       ? document.activeElement.dataset : undefined;
+    const focusInReplayControls = focus && document.activeElement?.closest("[data-chess-replay-controls]");
     const scroll = host.querySelector(".ch-scroll")?.scrollTop ?? 0;
     const rulesOpen = host.querySelector("details")?.open ?? false;
     host.innerHTML = `<header class="ch-heading"><div><h1>${record ? "国际象棋复盘" : "国际象棋"}</h1>
@@ -244,8 +247,11 @@ function mountChess(root: HTMLElement, options: { slot?: Slot; record?: ArchiveC
         ${branch ? button("mainline", "返回主线") : record ? button("branch", "从此处试走", !game.canTryMoves())
           : game.live ? button("draw", "和棋", !active || game.moves.length < 2) : button("live", "返回实战")}</div></section>
         <aside class="ch-panel"><h2>${record ? "主线棋谱" : "本局棋谱"}</h2>
-        <div class="ch-nav">${button("first", "开局", !!branch || game.cursor === 0)}${button("back", "上手", !!branch || game.cursor === 0)}
-        ${button("next", "下手", !!branch || game.live)}${button("live", record ? "末手" : "最新", !!branch || game.live)}
+        <div class="ch-nav" ${record ? 'data-chess-replay-controls role="group" aria-label="棋谱复盘控制"' : ""}>
+        ${button("first", "开局", !!branch || game.cursor === 0, record && !branch ? "Home" : undefined)}
+        ${button("back", "上手", !!branch || game.cursor === 0, record && !branch ? "ArrowLeft" : undefined)}
+        ${button("next", "下手", !!branch || game.live, record && !branch ? "ArrowRight" : undefined)}
+        ${button("live", record ? "末手" : "最新", !!branch || game.live, record && !branch ? "End" : undefined)}
         ${record ? "" : button("undo", "悔棋一步", unreadable || !game.canUndo())}</div>
         <div class="ch-scroll">${score ? `<table><thead><tr><th>回合</th><th>白方</th><th>黑方</th></tr></thead><tbody>${score}</tbody></table>`
           : `<p class="ch-empty">${record ? "本谱只记录初始局面。" : "白方先行，走棋后在此逐手复盘。"}</p>`}</div>
@@ -272,7 +278,9 @@ function mountChess(root: HTMLElement, options: { slot?: Slot; record?: ArchiveC
     const focusTarget = focus?.chessSquare ? `[data-chess-square="${focusSquare}"]`
       : focus?.chessPly ? `[data-chess-ply="${focus.chessPly}"]`
       : focus?.chessCmd ? `[data-chess-cmd="${focus.chessCmd}"]:not(:disabled)` : "";
-    if (focusTarget) host.querySelector<HTMLElement>(focusTarget)?.focus({ preventScroll: true });
+    const restored = focusTarget ? host.querySelector<HTMLElement>(focusTarget) : null;
+    const fallback = focusInReplayControls ? host.querySelector<HTMLElement>("[data-chess-replay-controls] button:enabled") : null;
+    (restored ?? fallback)?.focus({ preventScroll: true });
   }
 
   function resetAnalysis() {
@@ -477,6 +485,17 @@ function mountChess(root: HTMLElement, options: { slot?: Slot; record?: ArchiveC
   host.addEventListener("keydown", event => {
     if (event.target instanceof Element && (event.target.closest(".ch-practice") ||
         event.target.closest(".chess-table") !== host)) return;
+    const command = replayKeys.get(event.key);
+    if (command && !branch && !event.defaultPrevented && !event.isComposing &&
+        !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey &&
+        event.target instanceof HTMLButtonElement && !event.target.disabled) {
+      const controls = event.target.closest("[data-chess-replay-controls]");
+      if (controls && !host.querySelector("dialog[open]")) {
+        event.preventDefault();
+        controls.querySelector<HTMLButtonElement>(`[data-chess-cmd="${command}"]`)?.click();
+        return;
+      }
+    }
     focusSquare = moveBoardFocus(host, event, branch?.human ?? "w") ?? focusSquare;
   }, { signal: events.signal });
 

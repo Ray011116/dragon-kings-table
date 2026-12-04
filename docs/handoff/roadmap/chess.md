@@ -112,6 +112,20 @@ cargo build --offline --locked --features tauri/custom-protocol --manifest-path 
 pnpm exec tsx tests/chess-pgn-copy-windows-smoke.ts
 ```
 
+### 键盘复盘
+
+在归档主线用 Tab 聚焦「棋谱复盘控制」的按钮，按 `←` 或 `→` 逐手回退或前进，按 `Home` 或 `End` 跳到开局或末手。键盘走同一套按钮操作，会丢弃原局面的待返回分析。到达首尾使当前按钮停用时，焦点移到同一组里可用的按钮。棋盘方向键继续移动格子焦点，PGN 和导入输入框保留浏览器的光标与选区行为，临时试走沿用原有操作。
+
+静态检查及 8 项专项通过。Edge 验证了控制组标签和快捷键、首尾焦点保留、棋盘方向键、PGN 弹窗和试走范围，以及键盘切手后丢弃迟到的分析。Windows 原生冒烟也覆盖导入输入框，待统筹在合并构建后复跑。
+
+```powershell
+pnpm exec tsc --noEmit
+$env:CHESS_ANDROID_BROWSER = 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'
+pnpm exec tsx --test --test-concurrency=2 tests/variant-chess-replay.test.ts tests/variant-chess-android-browser.test.ts
+$env:CHESS_PROBE_STOCKFISH = 'D:/engines/stockfish.exe'
+pnpm exec tsx tests/chess-compare-windows-smoke.ts $env:CHESS_PROBE_STOCKFISH
+```
+
 ## 阶段 4 · 离线战术与基础残局练习首版
 
 从「国际象棋 → 离线练习」进入，也可在对局或归档复盘页点击「离线练习」。选择例题后在棋盘上走棋，可查看提示、答案和讲解，也可重试。「返回棋桌」恢复进入练习前的对局、复盘或试走位置。练习使用独立局面，原棋谱与当前对局保持原样。

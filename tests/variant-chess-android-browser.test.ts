@@ -50,6 +50,14 @@ const click = selector => {
   button.click();
 };
 const cmd = id => click('[data-chess-cmd="' + id + '"]');
+const focus = selector => get(selector).focus();
+const key = (name, options = {}) => {
+  const event = new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true, ...options });
+  document.activeElement.dispatchEvent(event);
+  return event.defaultPrevented;
+};
+const currentPly = () => get('[data-chess-ply][aria-current="step"]')?.dataset.chessPly ?? "0";
+const replayControls = '[data-chess-replay-controls]';
 const cpu = id => click('[data-chess-cpu-action="' + id + '"]');
 const play = (from, to) => [from, to].forEach(square => click('[data-chess-square="' + square + '"]'));
 const result = () => get("[data-chess-live-result]");
@@ -72,9 +80,33 @@ void (async () => { try {
   eq(get('[data-chess-cmd="live-analyze"]'), null, "unavailable live analysis");
   play("e2", "e4");
   eq(JSON.parse(saved).moves.length, 1, "offline same-screen moves remain playable");
+  focus('.ch-nav [data-chess-cmd="back"]');
+  eq(key("ArrowLeft"), false, "same-screen toolbar retains its existing keyboard behavior");
+  eq(currentPly(), "1", "same-screen cursor stays at the last move");
   unmount();
   unmount = mountReplay(root, record);
   await tick();
+  eq(get(replayControls).getAttribute("aria-label"), "棋谱复盘控制", "named replay controls");
+  eq(get(replayControls + ' [data-chess-cmd="next"]').getAttribute("aria-keyshortcuts"), "ArrowRight", "right shortcut is discoverable");
+  focus(replayControls + ' [data-chess-cmd="next"]');
+  eq(key("ArrowLeft", { ctrlKey: true }), false, "modified shortcut remains unhandled");
+  eq(key("ArrowRight"), true, "right arrow handles replay navigation");
+  eq(currentPly(), "1", "right arrow advances one move");
+  eq(key("End"), true, "End is handled on the toolbar");
+  eq(currentPly(), "3", "End reaches the final move");
+  eq(document.activeElement.closest(replayControls) !== null, true, "focus survives next becoming disabled");
+  eq(key("ArrowRight"), true, "right at the boundary remains scoped to the toolbar");
+  eq(currentPly(), "3", "right at the boundary does not wrap");
+  eq(key("ArrowLeft"), true, "left arrow handles replay navigation");
+  eq(currentPly(), "2", "left arrow retreats one move");
+  eq(key("Home"), true, "Home is handled on the toolbar");
+  eq(currentPly(), "0", "Home returns to the opening");
+  eq(document.activeElement.closest(replayControls) !== null, true, "focus survives first becoming disabled");
+  focus('[data-chess-square="e2"]');
+  eq(key("ArrowRight"), true, "board arrow keeps moving focus");
+  eq(document.activeElement.dataset.chessSquare, "f2", "board focus reaches the next square");
+  eq(key("End"), false, "board does not handle replay End");
+  eq(currentPly(), "0", "board navigation never changes the replay cursor");
   click('[data-chess-ply="1"]');
   eq(get('[data-chess-ply="1"]').getAttribute("aria-current"), "step", "offline replay can seek");
   eq(get('[data-chess-cmd="analyze"]'), null, "offline replay shows unavailable");
@@ -170,6 +202,9 @@ void (async () => { try {
   cmd("branch");
   play("e8", "c8");
   eq(get(".ch-variation").textContent, "O-O-O", "archived trial has a different move");
+  focus('[data-chess-cmd="mainline"]');
+  eq(key("End"), false, "trial controls keep their existing keyboard behavior");
+  eq(get(".ch-variation").textContent, "O-O-O", "End leaves the trial in place");
   cmd("pgn");
   const pgn = () => get(".ch-pgn");
   const copyStatus = () => get("[data-chess-pgn-status]").textContent;
@@ -177,6 +212,9 @@ void (async () => { try {
   eq(pgn().value, exportText, "view shows the FEN record's mainline");
   eq(pgn().value.includes(fen), true, "custom FEN preserved");
   eq(pgn().value.includes("O-O-O"), false, "trial moves are excluded");
+  pgn().focus();
+  eq(key("Home"), false, "PGN textarea retains native Home behavior");
+  eq(key("ArrowLeft", { shiftKey: true }), false, "PGN textarea retains keyboard selection");
   cmd("copy-pgn");
   await until(() => copyStatus() === "已复制 PGN。", "visible copy success");
   eq(clipboard[0], exportText, "exact archived text sent to the clipboard plugin");
@@ -209,7 +247,28 @@ void (async () => { try {
   eq(get(".ch-variation").textContent, "O-O-O", "PGN actions preserve the trial");
   cmd("mainline");
   eq(get(".ch-status").textContent.includes("初始局面"), true, "PGN actions preserve the mainline cursor");
+  cmd("pgn");
+  pgn().focus();
+  eq(key("End"), false, "mainline PGN textarea retains native End behavior");
+  cmd("cancel");
+  eq(currentPly(), "0", "PGN input never navigates the mainline");
   eq(saved, activeBeforeCopy, "archived copy never writes the active match");
+  unmount();
+
+  unmount = mountReplay(root, record);
+  await until(() => get('[data-chess-cmd="analyze"]'), "archive analysis available for key cancellation");
+  focus(replayControls + ' [data-chess-cmd="next"]');
+  key("ArrowRight");
+  const heldAnalysis = searches.length;
+  cmd("analyze");
+  await until(() => searches.length > heldAnalysis, "analysing the first replay step");
+  eq(searches[heldAnalysis].args.moves.join(), "e2e4", "held search starts at the first step");
+  focus(replayControls + ' [data-chess-cmd="next"]');
+  key("ArrowRight");
+  eq(currentPly(), "2", "keyboard navigation changes positions during analysis");
+  reply(searches[heldAnalysis], "e7e5");
+  await tick();
+  eq(get(".ch-analysis-result"), null, "keyboard navigation discards the old analysis result");
   unmount();
   output.dataset.result = "pass";
 } catch (error) {
@@ -218,7 +277,7 @@ void (async () => { try {
 } })();
 `;
 
-test("chess replay copies the original PGN and Android uses controlled Stockfish IPC", { skip: !browser, timeout: 25000 }, async () => {
+test("chess replay scopes keyboard shortcuts and PGN copy, and Android uses controlled Stockfish IPC", { skip: !browser, timeout: 25000 }, async () => {
   const entry = "virtual:chess-android-smoke";
   const result = await build({
     configFile: false, logLevel: "silent",
