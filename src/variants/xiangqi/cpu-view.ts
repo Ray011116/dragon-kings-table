@@ -24,6 +24,8 @@ export function mountCpu(root: HTMLElement, { onBack }: CpuOptions = {}): () => 
         <p class="xq-hint" data-xq-cpu-source></p>
         <div class="xq-cpu-setup">${seats}<button type="button" class="xq-command" data-xq-cpu="start">开始对弈</button></div>
         <div class="xq-cpu-controls">
+          <button type="button" class="xq-command" data-xq-cpu="undo" hidden>悔棋</button>
+          <button type="button" class="xq-command" data-xq-cpu="continue" hidden>继续电脑落子</button>
           <button type="button" class="xq-command" data-xq-cpu="new" hidden>重新开局</button>
           <button type="button" class="xq-command" data-xq-cpu="save" hidden>保存人机棋谱</button>
           <button type="button" class="xq-command" data-xq-cpu="retry" hidden>重试电脑落子</button>
@@ -115,11 +117,15 @@ export function mountCpu(root: HTMLElement, { onBack }: CpuOptions = {}): () => 
     });
     get(".xq-round").textContent = match ? "你执" + sideText(match.human) + " · " + match.game.history.length + " 手" : "红方先行";
     get(".xq-status h2").textContent = ending ? resultText(ending) : !match ? "准备开始" :
-      humanTurn ? "轮到你" + (checked ? " · 应将" : "") : pending ? "电脑思考中…" : paused ? "电脑已暂停" : "轮到电脑";
+      humanTurn ? "轮到你" + (checked ? " · 应将" : "") : match.waitAfterUndo ? "等待继续电脑落子" :
+      pending ? "电脑思考中…" : paused ? "电脑已暂停" : "轮到电脑";
     get("[data-xq-cpu-source]").textContent = "对手 · " + source;
     get("[data-xq-cpu-note]").textContent = [note, archiveNote].filter(Boolean).join(" ");
     get(".xq-cpu-setup").hidden = match !== null;
     button("new").hidden = !match;
+    button("undo").hidden = !match;
+    button("undo").disabled = !match?.game.history.length;
+    button("continue").hidden = !match?.waitAfterUndo;
     button("save").hidden = !match;
     button("save").disabled = saving;
     button("retry").hidden = !cpuFailed;
@@ -172,7 +178,7 @@ export function mountCpu(root: HTMLElement, { onBack }: CpuOptions = {}): () => 
   }
 
   function maybePlay() {
-    if (!match || match.game.result || match.human === match.game.position.turn || pending || cpuFailed || !ready()) return;
+    if (!match || match.game.result || match.waitAfterUndo || match.human === match.game.position.turn || pending || cpuFailed || !ready()) return;
     const request: Request = { id: crypto.randomUUID(), match, remote: desktopReviewAnalysis };
     pending = request;
     source = preferred;
@@ -192,6 +198,30 @@ export function mountCpu(root: HTMLElement, { onBack }: CpuOptions = {}): () => 
       if (move) finish(request, move, "皮卡鱼");
       else playBasic(fallback + "（皮卡鱼未给出合法应手）");
     }).catch(() => playBasic(fallback + "（皮卡鱼不可用）"));
+  }
+
+  function undo() {
+    if (!match) return;
+    const game = match.game.withoutLastMove();
+    if (!game) return;
+    try {
+      persist({ human: match.human, game, waitAfterUndo: game.position.turn !== match.human ? true : undefined });
+      cancel();
+      cpuFailed = false;
+      selected = null;
+      cursor = 64;
+      source = preferred;
+      note = "已撤回最后一手。";
+    } catch { note = "悔棋保存失败，棋局仍停在当前一手。请重试。"; }
+    render();
+  }
+
+  function continueCpu() {
+    if (!match?.waitAfterUndo) return;
+    try { persist({ human: match.human, game: match.game }); }
+    catch { note = "保存继续状态失败，请重试。"; }
+    render();
+    maybePlay();
   }
 
   function start(seat: string) {
@@ -246,6 +276,8 @@ export function mountCpu(root: HTMLElement, { onBack }: CpuOptions = {}): () => 
       case "new": cancel(); dialog.showModal(); render(); break;
       case "confirm": dialog.close(); start(dialog.querySelector("select")!.value); break;
       case "cancel": dialog.close(); break;
+      case "undo": undo(); break;
+      case "continue": continueCpu(); break;
       case "save": void saveRecord(); break;
       case "retry": cpuFailed = false; note = ""; maybePlay(); break;
       case "archive-retry": retryArchive(); break;

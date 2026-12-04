@@ -134,18 +134,29 @@ export class XiangqiGame {
   readonly history: Ply[] = [];
   private readonly seen = new Map<string, { first: number; count: number }>();
   result: Result | null;
+  private readonly start: Position;
   constructor(public position = opening()) {
+    this.start = position;
     this.result = boardResult(position);
     this.seen.set(positionKey(position), { first: 0, count: 1 });
   }
 
   fork(): XiangqiGame {
-    const copy = new XiangqiGame(this.position);
+    const copy = new XiangqiGame(this.start);
+    copy.position = this.position;
     copy.result = this.result;
     for (const ply of this.history) copy.history.push(ply);
     copy.seen.clear();
     for (const [key, count] of this.seen) copy.seen.set(key, { ...count });
     return copy;
+  }
+
+  withoutLastMove(): XiangqiGame | null {
+    if (!this.history.length) return null;
+    const previous = new XiangqiGame(this.start);
+    // Replay the retained plies to rebuild the first occurrence and check history.
+    for (const { move } of this.history.slice(0, -1)) previous.play(...move);
+    return previous;
   }
 
   play(from: number, to: number): boolean {

@@ -86,11 +86,17 @@ void (async () => { try {
   release();
 
   const saved = [];
+  let failWrite = false;
   let slot = {
     read: () => saved.at(-1)?.raw ?? null,
-    write: (raw, finished) => saved.push({ raw, finished }),
+    write: (raw, finished) => {
+      if (failWrite) throw new Error("test storage failure");
+      saved.push({ raw, finished });
+    },
   };
   release = mount(root, slot);
+  const undoLive = () => get('[data-xq-cmd="undo"]');
+  eq(undoLive().disabled, true, "no undo at the opening");
   for (const [from, to] of JSON.parse(raw).moves) { point(from).click(); point(to).click(); }
   eq(status(), "和棋 · 四次重复", "live table still renders draw");
   eq(saved.length, 14, "start plus 13 legal writes");
@@ -105,6 +111,21 @@ void (async () => { try {
   release = mount(root, slot);
   eq(status(), "和棋 · 四次重复", "live table restores after review");
   eq(saved.length, 14, "review and reopening do not write the slot");
+  failWrite = true;
+  undoLive().click();
+  eq(status(), "和棋 · 四次重复", "failed undo leaves the terminal position intact");
+  eq(saved.length, 14, "failed undo does not change storage");
+  failWrite = false;
+  undoLive().click();
+  eq(status(), "红方行棋", "undo terminal move restores the turn");
+  eq(saved.at(-1).finished, false, "undo persists a live game");
+  eq(JSON.parse(saved.at(-1).raw).moves.length, 12, "undo removes exactly one move");
+  release();
+  release = mount(root, slot);
+  eq(status(), "红方行棋", "undone terminal can resume after remount");
+  const [lastFrom, lastTo] = JSON.parse(raw).moves.at(-1);
+  point(lastFrom).click(); point(lastTo).click();
+  eq(status(), "和棋 · 四次重复", "replaying the last move retains the repetition count");
   release();
 
   release = mountReplay(root, importRecord("b2b9 a9b9"));
@@ -162,7 +183,7 @@ void (async () => { try {
   eq(searches[4].moves.join(" "), "b2e2", "free trial sends the entered move");
   release();
   eq(cancelled[3], searches[4].requestId, "unmount cancels active search");
-  eq(saved.length, 14, "engine trials do not change saved records");
+  eq(saved.length, 16, "engine trials do not change saved records");
 
   const initialSlot = importRecord("b2b9 a9b9");
   let liveWrites = 0;
@@ -251,6 +272,38 @@ void (async () => { try {
   release();
   release = mountCpu(root);
   eq(localStorage.getItem(cpuSlot), own, "CPU slot resumes on current turn");
+  const cpu = name => get('[data-xq-cpu="' + name + '"]');
+  const beforeUndo = searches.length;
+  cpu("undo").click();
+  eq(played(), 0, "undo removes the CPU opening");
+  eq(status(), "等待继续电脑落子", "CPU waits for explicit continuation");
+  eq(cpu("undo").disabled, true, "opening cannot be undone again");
+  release();
+  release = mountCpu(root);
+  window.dispatchEvent(new Event("pageshow"));
+  await tick();
+  eq(played(), 0, "CPU wait survives remount and foreground");
+  eq(searches.length, beforeUndo, "paused CPU makes no IPC request");
+  cpu("continue").click();
+  if (import.meta.env.TAURI_ENV_PLATFORM === "windows") {
+    searches[beforeUndo].resolve(["bestmove b2e2"]);
+    await tick();
+    point(27).click(); point(36).click();
+    const stale = searches[beforeUndo + 1];
+    eq(stale.moves.join(" "), "b2e2 a6a5", "human move starts a new request");
+    cpu("undo").click();
+    eq(cancelled.at(-1), stale.requestId, "undo cancels the pending native CPU request");
+    eq(status(), "轮到你", "undo of human move returns to the human");
+    point(29).click(); point(38).click();
+    const fresh = searches[beforeUndo + 2];
+    stale.resolve(["bestmove b0c2"]);
+    await tick();
+    eq(played(), 2, "old result cannot play even on another CPU turn");
+    eq(fresh.moves.join(" "), "b2e2 c6c5", "fresh search follows the replacement move");
+    fresh.resolve(["bestmove b0c2"]);
+  }
+  await tick();
+  eq(played(), import.meta.env.TAURI_ENV_PLATFORM === "windows" ? 3 : 1, "continue plays only the new CPU move");
   release();
   result.dataset.result = "pass";
 } catch (error) {

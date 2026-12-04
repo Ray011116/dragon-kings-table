@@ -6,10 +6,13 @@ export const cpuStorageKey = "dragon-kings-table.cpu.xiangqi";
 export interface CpuMatch {
   human: Side;
   game: XiangqiGame;
+  waitAfterUndo?: true;
 }
 
 export function saveCpu(match: CpuMatch): string {
-  return JSON.stringify({ version: 1, human: match.human, game: match.game.serialize() });
+  return JSON.stringify({
+    version: 1, human: match.human, game: match.game.serialize(), waitAfterUndo: match.waitAfterUndo,
+  });
 }
 
 export function restoreCpu(raw: string): CpuMatch | null {
@@ -17,7 +20,10 @@ export function restoreCpu(raw: string): CpuMatch | null {
     const data = JSON.parse(raw);
     if (data?.version !== 1 || (data.human !== "red" && data.human !== "black") || typeof data.game !== "string") return null;
     const game = restore(data.game);
-    return game ? { human: data.human, game } : null;
+    if (!game) return null;
+    if (data.waitAfterUndo === undefined) return { human: data.human, game };
+    if (data.waitAfterUndo !== true || game.result || game.position.turn === data.human) return null;
+    return { human: data.human, game, waitAfterUndo: true };
   } catch {
     return null;
   }
