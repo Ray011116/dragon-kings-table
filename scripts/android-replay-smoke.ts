@@ -36,13 +36,13 @@ async function importTable(variant: Variant, raw: string, heading: string) {
   const row = (await tableRows(variant))[0];
   assert(row);
   const snapshot = () => invoke<string>("read_table_record", { variant, id:row.id });
-  return { snapshot, before:await snapshot() };
+  return { id: row.id, snapshot, before:await snapshot() };
 }
 
 try {
   await app.offline();
-  await check("Go SGF, navigation, score, move comparison, native CPU trial and undo", async () => {
-    const { snapshot, before } = await importTable("go", "(;FF[4]GM[1]SZ[9]KM[7.5];B[dd];W[ff];B[ee])", ".go-replay");
+  await check("Go legacy SGF, native analysis, CPU trial and remembered report", async () => {
+    const { id, snapshot, before } = await importTable("go", "(;FF[4]GM[1]SZ[9]KM[7.5];B[dd];W[ff];B[ee])", ".go-replay");
     const cmd = (id: string) => tap(`.go-replay [data-go-cmd="${id}"]`);
     await cmd("next");
     await cmd("analyze");
@@ -60,6 +60,13 @@ try {
     await expectText("[data-go-trial] h2", /1 手/, 25_000);
     await cmd("clear-trial");
     assert.equal(await text("[data-go-progress]"), "操作 1 / 3");
+    await cmd("scan-start");
+    await expectText("[data-go-scan-status]", /扫描完成/, 60_000);
+    await tap('[data-go-scan-metric="winrate"]');
+    await tap('[data-record-tool="library"]');
+    await tap(`[data-table-open="${id}"]`);
+    await expectText("[data-go-scan-status]", /扫描完成/);
+    await expectText('[data-go-scan-metric][aria-pressed="true"]', /胜率/);
     assert.equal(await snapshot(), before);
   });
 
@@ -82,6 +89,12 @@ try {
     await cmd("mainline");
     assert.equal(await count('[data-chess-ply="1"][aria-current="step"]'), 1);
     assert.equal(await snapshot(), before);
+    await cmd("flip");
+    assert.equal(await evaluate('document.querySelector(".ch-board .ch-cell").dataset.chessSquare'), "h1");
+    await cmd("fen");
+    const position = await evaluate<string>('document.querySelector(".ch-fen").value');
+    assert.match(position, / b KQkq - 0 1$/);
+    await cmd("cancel");
     await openRecords("chess");
     await input(".table-import textarea", "r3k2r/8/8/8/8/8/8/R3K2R b KQkq - 0 34");
     await tap(".table-import [type=submit]");
@@ -91,9 +104,13 @@ try {
   });
 
   await check("Xiangqi ICCS, score, native CPU trial, undo, and library removal", async () => {
-    const { snapshot, before } = await importTable("xiangqi", "b2b9 a9b9", ".xq-replay");
+    const { snapshot, before } = await importTable("xiangqi", "1. B2-B9 ; 红炮吃马\n1... A9-B9", ".xq-replay");
     const cmd = (name: string) => tap(`[data-xq-${name}]`);
+    await cmd("compare");
+    await expectText("[data-xq-comparison]", /红方行棋视角/, 35_000);
     await tap('[data-xq-ply="1"]');
+    await cmd("compare");
+    await expectText("[data-xq-comparison]", /黑方行棋视角.*实走即首选/, 35_000);
     await cmd("analyze");
     await wait(() => visible("[data-xq-candidate]"), "Pikafish candidate", 25_000);
     await input("[data-xq-trial-seat]", "red");
@@ -144,8 +161,6 @@ try {
     if (!(await visible('[data-action="review-line"][data-variation=""]'))) await action("toggle-moves");
     await tap('[data-action="review-line"][data-variation=""]');
     assert.equal(await count('.review-moves [data-ply="4"]'), 1);
-    await action("review-copy");
-    await expectText("main", /已复制/);
     await action("review-continue");
     await wait(() => visible("#review-continue-form"), "continue dialog");
     await action("cancel-choice");

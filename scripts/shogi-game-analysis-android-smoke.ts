@@ -6,6 +6,7 @@ import { wait } from "./windows-app-test";
 
 const [adb, serial, pkg] = process.argv.slice(2);
 assert(adb && serial && pkg, "Pass adb, an Android test serial, and a fresh test package.");
+const native = process.argv.includes("--native");
 const activity = "com.ray011116.dragon_kings_table.MainActivity";
 const app = await openAndroidTest(adb, serial, pkg, activity);
 const { tap, visible, evaluate, expectText, invoke, count, key } = app;
@@ -40,33 +41,38 @@ try {
   await action("review-game-start");
   await status("complete");
   assert.equal(await count('[data-action="review-game-jump"]'), moves.length);
-  await expectText(".review-game-rows", /内置引擎/);
-  assert(await visible('[data-score-source="worker"] svg'));
+  await expectText(".review-game-rows", native ? /YaneuraOu/ : /内置引擎/);
+  assert(await visible(`[data-score-source="${native ? "native" : "worker"}"] svg`));
   assert.equal(await evaluate("document.documentElement.scrollWidth <= innerWidth"), true);
 
-  await action("review-game-turning", 3);
-  await expectText(".review-position", /第 2 手/);
+  const keyPly = native ? await evaluate<number>(`Array.from(document.querySelectorAll('[data-action="review-game-turning"]'))
+    .map(button => Number(button.dataset.ply)).find(ply => ply > 1)`) : 3;
+  assert(Number.isInteger(keyPly) && keyPly > 1 && keyPly <= moves.length);
+  const beforeKey = keyPly - 1;
+  const turningPosition = new RegExp(`第 ${beforeKey} 手`);
+  await action("review-game-turning", keyPly);
+  await expectText(".review-position", turningPosition);
   await action("review-last");
-  await action("review-game-continue", 3);
+  await action("review-game-continue", keyPly);
   await expectText("#choice-title", /从此局面续弈/);
-  await expectText(".review-position", /第 2 手/);
+  await expectText(".review-position", turningPosition);
   await tap('#review-continue-form [type="submit"]');
   const continued = await wait(async () => (await invoke<string[]>("active_games"))
     .map(raw => JSON.parse(raw) as Game).find(item => item.mode === "cpu"), "new CPU continuation");
-  assert.equal(continued.continuationStart, 2);
-  assert.deepEqual(continued.moves.map(move => move.usi), moves.slice(0, 2));
+  assert.equal(continued.continuationStart, beforeKey);
+  assert.deepEqual(continued.moves.map(move => move.usi), moves.slice(0, beforeKey));
   assert.equal(continued.initial, original.initial);
   await action("return-to-replay");
   await status("complete");
-  await expectText(".review-position", /第 2 手/);
+  await expectText(".review-position", turningPosition);
   assert.equal(await count('[data-action="review-game-jump"]'), moves.length);
   assert.deepEqual(JSON.parse(await invoke<string>("read_finished_game", { id:original.id })), original);
   await action("review-back");
   await tap(`[data-action="open-record"][data-id="${original.id}"]`);
   await status("complete");
   assert.equal(await count('[data-action="review-game-jump"]'), moves.length);
-  console.log(JSON.stringify({ worker:true, offline:true, rows:moves.length, retainedBeforeResume:partial, chart:true,
-    keyMove:3, continuationStartsAfter:2, reportRestoredFromHistory:true, originalPreserved:true }));
+  console.log(JSON.stringify({ source:native ? "YaneuraOu" : "Worker", offline:true, rows:moves.length, retainedBeforeResume:partial, chart:true,
+    keyMove:keyPly, continuationStartsAfter:beforeKey, reportRestoredFromHistory:true, originalPreserved:true }));
 } finally {
   app.close();
 }
