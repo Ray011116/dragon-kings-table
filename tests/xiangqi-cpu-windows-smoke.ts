@@ -48,6 +48,11 @@ try {
   await call("Emulation.setDeviceMetricsOverride", { width: 360, height: 850, deviceScaleFactor: 1, mobile: true });
   await wait(() => evaluate("innerWidth === 360"), "360px viewport");
 
+  await click('[data-xq-cmd="undo"]');
+  assert.equal(JSON.parse(await getSlot("dragon-kings-table.variant.xiangqi")).moves.length, 0);
+  assert.equal(await text(live + " .xq-status h2"), "红方行棋");
+  await move(live, "b2", "e2");
+
   await enterCpu();
   await action("start");
   assert.equal(await evaluate("document.documentElement.scrollWidth <= innerWidth"), true);
@@ -60,6 +65,19 @@ try {
   assert.equal(await getSlot("dragon-kings-table.variant.xiangqi"), shared);
   await enterCpu();
   assert.equal(await history(), 2);
+  await action("undo");
+  assert.equal(await history(), 1);
+  assert.equal(await text(cpu + " .xq-status h2"), "等待继续电脑落子");
+  await action("back");
+  await enterCpu();
+  await sleep(400);
+  assert.equal(await history(), 1);
+  await action("continue");
+  await wait(async () => await history() === 2 && await source() === "对手 · 皮卡鱼", "explicit continuation uses real Pikafish");
+  await humanMoveThen(`document.querySelector('[data-xq-cpu="undo"]').click()`);
+  await sleep(400);
+  assert.equal(await history(), 2);
+  assert.equal(await text(cpu + " .xq-status h2"), "轮到你");
   await action("new");
   await evaluate(`document.querySelector(".xq-cpu dialog select").value = "black"`);
   await action("confirm");
@@ -97,8 +115,14 @@ try {
   await action("back");
   await enterCpu();
   assert.equal(await text(cpu + " .xq-status h2"), "和棋 · 四次重复");
+  await action("undo");
+  assert.equal(await history(), 11);
+  assert.equal(await text(cpu + " .xq-status h2"), "轮到你");
+  assert.ok((await archive()).some(row => row.moves === 12 && row.finished), "undo leaves the archived terminal record intact");
+  await move(cpu, "c7", "b9");
+  assert.equal(await text(cpu + " .xq-status h2"), "和棋 · 四次重复");
   await closeWindow(app);
-  console.log("PASS: real offline Pikafish on both seats, background/table cancellation, fourth repetition, isolated slot and SQLite");
+  console.log("PASS: offline Pikafish on both seats, single-ply undo, explicit resume, cancellation, repetition and SQLite");
 } finally {
   browser?.ws.close();
   if (app.exitCode === null) app.kill();

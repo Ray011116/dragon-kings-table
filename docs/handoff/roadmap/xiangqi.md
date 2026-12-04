@@ -151,6 +151,26 @@ Windows 原生调试版的 WebView2 离线交互用真实皮卡鱼 2026-09-06 �
 
 Android 真机的后台恢复与入库、macOS 真实引擎和正式安装包尚待验证。首版为单档，基础电脑没有难度档位。
 
+## 同屏与人机单步悔棋
+
+从「中国象棋 → 同屏对弈」或「中国象棋 → 人机对弈」点「悔棋」，每次撤回最后一着，开局无着时按钮不可用。终局可以退回上一手继续下，已经入库的棋谱仍可回看。保存成功后更新当前棋盘、手番和着法标记。旧续局直接可读，使用保留着法重建四次重复计数和单方长将历史。
+
+人机悔棋会取消旧请求，过期应手会被丢弃。若撤回的是电脑着法，点「继续电脑落子」才开始新搜索。等待状态会随人机续局保存，切桌或离开后仍然有效。撤回玩家着法时可立即另走一着。
+
+Windows x64 调试版在 360 像素 WebView2 离线窗口实测同屏悔棋、人机双方座位、等待状态重开棋桌后恢复、真实皮卡鱼继续落子、取消旧应手、第四次重复终局撤回后重现，以及已归档记录仍可查询。使用下节的官方 Pikafish 2026-09-06 Windows x86-64 universal 和同包权重，哈希与下节一致，复用单线程、16 MiB Hash 和 30,000 节点预算。悔棋界面不展示评分。专项覆盖吃子与手番恢复、长将终局复现和迟到回包。macOS、Android 真机及正式安装包尚未实测。
+
+```powershell
+$env:XIANGQI_REPLAY_BROWSER = 'C:/Program Files/Google/Chrome/Application/chrome.exe'
+pnpm exec tsx --test tests/variant-xiangqi*.test.ts
+pnpm test
+pnpm build
+pnpm tauri build --debug --no-bundle
+# 将官方 pikafish.exe 和 pikafish.nnue 放入 src-tauri/target/debug/engine/pikafish/
+pnpm exec tsx tests/xiangqi-cpu-windows-smoke.ts src-tauri/target/debug/dragon-kings-table.exe
+```
+
+专项 47 项通过，全仓 248 项通过、1 项外置 Stockfish 测试跳过。Vite 生产构建和 Tauri 调试构建通过。
+
 ## 官方引擎与权重
 
 使用官方 `Pikafish-2026-09-06` 发行版，UCI 握手返回 `Pikafish 2026-09-06`。源码固定至 `4c17cee11f888ae1d48a9494f2e2239f019f0a1f`。同一压缩包内含 Windows x86-64 和 macOS 双架构可执行文件、配套 `pikafish.nnue`、许可和使用说明。取发行包内的匹配权重，滚动更新的 `master-net` 适用于随 master 更新的构建。[官方发行页](https://github.com/official-pikafish/Pikafish/releases/tag/Pikafish-2026-09-06) · [官方源码](https://github.com/official-pikafish/Pikafish/tree/4c17cee11f888ae1d48a9494f2e2239f019f0a1f) · [权重版本说明](https://github.com/official-pikafish/Pikafish/issues/130)

@@ -27,6 +27,19 @@ test("Pikafish bestmove passes the same local legality checks as human moves", (
   assert.equal(engineMove(["bestmove b2e2", "bestmove 0000"], game), null);
 });
 
+test("CPU undo can pause even before the first move and persists only for a computer turn", () => {
+  const game = new XiangqiGame();
+  assert.ok(game.play(...parseIccs("b2e2")!));
+  const opening = game.withoutLastMove()!;
+  const raw = saveCpu({ human: "black", game: opening, waitAfterUndo: true });
+  const restored = restoreCpu(raw)!;
+  assert.equal(restored.waitAfterUndo, true);
+  assert.equal(restored.game.history.length, 0);
+  assert.equal(restored.game.position.turn, "red");
+  assert.equal(restoreCpu(saveCpu({ human: "black", game: opening }))?.waitAfterUndo, undefined);
+  assert.equal(restoreCpu(raw.replace('"human":"black"', '"human":"red"')), null);
+});
+
 test("the basic opponent returns a legal move without mutating the position, and takes an immediate win", () => {
   const opening = new XiangqiGame();
   const reply = basicMove(opening);

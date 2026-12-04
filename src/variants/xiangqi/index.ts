@@ -29,6 +29,7 @@ export function mount(root: HTMLElement, slot: Slot): () => void {
         <button type="button" class="xq-command" data-xq-cmd="daily">每日杀局</button>
         <button type="button" class="xq-command" data-xq-cmd="practice">解将与残局练习</button>
         <button type="button" class="xq-command" data-xq-cmd="rules">新手规则</button>
+        <button type="button" class="xq-command" data-xq-cmd="undo">悔棋</button>
         <button type="button" class="xq-command" data-xq-cmd="restart">重新开局</button>
       </div></header>
     <div class="xq-notice" role="alert" hidden><span></span>
@@ -101,6 +102,7 @@ export function mount(root: HTMLElement, slot: Slot): () => void {
     const checked = inCheck(board, turn);
     const targets = new Set(selected === null ? [] : Array.from(legalMoves(position, selected), move => move[1]));
     const last = history.at(-1)?.move;
+    find<HTMLButtonElement>('[data-xq-cmd="undo"]').disabled = blocked || !last;
     notice.hidden = !problem;
     find(".xq-notice span").textContent = problem === "invalid" ? "存档格式或着法无效，请重新开局以覆盖旧档。" :
       problem === "read" ? "暂时无法读取本局，可重试读取。" : problem === "write" ? "本局尚未保存。离开前请重试。" : "";
@@ -158,6 +160,17 @@ export function mount(root: HTMLElement, slot: Slot): () => void {
         view.hidden = false;
         button.focus();
       });
+    } else if (command === "undo") {
+      const previous = game.withoutLastMove();
+      if (previous && save(previous)) {
+        game = previous;
+        selected = null;
+        cursor = 64;
+        feedback = "已撤回最后一手。";
+      } else if (previous) {
+        feedback = "悔棋保存失败，棋局仍停在当前一手。请重试。";
+      }
+      render();
     } else if (command === "restart") dialog.showModal();
     else if (command === "cancel") dialog.close();
     else if (command === "confirm") {

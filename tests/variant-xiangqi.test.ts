@@ -143,6 +143,12 @@ test("unilateral continuous check loses when the same position occurs for the fo
     play(game, "e2", "d2"); play(game, "d0", "e0");
   }
   assert.deepEqual(game.result, { reason: "perpetual", winner: "black" });
+  const previous = game.fork().withoutLastMove()!;
+  assert.equal(previous.result, null);
+  assert.equal(previous.position.turn, "black");
+  assert.equal(previous.history.length, 11);
+  play(previous, "d0", "e0");
+  assert.deepEqual(previous.result, game.result);
 });
 
 test("the perpetual-check penalty also applies to Black", () => {
@@ -176,6 +182,21 @@ test("valid captures, side to move, and the move record round trip", () => {
   assert.ok(!restored.play(at("a6"), at("a5")));
   play(restored, "a0", "b0");
   assert.equal(restored.history[1]?.text, "车1平2");
+});
+
+test("undo restores the captured piece, side to move, and previous notation after a round trip", () => {
+  const game = new XiangqiGame();
+  assert.equal(game.withoutLastMove(), null);
+  play(game, "b7", "b0");
+  const before = game.serialize();
+  play(game, "a0", "b0");
+  const previous = restore(game.withoutLastMove()!.serialize())!;
+  assert.equal(previous.serialize(), before);
+  assert.equal(previous.position.turn, "black");
+  assert.deepEqual(previous.position.board[at("b0")], { kind: "cannon", side: "red" });
+  assert.deepEqual(previous.position.board[at("a0")], { kind: "chariot", side: "black" });
+  assert.equal(previous.history.at(-1)?.text, "炮八进七");
+  assert.equal(game.history.length, 2);
 });
 
 test("version, structure, coordinates, turn and legality are checked on restore", () => {
