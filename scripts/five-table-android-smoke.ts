@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { setTimeout as sleep } from "node:timers/promises";
-import { Square } from "../src/shogi";
+import { commitMove, createGame, endGame, findLegalMove, positionOf } from "../src/game";
+import { BLACK, WHITE, Square } from "../src/shogi";
 import { connectToApp, openPort, wait } from "./windows-app-test";
 
 const [adbPath, serial, packageName, activityOverride] = process.argv.slice(2);
@@ -40,7 +41,7 @@ async function tap(selector: string) {
   const point = await wait(() => web!.evaluate<{ x: number; y: number } | false>(`(() => {
     const element = document.querySelector(${JSON.stringify(selector)});
     if (!element || element.disabled || !element.getClientRects().length) return false;
-    element.scrollIntoView({block: "nearest"});
+    element.scrollIntoView({block: "center"});
     const {left, top, width, height} = element.getBoundingClientRect();
     const x = left + width / 2;
     const y = top + height / 2;
@@ -262,6 +263,29 @@ try {
   assert.equal(await web!.count('[data-action="training-open"][data-id="opening-against-fourth-file"]'), 1);
   await tap('[data-action="training-open"][data-id="tactic-interpose"]');
   await matchText("main h1", /合驹解王手/, "shogi tutorial available");
+  back();
+  await page("lessons", "shogi");
+  let reviewGame = createGame({ mode: "local", human: BLACK, level: "normal", timed: false });
+  for (const notation of ["7g7f", "3c3d", "2g2f"]) {
+    const position = positionOf(reviewGame);
+    reviewGame = commitMove(reviewGame, position, findLegalMove(position, notation)!, 0)!;
+  }
+  const record = endGame(reviewGame, { winner: WHITE, reason: "resign" }, 0);
+  await web!.evaluate(`window.__TAURI_INTERNALS__.invoke("save_game", {
+    snapshot: ${JSON.stringify(JSON.stringify(record))}, expectedRevision: -1
+  })`);
+  await tap('.desk-bottom [data-route="history"]');
+  await tap('[data-action="open-record"]');
+  await tap('[data-action="review-next"]');
+  await tap('[data-action="review-analyze"]');
+  await matchText(".review-evaluation", /先手视角[\s\S]*内置引擎/, "Android Shogi replay advice");
+  await tap('[data-action="review-candidate"][data-candidate="0"]');
+  await matchText(".review-position", /第 2 手/, "recommendation opens a branch");
+  await tap('[data-action="review-undo"]');
+  await matchText(".review-position", /第 1 手/, "trial undo returns to its starting position");
+  back();
+  await wait(() => visible('[data-action="review-try"]'), "Android Back returns to the main record");
+  await matchText(".review-position", /第 1 手/, "main record remains at original ply");
 
   console.log(JSON.stringify({ offlineWebView: true, viewport, deskNames: true,
     languages: ["zh-CN", "ja", "en"], defaultDeskSurvivesRestart: true,

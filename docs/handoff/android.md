@@ -8,6 +8,8 @@
 - 日麻验证三种赛制的选择入口、半庄开局和每日何切作答。手机真机、正式升级与原生棋类引擎性能仍待单独复验。
 - [回归脚本](../../scripts/five-table-android-smoke.ts)使用独立测试档案，自清空的调试应用或独立 QA 包启动。命令参数依次为 adb 路径、设备序列号、包名和可选 Activity。
 
+同一模拟器另用 `6bd81dc` 的标准 ARM64 APK 通过将棋复盘的离线 Worker 分析，核对先手视角、采用推荐、撤回试走及原谱返回手数。标准包的 Stockfish 能力查询返回 `false`。该 APK 的 SHA-256 为 `10a177fb63c165ccc1235d860af9582a052927452e8415e39b8bcb4bc6f60165`。
+
 ## 五棋桌真机验收
 
 2026-12-04，PNM-AN10、ARM64，竖屏 WebView 为 360 × 806 CSS px，应用提交 `1b3ef83`，独立 Debug QA 包 `com.ray011116.dragon_kings_table.qa`。使用 USB 串行验收，WebView 模拟离线。
@@ -59,7 +61,7 @@ pnpm tauri android build --debug --target aarch64 --apk
 
 ### IPC 与复用
 
-- `invoke<boolean>("chess_stockfish_available")` 查询当前是否能定位引擎。普通 Android 构建返回 `false`。ARM64 预览检查安装路径、执行权限及页大小。Windows/macOS 查询既有的用户引擎目录和应用资源路径。查询本身不启动进程，调用方仍需处理实际搜索失败。
+- `invoke<boolean>("chess_stockfish_available")` 查询当前是否能定位引擎。普通 Android 构建返回 `false`。ARM64 预览检查设备首选 ABI、安装路径、执行权限及页大小。Windows/macOS 查询既有的用户引擎目录和应用资源路径。查询本身不启动进程，调用方仍需处理实际搜索失败。
 - `invoke<string[]>("chess_review_search", { initialFen, moves, searchMove })` 支持现有分析、人机和逐手对照调用。可省略 `searchMove`。输入是起始 FEN 和 UCI 坐标着法历史。现有预算为单线程、16 MiB 哈希、MultiPV 1、30,000 节点，评分按当前行棋方解释。并发 Stockfish 请求沿用单进程限制。Android 业务入口由棋桌接线后开放。
 - Kotlin 的 `installedProgram` 可供其他固定名的 APK 原生程序复用。现有 Rust UCI 进程管理可供 Pikafish 使用，象棋适配器继续负责 ICCS 和权重。KataGo 可共享安装路径与子进程退出清理，仍用带请求 ID 的 JSON 分析协议。需要独立权重或配置的引擎可按版本和哈希把数据放在应用缓存内，沿用将棋权重准备的做法。 [Kotlin 桥](../../src-tauri/android/AndroidEnginePlugin.kt) · [Rust 定位](../../src-tauri/src/android_engine.rs) · [UCI 进程](../../src-tauri/src/usi.rs)
 
@@ -69,4 +71,6 @@ pnpm tauri android build --debug --target aarch64 --apk
 
 Windows WebView2 以官方 Stockfish 19 通过原生 IPC 回归，覆盖缺文件时报错、复制引擎后能力变更、黑方一步杀、限定着法和删除引擎后降级。前端编译通过，TypeScript 测试 244 项通过、1 项条件跳过，Rust 测试 26 项通过。
 
-Windows 测试命令为 `pnpm exec tsx scripts/chess-stockfish-windows-smoke.ts <官方 stockfish.exe 路径>`。Android 由统筹串行验证。普通 APK 检查能力查询为 `false`、基础电脑可应手。4 KiB 页 ARM64 设备上的预览 APK 检查能力查询为 `true`、冷启动 UCI、断网搜索及杀进程后重新启动。用标准起局与 `["f2f3","e7e5","g2g4"]` 检查黑方 `mate +1` 和 `bestmove d8h4`，再以 `searchMove: "a7a6"` 检查限定搜索返回 `bestmove a7a6`。真机和模拟器运行结果待补。 [Windows IPC 回归](../../scripts/chess-stockfish-windows-smoke.ts)
+Android 17 x86_64 模拟器通过 ARM64 转译成功安装预览包，原生目录里有可执行文件，但该 ELF 在转译下直接运行返回 139。预览只在首选 ABI 为 `arm64-v8a` 且页大小为 4 KiB 的设备启用。在这类实体设备补测冷启动 UCI、断网推荐、限定搜索、杀进程后重新启动，以及应用内对弈和复盘。普通包已验证能力查询返回 `false`，四桌基础 CPU 可用。
+
+含 ABI 检查的 Stockfish 预览在同一模拟器安装通过，能力查询返回 `false`。Windows 与 Android 的验证脚本分别为 `pnpm exec tsx scripts/chess-stockfish-windows-smoke.ts <官方 stockfish.exe 路径>` 与 `pnpm exec tsx scripts/android-engine-ipc-smoke.ts <adb> <序列号> <包名> stockfish <available 或 absent>`。

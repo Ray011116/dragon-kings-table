@@ -12,14 +12,16 @@ Use the table name in the desktop sidebar or the phone’s top bar to switch gam
 | Table | Play | Practice |
 | --- | --- | --- |
 | Shogi | Local two-player and CPU | Tsume, daily puzzles, endgames, rules, tactics, Mino castle and an opening against fourth-file rook |
-| Go | Local 9×9, 13×13 and 19×19, plus 9×9 CPU | Liberties, captures, eyes, ko, passing and dead-stone confirmation |
+| Go | Local and CPU play on 9×9, 13×13 and 19×19 | Liberties, captures, eyes, ko, passing and dead-stone confirmation |
 | Chess | Local two-player and CPU | Checkmate and endgame exercises, castling, en passant and promotion |
 | Xiangqi | Local two-player and CPU | Daily mates, checks and endgames, and interactive beginner rules |
-| Riichi mahjong | One East 1 hand against three local CPUs | Discard and call exercises, plus interactive lessons on discards, riichi and furiten |
+| Riichi mahjong | East 1, an East match, or an East–South half game against three local CPUs | Daily discard puzzle, offline discard and call exercises, and beginner rules |
 
-Use **保存本局棋谱** for an in-progress snapshot and **本桌棋谱** to replay local records. Completed games are archived automatically. The library accepts PGN for chess, a documented SGF mainline subset for Go, and ICCS coordinate moves for xiangqi. Riichi replays show the East player's information at each decision. Desktop chess replay can analyze a position with a local Stockfish executable. See the [library and review handoff](docs/handoff/roadmap/library-and-review.md) for setup, supported import formats, verification and macOS follow-up.
+Shogi, Go, chess and xiangqi offer single-move undo in local and CPU play. If undo returns to the computer's turn, resume explicitly. Each of the four tables offers CPU difficulty settings.
 
-Desktop replay can also analyze Go with KataGo and xiangqi with Pikafish. The engine and its weights are local resources. Each replay displays its engine path when the files are missing. See the [KataGo setup](docs/handoff/roadmap/go.md) and [Pikafish setup](docs/handoff/roadmap/xiangqi.md).
+Use **保存本局棋谱** for an in-progress snapshot and **本桌棋谱** to replay local records. Completed games are archived automatically. The library accepts PGN or FEN for chess, a documented SGF mainline subset for Go, and ICCS moves for xiangqi. Riichi replays show the human player's information at each decision. Shogi, Go, chess and xiangqi let you choose either side against a computer from a replay position, then return to the original game. [Library and review handoff](docs/handoff/roadmap/library-and-review.md)
+
+Desktop replay can analyze chess with Stockfish, Go with KataGo, and xiangqi with Pikafish. Go and xiangqi also offer position analysis and legal recommendations in local and CPU play. The engine and its weights are local resources. [KataGo setup](docs/handoff/roadmap/go.md) · [Pikafish setup](docs/handoff/roadmap/xiangqi.md)
 
 Desktop CPU play uses local Stockfish, KataGo and Pikafish for chess, Go and xiangqi. Android uses built-in offline opponents for these three games. The app identifies the active opponent. Local and CPU games have separate resume slots for shogi, chess, Go and xiangqi.
 
@@ -37,7 +39,7 @@ In local history, use the star beside a record to favorite it and combine the fa
 
 An in-place upgrade on an ARM64 Android phone preserved existing history, cached daily puzzles, and practice progress. The phone test also covered changing favorites from history and replay, rotating with a filter applied, restarting with favorites saved, and restoring a deleted test record and its favorite marker.
 
-On Windows and macOS, **分析当前局面** in replay shows the position score from the first player's perspective or a forced-mate result. YaneuraOu can return up to three candidate lines. The built-in engine gives one suggested move when YaneuraOu is unavailable. Select a line to try it in a separate variation. Analysis follows the current position until you stop it or leave replay. This works both on local records and on imported KIF or CSA records.
+**分析当前局面** in Shogi replay shows the position score from the first player's perspective or a forced-mate result. Desktop YaneuraOu offers up to three candidate lines. Android offers one recommendation from the offline Worker or the optional native engine. Select a line to try it, or undo the last move of a variation. Continuing against the CPU carries the preceding move history into repetition and perpetual-check rulings. [Shogi handoff](docs/handoff/roadmap/shogi.md)
 
 Shogi practice includes 30 original tsume puzzles, five CPU endgame positions, four interactive rules lessons, and six tactics and opening lessons. Tsume practice verifies forced mates, offers hints and a move-by-move answer, and accepts valid alternative solutions. The app saves completion locally and upgrades existing match archives in place. [Shogi curriculum](docs/handoff/roadmap/shogi-curriculum.md)
 
