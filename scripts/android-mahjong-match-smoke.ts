@@ -96,7 +96,31 @@ try {
     key("BACK");
     await wait(() => visible(".record-library"), "return to archive");
   }
-  console.log("PASS Mahjong formats, settlement resume, dealer rotation, native CPU turn, final ranking and both archived replays");
+
+  await play();
+  await cmd("new");
+  await app.input("[data-mj-initial-seat]", "2");
+  const beforeWest = await save();
+  await cmd("start:south");
+  await expectText(".mj-confirm", /起始座位为西家/);
+  await cmd("cancel");
+  assert.equal(await save(), beforeWest);
+  await cmd("new");
+  await app.input("[data-mj-initial-seat]", "2");
+  await cmd("start:south");
+  await cmd("confirm-start");
+  await expectText(".mj-seat-0 .mj-seat-head", /西家你/);
+  await match(state => {
+    const hands = state.hands as { turns: unknown[] }[];
+    return state.version === 3 && state.initialSeat === 2 && hands[0]!.turns.length > 0;
+  });
+  await desk("shogi");
+  const westSave = await save();
+  await desk("mahjong");
+  await tap('main [data-action="desk-resume"]');
+  await expectText(".mj-seat-0 .mj-seat-head", /西家你/);
+  assert.equal(JSON.parse((await save())!).initialSeat, JSON.parse(westSave!).initialSeat);
+  console.log("PASS Mahjong formats, West-seat opening, save retention, dealer rotation, CPU turn, ranking and both archived replays");
 } finally {
   app.close();
 }
