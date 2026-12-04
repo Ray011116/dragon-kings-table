@@ -81,6 +81,50 @@ test("Mino castle lesson starts from a legal opening and assembles the king, sil
   }
 });
 
+test("high Mino develops an existing Mino and blocks the bishop when a knight drop threatens", () => {
+  const lesson = lessons.find(item => item.id === "opening-high-mino")!;
+  assert.equal(lesson.steps.length, 5);
+  const play = (position: Position, usi: string) => {
+    const move = findLegalMove(position, usi);
+    assert(move, usi);
+    return afterMove(position, move);
+  };
+  const prefix = ["7g7f", "3c3d", "6g6f", "8c8d", "2h6h", "8d8e", "5i4h", "6a5b", "4h3h", "5a4b",
+    "3h2h", "4b3b", "3i3h", "7c7d", "6i5h", "5c5d"];
+  const mino = prefix.reduce(play, readPosition(InitialPositionSFEN.STANDARD));
+  let position = mino;
+  const quiet = lesson.steps.slice(0, 4);
+  assert.deepEqual(quiet.map(step => step.accepted), [["4g4f"], ["5h4g"], ["3g3f"], ["2i3g"]]);
+  for (const step of quiet) {
+    assert.equal(position.sfen, step.initial);
+    position = play(position, step.accepted[0]!);
+    if (step.reply) position = play(position, step.reply);
+  }
+  for (const [file, rank, type] of [[2, 8, "king"], [3, 8, "silver"], [4, 9, "gold"], [6, 8, "rook"]] as const) {
+    const square = new Square(file, rank);
+    assert.equal(position.board.at(square)?.color, BLACK);
+    assert.equal(position.board.at(square)?.type, type);
+    assert.equal(mino.board.at(square)?.type, type);
+  }
+  assert.equal(mino.board.at(new Square(5, 8))?.type, "gold");
+  assert.equal(position.board.at(new Square(5, 8)), null);
+  assert.equal(position.board.at(new Square(4, 7))?.type, "gold");
+  assert.equal(position.board.at(new Square(3, 7))?.type, "knight");
+
+  const defense = lesson.steps[4]!;
+  const urgent = readPosition(defense.initial);
+  assert(defense.mistake);
+  const deferred = play(play(urgent, defense.mistake.usi), "N*3f");
+  assert(deferred.checked);
+  assert.equal(findLegalMove(deferred, "3g3f"), undefined);
+  const block = play(urgent, defense.accepted[0]!);
+  const pawnCapture = play(play(block, "N*3f"), "3g3f");
+  assert.equal(pawnCapture.hand(BLACK).count("knight"), 1);
+  const raisedGold = play(play(block, "5e4f"), "5h4g");
+  const goldCapture = play(play(raisedGold, "N*3f"), "4g3f");
+  assert.equal(goldCapture.hand(BLACK).count("knight"), 1);
+});
+
 test("fourth-file rook lesson derives its four frames from a legal opening and both plans are playable", () => {
   const lesson = lessons.find(item => item.id === "opening-against-fourth-file")!;
   function follow(initial: Position, moves: readonly string[]) {
