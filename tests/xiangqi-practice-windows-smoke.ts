@@ -16,7 +16,7 @@ try {
   const live = ".xq-table:not([hidden])";
   const practice = ".xq-practice";
   const action = (name: string) => click(`${practice} [data-xq-practice="${name}"]`);
-  const feedback = () => text(practice + " .xq-hint");
+  const feedback = () => text(practice + " [data-xq-practice-feedback]");
   const point = (root: string, square: string) => click(`${root} [data-xq-point="${iccsPoint(square)}"]`);
   async function move(root: string, from: string, to: string) {
     await point(root, from);
@@ -103,6 +103,32 @@ try {
   await move(practice, "e5", "e8");
   assert.match((await feedback())!, /答对了.*将死/);
   assert.equal(await evaluate("document.documentElement.scrollWidth <= innerWidth"), true);
+
+  await chooseExercise("opening");
+  assert.match(await text(practice + " h2") ?? "", /中炮对屏风马/);
+  assert.match(await text(practice + " .xq-round") ?? "", /1 \/ 6 手 · 红方/);
+  await move(practice, "b2", "e2");
+  assert.match((await feedback())!, /左炮平中也能形成中炮.*右车走二路/);
+  assert.match(await text(practice + " .xq-round") ?? "", /1 \/ 6 手 · 红方/);
+  await action("answers");
+  assert.match(await text(practice + " .xq-record") ?? "", /炮二平五.*中兵/);
+  for (const [from, to, explanation] of [
+    ["h2", "e2", /炮二平五.*中路|炮二平五.*中卒/],
+    ["h9", "g7", /马8进7.*护住中卒/],
+    ["h0", "g2", /马二进三.*腾出了车位/],
+    ["i9", "h9", /车9平8.*炮挡在前面/],
+    ["i0", "h0", /车一平二.*沿线瞄住黑炮/],
+    ["b9", "c7", /马2进3.*两匹正马/],
+  ] as const) {
+    await move(practice, from, to);
+    assert.match((await feedback())!, explanation);
+  }
+  assert.equal(await count(practice + " .xq-point:disabled"), 90);
+  assert.match(await text(practice + " .xq-round") ?? "", /练习完成/);
+  assert.equal(await evaluate("document.documentElement.scrollWidth <= innerWidth"), true);
+  await action("retry");
+  assert.match(await text(practice + " .xq-round") ?? "", /1 \/ 6 手 · 红方/);
+  assert.equal(await text(`${practice} [data-xq-point="${iccsPoint("h2")}"]`), "炮");
   await action("return");
   assert.equal(await count(practice), 0);
   assert.equal(await slot(), current);
@@ -163,7 +189,7 @@ try {
   assert.deepEqual(await archived(), [current]);
   assert.equal(await slot(), current);
   await closeWindow(app);
-  console.log("PASS: offline 320px three-move mate and rule lessons, existing drills and daily, unchanged live slot and SQLite archive");
+  console.log("PASS: offline 320px opening lesson and rule lessons, existing mate drills and daily, unchanged live slot and SQLite archive");
 } finally {
   browser?.ws.close();
   if (app.exitCode === null) app.kill();

@@ -1,18 +1,21 @@
 import { iccsPoint } from "./record";
 import { assessCheck, checkingMateMoves } from "./mate-drill";
-import { XiangqiGame, afterLegalMove, inCheck, legalMoves, mateInOne, type Move, type Piece, type Position } from "./rules";
+import { openingLesson, playOpeningStep } from "./opening-lesson";
+import { XiangqiGame, afterLegalMove, inCheck, legalMoves, mateInOne, opening, type Move, type Piece, type Position } from "./rules";
 
-export type Exercise = "defend" | "mate" | "three-mate";
-export type Phase = "defend" | "first-check" | "finish" | "attack" | "solved" | "retry";
+export type Exercise = "defend" | "mate" | "three-mate" | "opening";
+export type Phase = "defend" | "first-check" | "finish" | "attack" | "opening" | "solved" | "retry";
 export const threeMateLimit = 3;
 
 export const exerciseTitle: Record<Exercise, string> = {
   defend: "解炮将并吃炮",
   mate: "车先将，兵马收官",
   "three-mate": "三步连将 · 兵马逼将",
+  opening: "中炮对屏风马",
 };
 
 export function exercisePosition(exercise: Exercise): Position {
+  if (exercise === "opening") return opening();
   const board = Array<Piece | null>(90).fill(null);
   if (exercise === "three-mate") {
     board[iccsPoint("d0")] = { side: "red", kind: "general" };
@@ -46,7 +49,7 @@ function forcedReply(position: Position): Move | undefined {
   return mateInOne(afterLegalMove(position, reply)).length ? reply : undefined;
 }
 
-export function exerciseAnswers(exercise: Exercise, position: Position, phase: Phase, remaining = threeMateLimit): Move[] {
+export function exerciseAnswers(exercise: Exclude<Exercise, "opening">, position: Position, phase: Phase, remaining = threeMateLimit): Move[] {
   if (exercise === "defend") return [...legalMoves(position)].filter(move => move[1] === iccsPoint("e7"));
   if (exercise === "three-mate") return checkingMateMoves(position, remaining);
   if (phase === "finish") return mateInOne(position);
@@ -59,7 +62,7 @@ export class ExerciseGame {
 
   constructor(readonly exercise: Exercise) {
     this.game = new XiangqiGame(exercisePosition(exercise));
-    this.phase = exercise === "defend" ? "defend" : exercise === "three-mate" ? "attack" : "first-check";
+    this.phase = exercise === "mate" ? "first-check" : exercise === "three-mate" ? "attack" : exercise;
   }
 
   get redMovesLeft(): number {
@@ -98,6 +101,11 @@ export class ExerciseGame {
 
   play(move: Move): { legal: boolean; text: string } {
     if (this.phase === "solved" || this.phase === "retry") return { legal: false, text: "请重试练习。" };
+    if (this.phase === "opening") {
+      const result = playOpeningStep(this.game, move);
+      if (this.game.history.length === openingLesson.length) this.phase = "solved";
+      return result;
+    }
     if (!this.game.play(...move)) return { legal: false, text: this.phase === "defend" ?
       "此步不合法。红方被将军，必须先解除黑炮的威胁。" : "此步不合法，请选择标记的落点。" };
     const notation = this.game.history.at(-1)!.text;

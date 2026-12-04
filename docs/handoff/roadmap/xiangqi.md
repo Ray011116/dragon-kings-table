@@ -133,6 +133,28 @@ pnpm tauri build --debug --no-bundle
 pnpm exec tsx tests/xiangqi-practice-windows-smoke.ts src-tauri/target/debug/dragon-kings-table.exe
 ```
 
+### 中炮对屏风马入门
+
+从「中国象棋 → 同屏对弈 → 解将与残局练习」的「选择练习」打开「中炮对屏风马」。学员从标准开局交替走红、黑两方，棋盘显示当前手番、合法落点和上一着。六手走法为 `h2e2 h9g7 h0g2 i9h9 i0h0 b9c7`。走法可见于陈孝坤对傅光明的全国象棋团体锦标赛棋谱。 [对局棋谱](https://www.xqipu.com/qipu/6cfd2249-7993-47bc-93b5-8b8b917c319a)
+
+红炮平中借己方中兵压住黑方中卒。黑方两匹正马从两翼护中卒，跳马也给角车腾出底线格。红车利用炮马让出的二路瞄住黑炮，黑车先平到八路准备接应，等炮调整后再争取向前活动。课程只演示这一条起手顺序。左炮平中、黑方另一匹正马先跳等走法同样合法，试走时会说明它们为何进入另一条出子顺序，并保留当前练习局面供继续尝试。教学用语参考世界象棋联合会刊载的开局教学例子，所有着法及控制点由本桌规则验证。 [开局教学参考](https://www.wxf-xiangqi.org/images/hangzhou-chess/2022_47_guo_baocheng_.pdf#page=11)
+
+无需联网或引擎。结束后可重试或返回原对局，课程进度留在当前画面。每日一步杀、三步杀和旧解将继续从原入口打开。
+
+Windows x64 Tauri 调试版在 320 像素 WebView2 断网窗口走完六手，验证了合法变着反馈、查看答案、重试及返回后的选中棋子、续局和 SQLite 原谱。象棋专项 54 项通过，全仓 322 项通过、1 项外置 Stockfish 测试跳过，Vite 生产构建通过。Android 真机、macOS 和正式安装包未测。
+
+```powershell
+$testChrome = 'C:/Program Files/Google/Chrome/Application/chrome.exe'
+$env:XIANGQI_REPLAY_BROWSER = $testChrome
+$env:GO_ANDROID_BROWSER = $testChrome
+$env:CHESS_ANDROID_BROWSER = $testChrome
+pnpm exec tsx --test tests/variant-xiangqi*.test.ts
+pnpm test
+pnpm build
+pnpm tauri build --debug --no-bundle
+pnpm exec tsx tests/xiangqi-practice-windows-smoke.ts src-tauri/target/debug/dragon-kings-table.exe
+```
+
 ## 阶段 4 · 新手规则
 
 入口为「中国象棋 → 新手规则」。用选择器在三道原创小局面间切换。先选指定红子，再点落点。错着保留原题，可看原因后继续尝试，或点「重试」回到题首。正确着法在棋盘上实际走出，并用同一套桌规验证。课程与每日杀局、解将与残局练习共用桌内练习挂载和返回流程，课程状态留在当前画面。
