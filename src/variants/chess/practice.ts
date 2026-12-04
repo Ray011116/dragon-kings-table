@@ -13,8 +13,13 @@ interface ExerciseText {
 
 export type Exercise = ExerciseText & (
   { goal: "mate" | "promote" | "castle" | "en-passant" | "promotion" } |
-  { goal: "fork" | "pin"; target: Square }
+  { goal: "fork" | "pin"; target: Square } |
+  { goal: "king-pawn"; answers: readonly string[]; demonstration: {
+    moves: readonly string[]; guide: string; conclusion: string;
+  } }
 );
+
+const kingPawnLayout = "4k3/8/8/4K3/4P3/8/8/8";
 
 export const exercises: readonly Exercise[] = [
   {
@@ -61,6 +66,36 @@ export const exercises: readonly Exercise[] = [
     explanation: "任一辆白车走到 e1，都会把 e7 黑马夹在白车和 e8 黑王之间。黑马跳开会暴露黑王，所以任何马着都不合法。",
     misses: { a1a7: "白车在 a7 攻击黑马，但黑王在 e8。车、马、王没有排成一线，黑马可以跳到 c6。" },
   },
+  {
+    title: "残局 · 王兵对王（白先例胜）",
+    fen: kingPawnLayout + " w - - 0 1",
+    goal: "king-pawn",
+    answers: ["e5d6", "e5e6", "e5f6"],
+    instruction: "白方先走。先把白王送到能护送 e4 兵升变的关键格，只试第一手。",
+    hint: "兵在第四横线，白王抢到它前方两横线的 d6、e6 或 f6 就能保住胜势。",
+    explanation: "Ke6 让两王在 e 线上隔一格对峙，轮到黑王让路，这叫取得对王。Kd6 和 Kf6 也直接占住关键格，保留白方胜势。",
+    misses: { e5d5: "Kd5 给兵让出了 e5，但黑王可以走 Kd7 取得对王，白方无法强制升变。" },
+    demonstration: {
+      moves: ["e5e6", "e8d8", "e6f7", "d8d7", "e4e5", "d7d8", "e5e6", "d8c7", "e6e7", "c7d7", "e7e8q"],
+      guide: "示范由 Ke6 取得对王。黑王让到 d8 后，白王绕到 f7，保护兵的最后两格。",
+      conclusion: "例胜。白兵升后，黑王无法吃掉新后，白方进入王后对王的胜势。",
+    },
+  },
+  {
+    title: "残局 · 王兵对王（黑先例和）",
+    fen: kingPawnLayout + " b - - 0 1",
+    goal: "king-pawn",
+    answers: ["e8e7"],
+    instruction: "棋子位置相同，改由黑方先走。让黑王取得对王、守住和棋，只试第一手。",
+    hint: "在 e 线上与白王隔一格相对，让白方先挪开。",
+    explanation: "Ke7 让两王在 e 线上隔一格对峙，这次轮到白方走。黑王可以随白王换边重新对王，挡在兵的前方。",
+    misses: { e8d7: "Kd7 看似靠近白兵，却让白王从另一侧走 Kf6 占住关键格，黑方失去和棋。" },
+    demonstration: {
+      moves: ["e8e7", "e5d5", "e7d7", "e4e5", "d7e7", "e5e6", "e7e8", "d5d6", "e8d8", "e6e7", "d8e8", "d6e6"],
+      guide: "白王移到 d5，黑王跟到 d7 再次对王。白兵一路推进，黑王挡在升变格 e8。",
+      conclusion: "例和。黑王没有被将军，但所有落点都被白王或白兵控制，形成逼和。",
+    },
+  },
 ];
 
 function winsQueenWithFork(position: Chess, move: Move, target: Square): boolean {
@@ -92,6 +127,7 @@ function meetsGoal(exercise: Exercise, move: Move, position: Chess): boolean {
   if (exercise.goal === "promotion") return move.isPromotion();
   if (exercise.goal === "fork") return winsQueenWithFork(position, move, exercise.target);
   if (exercise.goal === "pin") return pinsKnightToKing(position, move, exercise.target);
+  if (exercise.goal === "king-pawn") return exercise.answers.includes(move.lan);
   return (move.promotion === "q" || move.promotion === "r") && position.moves().length > 0;
 }
 
@@ -102,10 +138,15 @@ export function solutions(exercise: Exercise): string[] {
 
 export class Practice {
   readonly position: Chess;
+  readonly demonstration: readonly Move[];
   attempt: { move: Move; solved: boolean; feedback: string } | null = null;
 
   constructor(readonly exercise: Exercise) {
     this.position = new Chess(exercise.fen);
+    if (exercise.goal === "king-pawn") {
+      const demo = new Chess(exercise.fen);
+      this.demonstration = exercise.demonstration.moves.map(move => demo.move(move));
+    } else this.demonstration = [];
   }
 
   play(move: Move): boolean {

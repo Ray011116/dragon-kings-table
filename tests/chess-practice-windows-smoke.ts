@@ -14,8 +14,10 @@ try {
   const { click, evaluate, text, count, call } = browser;
   const practice = ".ch-practice[open]";
   const feedback = practice + " [data-practice-feedback]";
+  const demoConclusion = practice + " [data-practice-demo-conclusion]";
   const slot = 'localStorage.getItem("dragon-kings-table.variant.chess")';
   const action = (key: string) => click(practice + ' [data-practice="' + key + '"]');
+  const cellLabel = (square: string) => evaluate<string>(`document.querySelector(${JSON.stringify(practice + ` [data-chess-square="${square}"]`)}).ariaLabel`);
 
   async function move(from: string, to: string, root = ".chess-table") {
     await click(root + ' [data-chess-square="' + from + '"]');
@@ -94,10 +96,46 @@ try {
   assert.match((await text(feedback))!, /Rhe1.*达成/);
   await action("solution");
   assert.match((await text(practice + " [data-practice-answer]"))!, /Rae1、Rhe1.*会暴露黑王/s);
+
+  await choose(5);
+  await move("e5", "d5", practice);
+  assert.match((await text(feedback))!, /Kd5.*Kd7.*对王/);
+  await action("retry");
+  await move("e5", "d6", practice);
+  assert.match((await text(feedback))!, /Kd6.*达成/);
+  await action("solution");
+  assert.match((await text(practice + " [data-practice-answer]"))!, /Kd6、Ke6、Kf6/);
+  await action("demo");
+  assert.match((await text(practice + " .ch-panel"))!, /固定示范/);
+  assert.match(await cellLabel("e5"), /白方王/);
+  await move("e5", "d6", practice);
+  assert.match((await text(feedback))!, /示范起始局面/);
+  await action("demo-next");
+  assert.match((await text(feedback))!, /第 1 手.*Ke6/);
+  for (let i = 1; i < 11; i++) await action("demo-next");
+  assert.match((await text(demoConclusion))!, /例胜.*升后/);
+  assert.match(await cellLabel("e8"), /白方后/);
+  await action("demo-prev");
+  assert.match(await cellLabel("e7"), /白方兵/);
+  await action("demo-exit");
+  assert.match((await text(feedback))!, /Kd6.*达成/);
+
+  await choose(6);
+  assert.match((await text(feedback))!, /黑方行棋/);
+  await move("e8", "d7", practice);
+  assert.match((await text(feedback))!, /Kd7.*Kf6.*关键格/);
+  await action("retry");
+  await move("e8", "e7", practice);
+  assert.match((await text(feedback))!, /Ke7.*达成/);
+  await action("demo");
+  for (let i = 0; i < 12; i++) await action("demo-next");
+  assert.match((await text(demoConclusion))!, /例和.*逼和/);
+  assert.match(await cellLabel("e8"), /黑方王/);
   assert.equal(await evaluate(`(() => {
     const dialog = document.querySelector(${JSON.stringify(practice)});
     return innerWidth === 360 && dialog.scrollWidth <= dialog.clientWidth && dialog.getBoundingClientRect().right <= innerWidth;
   })()`), true, "360px training dialog has no horizontal overflow");
+  assert.equal(await evaluate(slot), current);
   await call("Emulation.clearDeviceMetricsOverride");
   await action("close");
   assert.match((await text(".ch-status"))!, /第 1 手/);
@@ -112,6 +150,9 @@ try {
   await click('[data-chess-cmd="branch"]');
   await move("c7", "c5");
   await open();
+  await choose(6);
+  await action("demo");
+  await action("demo-next");
   await action("close");
   assert.match((await text(".ch-variation"))!, /c5/);
   await click('[data-chess-cmd="mainline"]');
@@ -119,7 +160,7 @@ try {
   assert.match((await text(".ch-status"))!, /第 2 手/);
   assert.equal(await evaluate(slot), current);
   await closeWindow(app);
-  console.log("PASS: five offline exercises, fork and pin alternatives and feedback at 360px, live cursor and archived branch isolation");
+  console.log("PASS: seven offline exercises, king-and-pawn mistakes, opposition, promotion and stalemate, 360px viewport, live and archived state isolation");
 } finally {
   browser?.ws.close();
   if (app.exitCode === null) app.kill();

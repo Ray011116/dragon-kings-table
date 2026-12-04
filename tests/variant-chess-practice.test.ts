@@ -12,10 +12,10 @@ function move(session: Practice, lan: string) {
 test("every exercise starts legally and has at least one accepted solution", () => {
   for (const exercise of exercises) {
     const position = new Chess(exercise.fen);
-    const blackKing = position.findPiece({ type: "k", color: "b" })[0]!;
-    assert.equal(position.turn(), "w");
+    const previous = position.turn() === "w" ? "b" : "w";
+    const king = position.findPiece({ type: "k", color: previous })[0]!;
     assert.equal(position.isGameOver(), false);
-    assert.equal(position.isAttacked(blackKing, "w"), false);
+    assert.equal(position.isAttacked(king, position.turn()), false);
     assert.ok(solutions(exercise).length > 0);
   }
 });
@@ -98,5 +98,56 @@ test("either rook can pin the knight to the king, while attacking sideways leave
     assert.ok(session.position.moves().length > 0);
     assert.equal(session.attempt?.solved, true);
     session.retry();
+  }
+});
+
+test("the paired king and pawn puzzles change only who moves first, with all first-move answers accepted", () => {
+  const win = new Practice(exercises[5]!);
+  const draw = new Practice(exercises[6]!);
+  assert.deepEqual(win.position.board(), draw.position.board());
+  assert.equal(win.position.turn(), "w");
+  assert.equal(draw.position.turn(), "b");
+  assert.deepEqual(solutions(win.exercise), ["Kd6", "Ke6", "Kf6"]);
+  assert.deepEqual(solutions(draw.exercise), ["Ke7"]);
+  move(win, "e5d5");
+  assert.equal(win.attempt?.solved, false);
+  assert.match(win.attempt!.feedback, /Kd7.*对王/);
+  assert.ok(win.position.moves().includes("Kd7"));
+  win.retry();
+  for (const lan of ["e5d6", "e5e6", "e5f6"]) {
+    move(win, lan);
+    assert.equal(win.attempt?.solved, true);
+    win.retry();
+  }
+  move(draw, "e8d7");
+  assert.equal(draw.attempt?.solved, false);
+  assert.match(draw.attempt!.feedback, /Kf6.*关键格/);
+  assert.ok(draw.position.moves().includes("Kf6"));
+  draw.retry();
+  move(draw, "e8e7");
+  assert.equal(draw.attempt?.solved, true);
+});
+
+test("the fixed king and pawn lines legally reach a safe promotion and an actual stalemate", () => {
+  for (const entry of [exercises[5]!, exercises[6]!]) {
+    assert.ok(entry.goal === "king-pawn");
+    const session = new Practice(entry);
+    const board = new Chess(entry.fen);
+    assert.equal(session.attempt, null);
+    assert.equal(session.position.fen(), entry.fen);
+    assert.deepEqual(session.demonstration.map(move => move.lan), entry.demonstration.moves);
+    for (const step of session.demonstration) {
+      assert.equal(board.fen(), step.before);
+      assert.equal(board.move(step.lan).after, step.after);
+    }
+    if (session.position.turn() === "w") {
+      assert.equal(board.get("e8")?.type, "q");
+      assert.ok(board.moves().length > 0);
+      assert.ok(!board.moves().includes("Kxe8"));
+    } else {
+      assert.equal(board.isCheck(), false);
+      assert.equal(board.isStalemate(), true);
+    }
+    assert.equal(session.position.fen(), entry.fen);
   }
 });
