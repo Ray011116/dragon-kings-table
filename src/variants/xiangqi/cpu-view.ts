@@ -3,6 +3,7 @@ import { RecordSlot } from "../record-slot";
 import { boardMarkup, createPoints, drawPoints, focusPoint } from "./board";
 import { cpuDifficulties, cpuStorageKey, defaultCpuDifficulty, isCpuDifficulty, restoreCpu, saveCpu, type CpuMatch } from "./cpu";
 import { preferredCpu, searchCpu } from "./cpu-search";
+import { liveAnalysisMarkup, mountLiveAnalysis } from "./live-analysis";
 import { describeRecord, resultText, sideText } from "./record";
 import { XiangqiGame, inCheck, legalMoves, type Move, type Side } from "./rules";
 
@@ -35,6 +36,7 @@ export function mountCpu(root: HTMLElement, { onBack }: CpuOptions = {}): () => 
           <button type="button" class="xq-command" data-xq-cpu="archive-retry" hidden>重试归档</button>
         </div>
         <p class="xq-hint" data-xq-cpu-note role="status"></p>
+        ${liveAnalysisMarkup}
       </div>
     </div>
     <dialog class="xq-dialog" aria-label="重新开局">
@@ -64,6 +66,9 @@ export function mountCpu(root: HTMLElement, { onBack }: CpuOptions = {}): () => 
   let note = "";
   let archiveNote = "";
   let source = preferredCpu;
+  const analysis = mountLiveAnalysis(get(".xq-live-analysis"), () =>
+    match && ready() && !pending && match.game.position.turn === match.human ? match.game : null,
+    render, "开局后，轮到你时可分析。");
 
   const records = new RecordSlot("xiangqi", localStorage, { describeRecord },
     (snapshot, info) => invoke("store_table_record", { variant: "xiangqi", snapshot, info }), () => {});
@@ -115,9 +120,10 @@ export function mountCpu(root: HTMLElement, { onBack }: CpuOptions = {}): () => 
     const checked = inCheck(position.board, position.turn);
     const humanTurn = match && !ending && match.human === position.turn;
     const targets = new Set(humanTurn && selected !== null ? Array.from(legalMoves(position, selected), move => move[1]) : []);
+    analysis.render();
     drawPoints(cells, position, {
       checked, last: match?.game.history.at(-1)?.move, selection: { point: selected, targets },
-      cursor: humanTurn ? cursor : undefined,
+      cursor: humanTurn ? cursor : undefined, recommendation: analysis.recommendation,
     });
     get(".xq-round").textContent = match ? "你执" + sideText(match.human) + " · " +
       cpuDifficulties[match.difficulty] + " · " + match.game.history.length + " 手" : "红方先行";
@@ -146,6 +152,7 @@ export function mountCpu(root: HTMLElement, { onBack }: CpuOptions = {}): () => 
       if (queued) localStorage.removeItem(queued);
       throw error;
     }
+    analysis.reset();
     match = next;
     existing = true;
     note = "";
@@ -229,6 +236,7 @@ export function mountCpu(root: HTMLElement, { onBack }: CpuOptions = {}): () => 
 
   function confirmNewGame() {
     cancel();
+    analysis.reset();
     seatField(dialog).value = match?.human ?? seatField(setup).value;
     levelField(dialog).value = match?.difficulty ?? levelField(setup).value;
     dialog.showModal();
@@ -297,6 +305,7 @@ export function mountCpu(root: HTMLElement, { onBack }: CpuOptions = {}): () => 
   return () => {
     disposed = true;
     events.abort();
+    analysis.dispose();
     cancel();
     if (dialog.open) dialog.close();
     view.remove();

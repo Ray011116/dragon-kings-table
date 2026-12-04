@@ -413,6 +413,98 @@ void (async () => { try {
       release();
     }
   }
+
+  const liveAnalyze = () => get("[data-xq-live-analyze]");
+  const liveStatus = () => get("[data-xq-live-status]").textContent;
+  const liveCandidates = () => get("[data-xq-live-candidates]");
+  const latest = () => searches.at(-1);
+  const command = name => get('[data-xq-cmd="' + name + '"]').click();
+  let liveRaw = importRecord("b2e2");
+  release = mount(root, { read: () => liveRaw, write: value => { liveRaw = value; } });
+  if (!desktop) {
+    eq(liveAnalyze().disabled, true, "analysis unavailable on Android without native engine");
+    eq(liveStatus().includes("暂无皮卡鱼"), true, "platform status names the unavailable engine");
+    point(1).click(); point(20).click();
+    eq(JSON.parse(liveRaw).moves.length, 2, "analysis availability does not stop local play");
+  } else {
+    liveAnalyze().click();
+    eq(latest().moves.join(" "), "b2e2", "live analysis uses the entire position history");
+    latest().resolve([
+      "info depth 10 multipv 1 score cp -27 pv b9c7 b0c2",
+      "info depth 10 multipv 2 score mate -3 pv b7e7",
+      "info depth 10 multipv 3 score cp 10 pv b0c2",
+      "bestmove b9c7",
+    ]);
+    await tick();
+    eq(liveCandidates().childElementCount, 2, "live list excludes illegal candidates");
+    eq(liveCandidates().textContent.includes("+27 cp"), true, "Black evaluation is flipped to the Red side");
+    eq(liveCandidates().textContent.includes("红方将杀 3 步"), true, "mate remains a distinct score");
+    eq(point(1).classList.contains("xq-recommend-from"), true, "board identifies the suggested origin");
+    eq(point(20).classList.contains("xq-recommend-to"), true, "board identifies the suggested destination");
+    eq(liveRaw, importRecord("b2e2"), "recommendation does not submit or save a move");
+
+    liveAnalyze().click();
+    const beforeMove = latest();
+    point(1).click(); point(20).click();
+    eq(cancelled.at(-1), beforeMove.requestId, "live legal move cancels analysis");
+    beforeMove.resolve(["bestmove b9c7"]);
+    await tick();
+    eq(liveCandidates().childElementCount, 0, "late reply cannot mark a changed position");
+    eq(point(20).classList.contains("xq-recommend-to"), false, "old board recommendation cleared");
+
+    liveAnalyze().click();
+    const beforeUndo = latest();
+    command("undo");
+    eq(cancelled.at(-1), beforeUndo.requestId, "live undo cancels analysis");
+    liveAnalyze().click();
+    const beforeRestart = latest();
+    command("restart");
+    eq(cancelled.at(-1), beforeRestart.requestId, "restart dialog cancels analysis");
+    command("confirm");
+    liveAnalyze().click();
+    eq(latest().moves.length, 0, "new game analyzes its own opening");
+    window.dispatchEvent(new Event("pagehide"));
+    eq(cancelled.at(-1), latest().requestId, "background cancels live analysis");
+    window.dispatchEvent(new Event("pageshow"));
+    liveAnalyze().click();
+    latest().reject("缺少 pikafish.nnue");
+    await tick();
+    eq(liveStatus().includes("皮卡鱼分析不可用"), true, "failed engine is identified");
+    eq(liveCandidates().childElementCount, 0, "engine failure displays no fake score");
+
+    liveAnalyze().click();
+    command("rules");
+    eq(cancelled.at(-1), latest().requestId, "opening a table activity cancels old analysis");
+  }
+  release();
+
+  if (desktop) {
+    localStorage.removeItem(cpuSlot);
+    release = mountCpu(root);
+    const cpuButton = name => get('[data-xq-cpu="' + name + '"]');
+    eq(liveAnalyze().disabled, true, "CPU analysis waits for a game");
+    cpuButton("start").click();
+    liveAnalyze().click();
+    const humanAnalysis = latest();
+    point(64).click(); point(67).click();
+    const cpuReply = latest();
+    eq(cancelled.at(-1), humanAnalysis.requestId, "human analysis is cancelled before the CPU reply");
+    eq(cpuReply.moves.join(" "), "b2e2", "CPU searches the committed move");
+    eq(liveAnalyze().disabled, true, "analysis is disabled during CPU turn");
+    humanAnalysis.resolve(["bestmove b2e2"]);
+    cpuReply.resolve(["bestmove b9c7"]);
+    await tick();
+    eq(played(), 2, "only the CPU reply lands");
+    eq(liveCandidates().childElementCount, 0, "cancelled player analysis stays cleared");
+    eq(liveAnalyze().disabled, false, "analysis is available on the next human turn");
+    liveAnalyze().click();
+    const onLeave = latest();
+    release();
+    eq(cancelled.at(-1), onLeave.requestId, "leaving the CPU table cancels live analysis");
+    onLeave.resolve(["bestmove b0c2"]);
+    await tick();
+    eq(played(), 2, "late player analysis cannot save anything");
+  }
   result.dataset.result = "pass";
 } catch (error) {
   result.textContent = error.message;

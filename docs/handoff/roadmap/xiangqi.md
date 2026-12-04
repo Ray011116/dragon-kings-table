@@ -217,6 +217,29 @@ pnpm exec tsx tests/xiangqi-trial-windows-smoke.ts src-tauri/target/debug/dragon
 
 象棋专项 49 项通过，全仓 250 项通过、1 项外置 Stockfish 测试跳过。Vite 生产构建和 Tauri 调试构建通过。
 
+## 同屏与人机局势分析
+
+在「中国象棋 → 同屏对弈」或「人机对弈」的「局势分析」点「分析并推荐下一手」。同屏可分析任一方的行棋回合，人机仅在玩家手番开放。最多显示三条经桌规验证的候选，分数固定为红方视角，分别显示 cp、将杀或未返回评分。棋盘轮廓标出推荐的起点与落点，玩家可照常选择任意合法着。分析不会落子，也不会写入续局或棋谱。
+
+复用复盘的 `xiangqi_review_search`、`cancel_table_analysis` 和候选校验，传入当前局面的完整 ICCS 历史。落子、撤回、打开重开确认、离桌或转入后台都会清除旧标记并取消请求，过期结果被丢弃。人机玩家落子时先取消分析，再调度电脑应手，原生象棋搜索也按互斥锁顺序执行。缺少可用皮卡鱼时，界面会报告分析不可用。此时同屏继续按桌规走子，人机继续使用基础电脑。本功能目前使用 Windows/macOS 桌面分析接口，Android 显示分析暂不可用。
+
+Windows x64 调试版、360 像素 WebView2 断网实测通过。用下节的官方 Pikafish 2026-09-06 Windows x86-64 universal 与匹配 NNUE，复用单线程、16 MiB Hash、30,000 节点和 MultiPV 3，验证两桌推荐、原续局字节一致、电脑应手和旧棋谱候选试走。用没有引擎的原生程序另测了错误提示、同屏走子与基础电脑回退。Chromium 模拟 IPC 验证了黑方评分翻转、将杀、非法候选过滤、撤回及后台取消、过期回包和电脑回合禁用分析。macOS、Android 真机和正式安装包未实测。
+
+```powershell
+$env:XIANGQI_REPLAY_BROWSER = 'C:/Program Files/Google/Chrome/Application/chrome.exe'
+pnpm exec tsx --test tests/variant-xiangqi*.test.ts
+pnpm test
+pnpm build
+pnpm tauri build --debug --no-bundle
+$exe = 'src-tauri/target/debug/dragon-kings-table.exe'
+# 在调试程序资源目录还未安装皮卡鱼时运行这一行
+pnpm exec tsx tests/xiangqi-live-analysis-windows-smoke.ts $exe --without-engine
+# 将官方 pikafish.exe 和 pikafish.nnue 放入 src-tauri/target/debug/engine/pikafish/ 后运行
+pnpm exec tsx tests/xiangqi-live-analysis-windows-smoke.ts $exe
+```
+
+象棋专项 49 项通过，全仓 250 项通过、1 项外置 Stockfish 测试跳过。Vite 生产构建、Tauri 调试构建及原有 Windows 人机悔棋和复盘试走回归通过。
+
 ## 官方引擎与权重
 
 使用官方 `Pikafish-2026-09-06` 发行版，UCI 握手返回 `Pikafish 2026-09-06`。源码固定至 `4c17cee11f888ae1d48a9494f2e2239f019f0a1f`。同一压缩包内含 Windows x86-64 和 macOS 双架构可执行文件、配套 `pikafish.nnue`、许可和使用说明。取发行包内的匹配权重，滚动更新的 `master-net` 适用于随 master 更新的构建。[官方发行页](https://github.com/official-pikafish/Pikafish/releases/tag/Pikafish-2026-09-06) · [官方源码](https://github.com/official-pikafish/Pikafish/tree/4c17cee11f888ae1d48a9494f2e2239f019f0a1f) · [权重版本说明](https://github.com/official-pikafish/Pikafish/issues/130)

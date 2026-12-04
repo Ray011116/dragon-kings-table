@@ -59,6 +59,7 @@ export function focusPoint(event: KeyboardEvent, cells: readonly HTMLButtonEleme
 interface BoardMarks {
   checked: boolean;
   last?: Move;
+  recommendation?: Move;
   selection?: { point: number | null; targets: ReadonlySet<number> };
   cursor?: number;
 }
@@ -68,8 +69,10 @@ export function drawPoints(cells: readonly HTMLButtonElement[], { board, turn }:
     const occupant = board[i];
     const target = marks.selection?.targets.has(i);
     const selected = marks.selection?.point === i;
+    const recommended = marks.recommendation?.[0] === i ? "from" : marks.recommendation?.[1] === i ? "to" : null;
     button.className = ["xq-point", occupant ? "xq-" + occupant.side : "", target ? "xq-target" : "",
       selected ? "xq-selected" : "", marks.last?.includes(i) ? "xq-last" : "",
+      recommended ? "xq-recommend-" + recommended : "",
       marks.checked && occupant?.side === turn && occupant.kind === "general" ? "xq-check" : ""].filter(Boolean).join(" ");
     button.firstElementChild!.textContent = occupant ? nameOf[occupant.side][occupant.kind] : "";
     button.tabIndex = marks.cursor === i ? 0 : -1;
@@ -77,6 +80,7 @@ export function drawPoints(cells: readonly HTMLButtonElement[], { board, turn }:
     if (marks.selection) button.setAttribute("aria-pressed", String(selected));
     else button.removeAttribute("aria-pressed");
     button.setAttribute("aria-label", "左起第" + (i % 9 + 1) + "列，上起第" + (Math.floor(i / 9) + 1) + "行，" +
-      (occupant ? sideText(occupant.side) + nameOf[occupant.side][occupant.kind] : "空位") + (target ? "，可落子" : ""));
+      (occupant ? sideText(occupant.side) + nameOf[occupant.side][occupant.kind] : "空位") + (target ? "，可落子" : "") +
+      (recommended === "from" ? "，推荐起点" : recommended === "to" ? "，推荐落点" : ""));
   });
 }

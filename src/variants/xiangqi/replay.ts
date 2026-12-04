@@ -1,7 +1,7 @@
-import { invoke } from "@tauri-apps/api/core";
 import { boardMarkup, createPoints, drawPoints, focusPoint } from "./board";
 import { preferredCpu, searchCpu } from "./cpu-search";
-import { formatIccs, replayRecord, resultText, sideText } from "./record";
+import { searchPosition } from "./engine-search";
+import { replayRecord, resultText, sideText } from "./record";
 import { gameAt, reviewCandidates, scoreText, type Candidate } from "./review-analysis";
 import { inCheck, legalMoves, nameOf, type Move, type Side, type XiangqiGame } from "./rules";
 
@@ -103,7 +103,7 @@ export function mountReplay(root: HTMLElement, raw: string): () => void {
   let selected: number | null = null;
   let cursor = 64;
   let candidates: Candidate[] = [];
-  let requestId: string | null = null;
+  let analysisRequest: AbortController | null = null;
   let analysisNote = "";
 
   const mainline = () => history.slice(0, index).map(ply => ply.move);
@@ -129,9 +129,9 @@ export function mountReplay(root: HTMLElement, raw: string): () => void {
 
   function renderAnalysis() {
     const ending = endingHere();
-    analyzeButton.disabled = requestId !== null || ending !== null || computerTurn();
-    cancelButton.hidden = requestId === null;
-    analysisStatus.textContent = requestId ? "正在分析当前局面…" :
+    analyzeButton.disabled = analysisRequest !== null || ending !== null || computerTurn();
+    cancelButton.hidden = analysisRequest === null;
+    analysisStatus.textContent = analysisRequest ? "正在分析当前局面…" :
       analysisNote || (ending ? "本桌规则已裁定终局。" : "");
     choices.replaceChildren(...candidates.map(candidate => {
       const row = document.createElement("li");
@@ -212,33 +212,33 @@ export function mountReplay(root: HTMLElement, raw: string): () => void {
   }
 
   function resetAnalysis() {
-    const previous = requestId;
-    requestId = null;
-    if (previous) void invoke("cancel_table_analysis", { requestId: previous }).catch(() => {});
+    const previous = analysisRequest;
+    analysisRequest = null;
+    previous?.abort();
     candidates = [];
     analysisNote = "";
   }
 
   async function analyzePosition() {
-    if (requestId || endingHere() || computerTurn() || !ready()) return;
+    if (analysisRequest || endingHere() || computerTurn() || !ready()) return;
     const prefix = branch?.history.map(ply => ply.move) ?? mainline();
-    const id = crypto.randomUUID();
     resetAnalysis();
-    requestId = id;
+    const request = new AbortController();
+    analysisRequest = request;
     const focus = document.activeElement === analyzeButton;
     renderAnalysis();
     if (focus) cancelButton.focus();
     try {
-      const lines = await invoke<string[]>("xiangqi_review_search", { moves: prefix.map(formatIccs), requestId: id });
-      if (requestId !== id) return;
+      const lines = await searchPosition(prefix, request.signal);
+      if (analysisRequest !== request) return;
       candidates = reviewCandidates(prefix, lines);
       if (!candidates.length) analysisNote = "Pikafish 未返回可按桌规试走的候选。";
     } catch (error) {
-      if (requestId === id) analysisNote = "Pikafish 分析失败。" + String(error);
+      if (analysisRequest === request) analysisNote = "Pikafish 分析失败。" + String(error);
     } finally {
-      if (requestId === id) {
+      if (analysisRequest === request) {
         const focusedCancel = document.activeElement === cancelButton;
-        requestId = null;
+        analysisRequest = null;
         renderAnalysis();
         if (focusedCancel) analyzeButton.focus();
       }
@@ -373,7 +373,7 @@ export function mountReplay(root: HTMLElement, raw: string): () => void {
   function pause() {
     background = true;
     cancelCpu();
-    if (requestId) resetAnalysis();
+    if (analysisRequest) resetAnalysis();
     render();
   }
   function resume() { background = false; render(); maybeCpu(); }
