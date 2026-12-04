@@ -31,6 +31,8 @@
 .chess-table .ch-target::after, .chess-table .ch-capture::after { content: ""; position: absolute; border-radius: 50%; pointer-events: none; }
 .chess-table .ch-target::after { width: 25%; aspect-ratio: 1; background: #24432c8c; }
 .chess-table .ch-capture::after { inset: 4%; border: .55cqw solid #684319bb; }
+.chess-table .ch-cell[data-chess-recommendation]::before { content: ""; position: absolute; inset: 8%; border: max(2px, .5cqw) dashed #16545c; border-radius: 4px; pointer-events: none; z-index: 1; }
+.chess-table .ch-cell[data-chess-recommendation="to"]::before { border-style: solid; border-color: #114954; }
 .chess-table .ch-under { margin-top: 10px; }
 .chess-table .ch-panel { background: #2c2923; border: 1px solid var(--ch-line); padding: 15px; border-radius: 9px; min-width: 0; }
 .chess-table h2 { font: 650 17px/1.4 var(--serif, serif); }

@@ -14,6 +14,11 @@ export interface ReviewAnalysis {
   san: string[];
 }
 
+export function formatPositionScore({ unit, value, bound }: ReviewAnalysis): string {
+  const signed = value > 0 ? `+${value}` : value;
+  return unit === "cp" ? `${bound}${signed} cp` : `${bound}mate ${signed}（${Math.abs(value)} 步${value < 0 ? "被" : ""}将杀）`;
+}
+
 export function reviewSearchInput(game: ChessMatch, ply = game.cursor): ReviewSearchInput {
   return { initialFen: game.initialFen, moves: game.moves.slice(0, ply).map(move => move.lan) };
 }

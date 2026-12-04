@@ -1,18 +1,18 @@
 import type { Square } from "chess.js";
 import license from "chess.js/LICENSE?raw";
-import { desktopReviewAnalysis } from "../../platform";
 import { ChessMatch, type Outcome } from "./game";
 import { exportPgn, loadRecord, summarizeRecord, type ArchiveChess } from "./record";
 import {
-  compareReviewMove, parseReviewAnalysis, reviewSearchInput, selectedReviewMove,
+  compareReviewMove, formatPositionScore, parseReviewAnalysis, reviewSearchInput, selectedReviewMove,
   type MoveComparison, type ReviewAnalysis,
 } from "./review-analysis";
 import { boardCells, moveBoardFocus, names, side } from "./board";
 import { openPractice, openRuleLessons } from "./practice-ui";
 import { openCpu } from "./cpu-ui";
 import { chooseBasicMove, stockfishMove } from "./cpu";
+import { PositionAnalysis, renderPositionAnalysis } from "./position-analysis";
 import { ReviewBranch } from "./review-branch";
-import { searchStockfish, withStockfish } from "./stockfish";
+import { checkStockfishAvailability, initialStockfishAvailability, searchStockfish, withStockfish } from "./stockfish";
 import "./style.css";
 
 export { canonicalRecord, describeRecord, exportRecord, importLabel, importRecord } from "./record";
@@ -35,7 +35,6 @@ function button(cmd: string, label: string, disabled = false) {
   return `<button type="button" data-chess-cmd="${cmd}" ${disabled ? "disabled" : ""}>${label}</button>`;
 }
 
-const defaultBranchEngine = desktopReviewAnalysis ? "stockfish" : "basic";
 const engineNames = { stockfish: "Stockfish", basic: "基础电脑" } as const;
 
 function scoreText({ unit, value, bound }: ReviewAnalysis) {
@@ -61,6 +60,8 @@ function mountChess(root: HTMLElement, options: { slot?: Slot; record?: ArchiveC
   const events = new AbortController();
   let game = record?.game ?? new ChessMatch();
   let branch: ReviewBranch | null = null;
+  let stockfishAvailable = initialStockfishAvailability;
+  const liveAnalysis = new PositionAnalysis();
   const summary = record ? summarizeRecord(record) : null;
   let analysisRevision = 0;
   let analysisPending = false;
@@ -97,6 +98,10 @@ function mountChess(root: HTMLElement, options: { slot?: Slot; record?: ArchiveC
   function renderAnalysis() {
     const panel = host.querySelector("[data-chess-analysis]");
     if (!panel) return;
+    if (!stockfishAvailable) {
+      panel.innerHTML = `<h2>局面分析</h2><p class="ch-subtitle">${stockfishAvailable === null ? "正在检查本机 Stockfish…" : "此设备未提供 Stockfish 局面分析。"}</p>`;
+      return;
+    }
     const current = branch?.game ?? game;
     const disabled = analysisPending || !!branch?.pending || !current.canTryMoves();
     panel.innerHTML = `<h2>局面分析</h2>
@@ -125,10 +130,8 @@ function mountChess(root: HTMLElement, options: { slot?: Slot; record?: ArchiveC
       return;
     }
     if (!analysis) return;
-    const { unit, value, bound, san } = analysis;
-    const score = unit === "cp" ? `${value > 0 ? "+" : ""}${value} cp`
-      : `mate ${value > 0 ? "+" : ""}${value}（${Math.abs(value)} 步${value < 0 ? "被" : ""}将杀）`;
-    output.innerHTML = `<p class="ch-analysis-result">${side(current.view().turn())}视角 · ${bound}${score} · 首选 ${san[0]}</p>
+    const { san } = analysis;
+    output.innerHTML = `<p class="ch-analysis-result">${side(current.view().turn())}视角 · ${formatPositionScore(analysis)} · 首选 ${san[0]}</p>
       <p class="ch-analysis-pv">${san.join(" · ")}</p>
       ${branch && branch.human !== null ? "" : button("analysis-line", "试走推荐变化")}`;
   }
@@ -136,11 +139,12 @@ function mountChess(root: HTMLElement, options: { slot?: Slot; record?: ArchiveC
   function analyzePosition(compare: boolean) {
     const current = branch?.game ?? game;
     const selectedMove = compare && !branch ? selectedReviewMove(game) : null;
-    if (!record || analysisPending || branch?.pending || (compare ? !selectedMove : !current.canTryMoves())) return;
+    if (!stockfishAvailable || document.hidden || !record || analysisPending || branch?.pending ||
+        (compare ? !selectedMove : !current.canTryMoves())) return;
     const revision = ++analysisRevision;
     const fen = current.view().fen();
     const input = reviewSearchInput(current);
-    const isCurrent = () => revision === analysisRevision;
+    const isCurrent = () => revision === analysisRevision && !document.hidden;
     analysis = null;
     comparison = null;
     analysisError = "";
@@ -166,6 +170,12 @@ function mountChess(root: HTMLElement, options: { slot?: Slot; record?: ArchiveC
     });
   }
 
+  function paintLiveAnalysis() {
+    renderPositionAnalysis(host, liveAnalysis, stockfishAvailable,
+      button("live-analyze", liveAnalysis.pending ? "正在分析…" : "分析局势与推荐",
+        liveAnalysis.pending || unreadable || (game.live && !!game.outcome)));
+  }
+
   function renderBranch(trial: ReviewBranch): string {
     const { human, engine, game: variation, startPly, cpuTurn, paused, error } = trial;
     const subline = variation.moves.slice(startPly).map(move => move.san).join(" · ");
@@ -180,7 +190,7 @@ function mountChess(root: HTMLElement, options: { slot?: Slot; record?: ArchiveC
       <div class="ch-choices">
         ${button("branch-undo", "撤回一步", !trial.canUndo)}
         ${cpuTurn && (paused || error) ? button("branch-resume", paused ? "继续试走" : "重试电脑应手") : ""}
-        ${human !== null && desktopReviewAnalysis ? button("branch-engine", engine === "stockfish" ? "改用基础电脑" : "改用 Stockfish") : ""}
+        ${human !== null && stockfishAvailable ? button("branch-engine", engine === "stockfish" ? "改用基础电脑" : "改用 Stockfish") : ""}
       </div><p class="ch-analysis-error" data-chess-branch-error role="alert" ${error ? "" : "hidden"}></p></section>`;
   }
 
@@ -239,7 +249,7 @@ function mountChess(root: HTMLElement, options: { slot?: Slot; record?: ArchiveC
         <div class="ch-scroll">${score ? `<table><thead><tr><th>回合</th><th>白方</th><th>黑方</th></tr></thead><tbody>${score}</tbody></table>`
           : `<p class="ch-empty">${record ? "本谱只记录初始局面。" : "白方先行，走棋后在此逐手复盘。"}</p>`}</div>
         ${branch ? renderBranch(branch) : ""}
-        ${record ? '<section data-chess-analysis></section>' : ""}
+        ${record ? '<section data-chess-analysis></section>' : '<section data-chess-live-analysis></section>'}
         <details ${rulesOpen ? "open" : ""}><summary>走法与和棋规则</summary>
         <p>易位时选择王，再点横向相隔两格的落点。吃过路兵须在对方兵前进两格后的下一手完成。兵到达底线时可升为后、车、象或马。</p>
         <p>三次重复局面或双方连续五十回合没有动兵、吃子时，行棋方可申请和棋，也可声明将满足条件的下一手。五次重复、七十五回合、逼和及常见子力不足局面自动和棋。</p>
@@ -249,6 +259,7 @@ function mountChess(root: HTMLElement, options: { slot?: Slot; record?: ArchiveC
     if (summary) host.querySelector(".ch-subtitle")!.textContent = `${summary.title} · ${summary.result}`;
     if (branch) host.querySelector("[data-chess-branch-error]")!.textContent = branch.error;
     renderAnalysis();
+    paintLiveAnalysis();
     const scrollBox = host.querySelector<HTMLElement>(".ch-scroll")!;
     scrollBox.scrollTop = scroll;
     const marked = scrollBox.querySelector('[aria-current="step"]')?.getBoundingClientRect();
@@ -263,16 +274,18 @@ function mountChess(root: HTMLElement, options: { slot?: Slot; record?: ArchiveC
     if (focusTarget) host.querySelector<HTMLElement>(focusTarget)?.focus({ preventScroll: true });
   }
 
-  function changed() {
-    selected = null;
+  function resetAnalysis() {
     analysisRevision++;
     analysis = null;
     comparison = null;
     analysisError = "";
     analysisPending = false;
-    persist();
+    liveAnalysis.reset();
+  }
+
+  function runTrial() {
     const trial = branch;
-    if (trial) {
+    if (trial && !document.hidden) {
       const engine = trial.engine;
       void trial.reply(async (input, current) => {
         if (engine === "basic") {
@@ -284,10 +297,17 @@ function mountChess(root: HTMLElement, options: { slot?: Slot; record?: ArchiveC
           const lines = await searchStockfish(input);
           return current() ? stockfishMove(lines, trial.game.position) : null;
         });
-      }).then(updated => {
+      }, () => !document.hidden).then(updated => {
         if (updated && branch === trial) changed();
       });
     }
+  }
+
+  function changed() {
+    selected = null;
+    resetAnalysis();
+    persist();
+    runTrial();
     render();
   }
 
@@ -335,6 +355,11 @@ function mountChess(root: HTMLElement, options: { slot?: Slot; record?: ArchiveC
     const target = event.target instanceof Element ? event.target.closest("button") : null;
     if (!target || target.closest(".chess-table") !== host || target.disabled || target.closest(".ch-practice")) return;
     const { chessSquare, chessPly, chessCmd: cmd } = target.dataset;
+    if (cmd === "practice" || cmd === "rule-lessons" || cmd === "cpu") {
+      resetAnalysis();
+      renderAnalysis();
+      paintLiveAnalysis();
+    }
     if (cmd === "practice") return openPractice(host, target);
     if (cmd === "rule-lessons") return openRuleLessons(host, target);
     if (cmd === "cpu") {
@@ -349,7 +374,7 @@ function mountChess(root: HTMLElement, options: { slot?: Slot; record?: ArchiveC
       return;
     }
     if (cmd === "branch" && record && !branch && game.canTryMoves()) {
-      branch = new ReviewBranch(game, defaultBranchEngine);
+      branch = new ReviewBranch(game, stockfishAvailable ? "stockfish" : "basic");
       changed();
       host.querySelector<HTMLElement>("[data-chess-cmd=mainline]")?.focus();
       return;
@@ -366,7 +391,7 @@ function mountChess(root: HTMLElement, options: { slot?: Slot; record?: ArchiveC
       return changed();
     }
     if (cmd === "branch-undo" && branch?.undo()) return changed();
-    if (cmd === "branch-engine" && branch && desktopReviewAnalysis) {
+    if (cmd === "branch-engine" && branch && stockfishAvailable) {
       branch.setEngine(branch.engine === "stockfish" ? "basic" : "stockfish");
       return changed();
     }
@@ -378,8 +403,13 @@ function mountChess(root: HTMLElement, options: { slot?: Slot; record?: ArchiveC
       analyzePosition(cmd === "compare");
       return;
     }
+    if (cmd === "live-analyze" && !record && stockfishAvailable && !unreadable) {
+      void liveAnalysis.request(game, () => !document.hidden).then(updated => { if (updated) paintLiveAnalysis(); });
+      paintLiveAnalysis();
+      return;
+    }
     if (cmd === "analysis-line" && record && analysis && (!branch || branch.human === null)) {
-      const trial = branch ??= new ReviewBranch(game, defaultBranchEngine);
+      const trial = branch ??= new ReviewBranch(game, stockfishAvailable ? "stockfish" : "basic");
       for (const lan of analysis.uci) {
         if (!trial.game.play(lan)) break;
       }
@@ -400,7 +430,11 @@ function mountChess(root: HTMLElement, options: { slot?: Slot; record?: ArchiveC
       text?.select();
       return;
     }
-    if (cmd === "new") return prompt("重新开局？", `<p>确认后将覆盖本局棋谱，恢复标准初始局面。</p>${button("replace", "确认重新开局")}`);
+    if (cmd === "new") {
+      resetAnalysis();
+      paintLiveAnalysis();
+      return prompt("重新开局？", `<p>确认后将覆盖本局棋谱，恢复标准初始局面。</p>${button("replace", "确认重新开局")}`);
+    }
     if (cmd === "draw") return drawOptions();
     if (cmd === "offer") return prompt("确认协议和棋", `<p>请对方确认是否同意和棋。</p>${button("agree", "同意和棋")}`);
     if (cmd === "cancel") return host.querySelector("dialog")?.close();
@@ -423,9 +457,34 @@ function mountChess(root: HTMLElement, options: { slot?: Slot; record?: ArchiveC
     focusSquare = moveBoardFocus(host, event, branch?.human ?? "w") ?? focusSquare;
   }, { signal: events.signal });
 
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) {
+      const wasPlaying = branch?.pending;
+      resetAnalysis();
+      branch?.cancel();
+      if (wasPlaying) render();
+      else {
+        renderAnalysis();
+        paintLiveAnalysis();
+      }
+    } else if (branch?.cpuTurn && !branch.paused && !branch.error) {
+      runTrial();
+      render();
+    }
+  }, { signal: events.signal });
+
+  if (stockfishAvailable === null) void checkStockfishAvailability().then(available => {
+    if (events.signal.aborted) return;
+    stockfishAvailable = available;
+    if (available && branch?.human === null) branch.setEngine("stockfish");
+    if (branch) render();
+    else if (record) renderAnalysis();
+    else paintLiveAnalysis();
+  });
+
   render();
   return () => {
-    analysisRevision++;
+    resetAnalysis();
     branch?.cancel();
     events.abort();
     closeCpu?.();
