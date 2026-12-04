@@ -26,7 +26,7 @@ export function searchPosition(prefix: readonly Move[], signal: AbortSignal): Pr
   return runSearch("xiangqi_review_search", prefix, signal);
 }
 
-export function searchMoveComparison(prefix: readonly Move[], actual: Move, signal: AbortSignal): Promise<[string[], string[]]> {
+export function searchMoveComparison(prefix: readonly Move[], actual: Move, signal: AbortSignal): Promise<[string[], string[] | null]> {
   return runSearch("xiangqi_compare_move", prefix, signal, formatIccs(actual));
 }
 

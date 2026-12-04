@@ -114,6 +114,7 @@ interface MoveComparison {
   side: Side;
   best: Candidate | null;
   played: Candidate;
+  reused: boolean;
   difference: number | null;
   notes: string[];
 }
@@ -136,15 +137,20 @@ function finalBestmove(lines: readonly string[]): string | undefined {
 }
 
 export function compareRecordedMove(prefix: readonly Move[], actual: Move,
-                                    [bestLines, playedLines]: readonly [readonly string[], readonly string[]]): MoveComparison {
+                                    [bestLines, playedLines]: readonly [readonly string[], readonly string[] | null]): MoveComparison {
   const game = gameAt(prefix);
   const side = game.position.turn;
   const actualToken = formatIccs(actual);
-  if (finalBestmove(playedLines) !== actualToken) {
+  const bestmove = finalBestmove(bestLines);
+  if (playedLines === null && bestmove !== actualToken) {
+    throw new Error("Pikafish 的最终首选与正谱实走不符，无法复用评分。");
+  }
+  if (playedLines !== null && finalBestmove(playedLines) !== actualToken) {
     throw new Error("Pikafish 的受限搜索未返回正谱实走，无法对比。");
   }
-  const best = comparisonCandidate(game.fork(), bestLines, finalBestmove(bestLines));
-  const played = comparisonCandidate(game, playedLines, actualToken);
+  const best = comparisonCandidate(game.fork(), bestLines, bestmove);
+  const reused = playedLines === null;
+  const played = reused ? best : comparisonCandidate(game, playedLines, actualToken);
   if (!played) throw new Error("正谱实走无法按本桌规则验证。");
   const bestScore = best?.score;
   const playedScore = played.score;
@@ -157,7 +163,7 @@ export function compareRecordedMove(prefix: readonly Move[], actual: Move,
   const difference = notes.length || !bestScore || !playedScore ? null : bestScore.value - playedScore.value;
   if (difference !== null && !Number.isSafeInteger(difference)) {
     notes.push("分差超出可显示的范围。");
-    return { side, best, played, difference: null, notes };
+    return { side, best, played, reused, difference: null, notes };
   }
-  return { side, best, played, difference, notes };
+  return { side, best, played, reused, difference, notes };
 }

@@ -175,14 +175,14 @@ export function mountReplay(root: HTMLElement, raw: string): () => void {
     }));
     comparisonPanel.replaceChildren();
     if (comparison) {
-      const { side, best, played, difference, notes } = comparison;
+      const { side, best, played, reused, difference, notes } = comparison;
       const describe = (label: string, candidate: Candidate | null) => label + " · " + (candidate ?
         candidate.notation[0] + " · " + scoreText(candidate.score, side) +
         (candidate.ending ? " · 桌规：" + resultText(candidate.ending) : "") : "无可用着法");
       const lines = [
         "第 " + (index + 1) + " 手 · " + sideText(side) + "行棋视角",
-        describe("正谱实走", played),
-        describe("Pikafish 首选", best),
+        describe("正谱实走", played) + (reused ? " · 实走即首选" : ""),
+        ...(reused ? [] : [describe("Pikafish 首选", best)]),
         ...(difference === null ? notes : ["首选 − 实走 · " + (difference > 0 ? "+" : "") + difference + " cp"]),
       ];
       for (const line of lines) {

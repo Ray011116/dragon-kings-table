@@ -80,11 +80,17 @@ try {
     await compare();
     await wait(async () => (await comparison())?.includes("第 1 手 · 红方行棋视角"), "red move comparison");
     assert.match(await comparison() ?? "", /正谱实走 · 炮八进七 · (?:[上下]界 )?[+-]?\d+ cp/);
+    assert.match(await comparison() ?? "", /Pikafish 首选 ·/);
+    assert.doesNotMatch(await comparison() ?? "", /实走即首选/);
     await click('[data-xq-ply="1"]');
     assert.equal(await comparison(), "");
     await compare();
     await wait(async () => (await comparison())?.includes("第 2 手 · 黑方行棋视角"), "black move comparison");
-    assert.match(await comparison() ?? "", /正谱实走 · 车1平2 · (?:[上下]界 )?\+\d+ cp/);
+    const reused = await comparison() ?? "";
+    assert.match(reused, /正谱实走 · 车1平2 · (?:[上下]界 )?\+\d+ cp · 实走即首选/);
+    assert.doesNotMatch(reused, /Pikafish 首选 ·/);
+    if (/[上下]界 /.test(reused)) assert.doesNotMatch(reused, /首选 − 实走/);
+    else assert.match(reused, /首选 − 实走 · 0 cp/);
     assert.equal(await evaluate("document.documentElement.scrollWidth <= innerWidth"), true);
     await click('[data-xq-seek="last"]');
     assert.equal(await count("[data-xq-compare]:not([hidden])"), 0);

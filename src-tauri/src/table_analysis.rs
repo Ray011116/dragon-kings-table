@@ -145,7 +145,7 @@ pub async fn xiangqi_review_search(app: AppHandle, moves: Vec<String>, request_i
 
 #[tauri::command]
 pub async fn xiangqi_compare_move(app: AppHandle, moves: Vec<String>, actual: String,
-                                  request_id: String) -> Result<[Vec<String>; 2], String> {
+                                  request_id: String) -> Result<(Vec<String>, Option<Vec<String>>), String> {
     let position = xiangqi_position(&moves)?;
     let request = Request::start(request_id)?;
     tauri::async_runtime::spawn_blocking(move || {
