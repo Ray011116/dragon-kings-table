@@ -137,6 +137,7 @@ try {
           await play(findLegalMove(position, step.mistake.usi)!);
           await notice(step.mistake.explanation);
           assert.equal(await visible('[data-action="training-step"]'), 0);
+          if (lesson.id === "tactic-tataki-pawn") assert(!(await completed()).includes(lesson.id + "@" + lesson.version));
         }
         if (lesson.id === "opening-boat" && index === 3) {
           await play(findLegalMove(position, "8f8g")!);
@@ -170,13 +171,28 @@ try {
         assert(move);
         await play(move);
         await notice(step.explanation);
+        if (lesson.id === "tactic-tataki-pawn" && index === 0) {
+          const square = (file: number, rank: number) => `.square[data-index="${new Square(file, rank).index}"]`;
+          assert.equal(await client.text(square(5, 4)), "金");
+          assert.equal(await client.text(square(5, 3)), "");
+          assert(!(await completed()).includes(lesson.id + "@" + lesson.version));
+        }
         if (index + 1 < lesson.steps.length) await action("training-step");
       }
       await hasProgress(lesson);
       if (lesson.id === "tactic-pawn") await screenshot("lesson");
-      if (["tactic-interpose", "opening-mino", "opening-against-fourth-file", "opening-boat"].includes(lesson.id)) {
+      if (["tactic-tataki-pawn", "tactic-interpose", "opening-mino", "opening-against-fourth-file", "opening-boat"].includes(lesson.id)) {
         await action("training-retry");
         await wait(async () => (await client.text(".training-detail h2"))?.includes(`第 1 / ${lesson.steps.length} 步`), "restart " + lesson.id);
+      }
+      if (lesson.id === "tactic-tataki-pawn") {
+        const [drop, capture] = lesson.steps;
+        assert(drop && capture);
+        await play(findLegalMove(readPosition(drop.initial), "P*5d")!);
+        await action("training-step");
+        await play(findLegalMove(readPosition(capture.initial), "1f4c")!);
+        await notice(capture.explanation);
+        assert.equal(await client.text(`.square[data-index="${new Square(4, 3).index}"]`), "角");
       }
       await action("training-back");
     }
@@ -234,7 +250,7 @@ try {
   const courses = [...rules, ...lessons];
   const report = { puzzlesSolved: puzzles.length, alternativeSolution: true,
     lessonSteps: courses.reduce((total, lesson) => total + lesson.steps.length, 0), coursesCompleted: courses.length,
-    interpositionAndRetry: true, minoAndRetry: true, fourthFileRookAndRetry: true, boatAndRetry: true,
+    interpositionAndRetry: true, minoAndRetry: true, fourthFileRookAndRetry: true, boatAndRetry: true, tatakiPawnAndRetry: true,
     endgamesPlayed: 5, endgamesWon: 1, nativeEndgameResponses: 4, persistedCompletions: marks.length,
     migratedFrom: original?.version, preservedMatchRows: after.games.length,
     openedPreservedGame: Boolean(ongoing), openedPreservedReplay: Boolean(finished), offline: true, evidence };

@@ -156,6 +156,39 @@ test("boat castle lesson forms from a legal opening and demonstrates the attack 
   assert(findLegalMove(withoutBishop, "7h8g"), "the bishop is what prevents a capture by the king");
 });
 
+test("tataki pawn draws the gold away from the knight and a distant drop loses the pawn to that knight", () => {
+  const lesson = lessons.find(item => item.id === "tactic-tataki-pawn")!;
+  assert.equal(lesson.steps.length, 2);
+  const [drop, capture] = lesson.steps;
+  assert(drop?.reply && drop.mistake && capture);
+  const play = (position: Position, usi: string) => {
+    const move = findLegalMove(position, usi);
+    assert(move, usi);
+    return afterMove(position, move);
+  };
+  const original = readPosition(drop.initial);
+  assert.equal(original.hand(BLACK).count("pawn"), 1);
+  const earlyCapture = play(original, "1f4c+");
+  assert(findLegalMove(earlyCapture, "5c4c"), "gold takes back before the pawn diversion");
+  const distantDrop = play(original, drop.mistake.usi);
+  assert.equal(findLegalMove(distantDrop, "4c5e")?.capturedPieceType, "pawn");
+
+  const challenge = play(original, drop.accepted[0]!);
+  assert(!challenge.checked);
+  const exampleReply = play(challenge, drop.reply);
+  assert.equal(exampleReply.sfen, capture.initial);
+  assert.equal(exampleReply.board.at(new Square(5, 4))?.type, "gold");
+  assert.deepEqual(capture.accepted, ["1f4c+", "1f4c"]);
+  for (const usi of capture.accepted) {
+    const gainedKnight = play(exampleReply, usi);
+    assert.equal(gainedKnight.hand(BLACK).count("knight"), 1);
+    assert.equal(findLegalMove(gainedKnight, "5d4c"), undefined);
+  }
+  const retreatingKnight = play(challenge, "4c3e");
+  const gainedGold = play(retreatingKnight, "5d5c+");
+  assert.equal(gainedGold.hand(BLACK).count("gold"), 1);
+});
+
 test("mate search limit is distinguishable from a wrong move", () => {
   const position = readPosition(puzzles[0]!.initial);
   assert.deepEqual(analyzeMate(position, BLACK, 1, { nodeLimit: 0 }), { status: "limit" });

@@ -20,6 +20,22 @@ pnpm exec tsx scripts/shogi-game-analysis-android-smoke.ts <adb> <模拟器序�
 
 阶段 1 的逐手评分探针和第 2 批的桌面整局复盘都已在 Windows 上通过真实 YaneuraOu 验证。后续顺序见[总计划](README.md)。
 
+## 叩步入门
+
+从「练习 → 将棋教程 → 叩步入门」进入。在原创局部例图里，先用持驹的步打 5四，直接威胁守桂的 5三金。本课固定示范后手用金吃步，玩家接着用 1六角吃 4三桂，可自行选择升变。若把步打在 5五，会停在原步并解释 4三桂为何能先跳过来吃步。讲解也给出后手改走 3五桂时，先手可用步吃金的变化。[中仓彰子的叩步讲解](https://www.i-tsu-tsu.co.jp/blog/mochigoma/) · [日本将棋联盟对局规则](https://www.shogi.or.jp/match/taikyoku_rules/)
+
+课程身份为 `tactic-tataki-pawn@1`，沿用现有离线进度与重练入口。专项用规则验证 5五打步后的桂马反击、直接吃桂会被金吃回、叩步后两种吃桂选择，以及后手先跳桂的变化。
+
+Windows 11 x64 Tauri 生产 EXE 在 WebView2 断网模式下验证了 5五错着反馈、5四打步后的示范应手、两种吃桂选择、重练及重启后的完成徽标。同轮走完 12 门课的 33 步、30 道诘将棋和 5 道残局。SQLite v1 样本中旧未完局与旧棋谱均可重新打开，两条对局记录逐项一致。课程由本地规则判定；同轮残局回归用 YaneuraOu NNUE V9.00Git 64SSE42 TOURNAMENT 和本地 Suisho5 实际应手四次，搜索预算按难度为 110／350／1500 毫秒，来源与校验值见下方引擎实测表。全量测试 315 项通过、4 项条件跳过，将棋训练专项 11 项通过，前端和 Tauri 生产构建通过。Android、iOS 和 macOS 原生课程交互待验。
+
+```powershell
+node --import tsx --test tests/p3-training.test.ts
+pnpm test
+pnpm build
+pnpm tauri build --no-bundle
+node --import tsx scripts/p3-windows-smoke.ts <有引擎资源的EXE> <可选的旧版SQLite样本>
+```
+
 ## 舟围入门
 
 从「练习 → 将棋教程 → 舟围入门」进入。先手以居飞车对后手三间飞车，从标准开局可达的原创局面走出 6八玉、7八玉和右金 5八。左金也能走到同一个格子，课程会解释这会少一枚直接守着 7八玉的金，并让玩家留在该步重试。守备成形后换执后手，在原创局部例图走 8七飞成。龙在 8七斜将，6五角让玉无法吃回，示范舟围在玉头附近受正面集中进攻时的弱点。[山口绘美菜的舟围讲解](https://book.mynavi.jp/shogi/detail/id=72691) · [佐藤康光《实战能用的围形要点》目录](https://www.yodobashi.com/product/100000009001106625/)
