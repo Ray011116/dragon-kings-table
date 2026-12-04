@@ -63,7 +63,9 @@ CHESS_PROBE_STOCKFISH="$HOME/engines/stockfish/stockfish-macos-universal" pnpm e
 
 在国际象棋棋桌点击「本桌棋谱」，打开一份归档，或将单局 PGN 粘贴到「导入 PGN」并点击「导入并复盘」。复盘默认展示棋谱的初始局面，可以点棋谱或用「开局／上手／下手／末手」逐手查看。在目标局面点击「从此处试走」，合法走法、吃过路兵、易位及升变沿用对局规则。「返回主线」恢复试走前的位置，原棋谱及当前对局保持原样。试走仅在页面停留期间存在。
 
-支持标准国际象棋的 SAN 主线与常用及附加 PGN 标签。自定义开局使用 `[SetUp "1"]` 和六字段 `[FEN "..."]`，保留轮到哪一方、回合编号、易位和吃过路兵信息。导入会检查起局的一致性、主线合法性及赛果与棋盘终局是否相符。起局校验覆盖王的位置、易位和吃过路兵权等基本约束。错误可定位的非法着会提示手数。注释、数字注解和 PGN 自带变化在导入时舍弃，历史合法到达证明与扩展 PGN 标签转义仍待覆盖。「查看 PGN → 全选 PGN」可以复制原主线文本，导出支持再次导入。归档会将旧版棋谱的复盘游标统一到末手再去重，保留原走法、赛果与 PGN 标签。[PGN 格式规范](https://www.saremba.de/chessgml/standards/pgn/pgn-complete.htm) · [模块入口](../../../src/variants/chess/index.ts)
+支持标准国际象棋的 SAN 主线与常用及附加 PGN 标签。自定义开局使用 `[SetUp "1"]` 和六字段 `[FEN "..."]`，保留轮到哪一方、回合编号、易位和吃过路兵信息。导入会检查起局的一致性、主线合法性及赛果与棋盘终局是否相符。起局校验覆盖王的位置、易位和吃过路兵权等基本约束。错误可定位的非法着会提示手数。注释、数字注解和 PGN 自带变化在导入时舍弃，历史合法到达证明与扩展 PGN 标签转义仍待覆盖。导出支持再次导入。归档会将旧版棋谱的复盘游标统一到末手再去重，保留原走法、赛果与 PGN 标签。[PGN 格式规范](https://www.saremba.de/chessgml/standards/pgn/pgn-complete.htm) · [模块入口](../../../src/variants/chess/index.ts)
+
+归档复盘的「查看 PGN → 复制 PGN」通过项目现有 Tauri 剪贴板插件写入原主线，成功后在弹窗内提示。剪贴板被拒或不可用时，仍可点「全选 PGN」手动复制。复制使用弹窗中的只读文本，保留自定义 FEN 和主线标签。原棋谱、浏览位置、试走和活跃对局不受影响。
 
 示例（也可直接粘贴至应用）：
 
@@ -90,6 +92,25 @@ pnpm exec tsx --test tests/variant-chess.test.ts tests/variant-chess-replay.test
 19 项规则与归档测试通过。Windows Chrome 对 Vite 生产构建的 320 像素宽界面检查通过，覆盖只读走谱、黑方 FEN 起局、试走升变、复制 PGN、返回主线以及当前对局隔离。分析界面的模拟桌面桥验证了请求前缀、评分显示、采用建议、缺引擎错误与过期响应丢弃。[归档与分析测试](../../../tests/variant-chess-replay.test.ts)
 
 2026-12-03，统筹在 Windows Debug、WebView2 和官方 Stockfish 19 中完成 PGN 导入、分析、采用整条推荐变化及返回主线，确认当前对局保持原样。同日 Windows Release 原生复测通过，Stockfish 从三手后的局面返回黑方 `mate +1`，首选 `Qh4#`。复测还覆盖缺引擎路径提示、SQLite 归档重开、重复导入去重、复制主线 PGN 及应用重启后保留当前对局。macOS 待实测。
+
+「复制 PGN」专项共 8 项通过。Edge 从实际复盘界面打开弹窗，通过受控 Tauri IPC 验证成功反馈、拒绝和缺少剪贴板能力时的手动复制、关闭弹窗后的迟到响应、FEN 主线和试走隔离。
+
+```powershell
+pnpm exec tsc --noEmit
+$env:CHESS_ANDROID_BROWSER = 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'
+pnpm exec tsx --test --test-concurrency=2 tests/variant-chess-replay.test.ts tests/variant-chess-android-browser.test.ts
+```
+
+Windows x64 生产前端和原生 Debug 构建通过。WebView2 原生冒烟拦截两条剪贴板 IPC 传输，验证应用发送的原始 PGN、成功提示、拒绝提示、手动全选以及对局与试走保留。系统剪贴板写入待在专用会话中实测。
+
+```powershell
+[Diagnostics.Process]::GetCurrentProcess().PriorityClass = 'BelowNormal'
+$env:CARGO_BUILD_JOBS = '2'
+$env:TAURI_ENV_PLATFORM = 'windows'
+pnpm build
+cargo build --offline --locked --features tauri/custom-protocol --manifest-path src-tauri/Cargo.toml
+pnpm exec tsx tests/chess-pgn-copy-windows-smoke.ts
+```
 
 ## 阶段 4 · 离线战术与基础残局练习首版
 

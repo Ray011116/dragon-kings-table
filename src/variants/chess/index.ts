@@ -1,4 +1,5 @@
 import type { Square } from "chess.js";
+import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import license from "chess.js/LICENSE?raw";
 import { ChessMatch, type Outcome } from "./game";
 import { exportPgn, loadRecord, summarizeRecord, type ArchiveChess } from "./record";
@@ -320,6 +321,20 @@ function mountChess(root: HTMLElement, options: { slot?: Slot; record?: ArchiveC
     host.append(dialog);
     dialog.addEventListener("close", () => dialog.remove(), { once: true });
     dialog.showModal();
+    return dialog;
+  }
+
+  async function copyPgn(target: HTMLButtonElement, text: HTMLTextAreaElement, status: HTMLElement) {
+    target.disabled = true;
+    status.textContent = "正在复制 PGN…";
+    let message = "已复制 PGN。";
+    try {
+      await writeText(text.value);
+    } catch {
+      message = "无法访问剪贴板。请点击「全选 PGN」后手动复制。";
+    }
+    status.textContent = message;
+    target.disabled = false;
   }
 
   function pick(square: Square) {
@@ -418,16 +433,24 @@ function mountChess(root: HTMLElement, options: { slot?: Slot; record?: ArchiveC
       return;
     }
     if (cmd === "pgn" && record) {
-      prompt("PGN 主线棋谱", '<textarea class="ch-pgn" rows="10" readonly aria-label="PGN 主线棋谱"></textarea>' +
-        button("select-pgn", "全选 PGN"));
-      const text = host.querySelector<HTMLTextAreaElement>(".ch-pgn")!;
+      const dialog = prompt("PGN 主线棋谱", '<textarea class="ch-pgn" rows="10" readonly aria-label="PGN 主线棋谱"></textarea>' +
+        `<div class="ch-choices">${button("copy-pgn", "复制 PGN")}${button("select-pgn", "全选 PGN")}</div>` +
+        '<p data-chess-pgn-status role="status"></p>');
+      const text = dialog.querySelector<HTMLTextAreaElement>(".ch-pgn")!;
       text.value = exportPgn(record);
       return;
     }
-    if (cmd === "select-pgn") {
-      const text = host.querySelector<HTMLTextAreaElement>(".ch-pgn");
-      text?.focus();
-      text?.select();
+    if (cmd === "copy-pgn" || cmd === "select-pgn") {
+      const dialog = target.closest("dialog");
+      const text = dialog?.querySelector<HTMLTextAreaElement>(".ch-pgn");
+      if (!text) return;
+      if (cmd === "copy-pgn") {
+        const status = dialog?.querySelector<HTMLElement>("[data-chess-pgn-status]");
+        if (status) void copyPgn(target, text, status);
+      } else {
+        text.focus();
+        text.select();
+      }
       return;
     }
     if (cmd === "new") {

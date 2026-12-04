@@ -10,18 +10,27 @@ import { build } from "vite";
 
 const browser = process.env.CHESS_ANDROID_BROWSER;
 const fixture = String.raw`
-import { mount, mountCpu, mountReplay, importRecord } from "/src/variants/chess/index.ts";
+import { mount, mountCpu, mountReplay, importRecord, exportRecord } from "/src/variants/chess/index.ts";
 import { cpuSlotKey } from "/src/variants/chess/cpu.ts";
 
 const root = document.querySelector("main");
 const output = document.querySelector("output");
 const searches = [];
+const clipboard = [];
 let available = false;
 let probes = 0;
+let clipboardMode = "write";
+let releaseClipboard;
 window.__TAURI_INTERNALS__ = {
   invoke: async (command, args) => {
     if (command === "chess_stockfish_available") { probes++; return available; }
     if (command === "chess_review_search") return new Promise(resolve => searches.push({ args, resolve }));
+    if (command === "plugin:clipboard-manager|write_text") {
+      clipboard.push(args.text);
+      if (clipboardMode === "deny") throw new Error("clipboard denied");
+      if (clipboardMode === "hold") await new Promise(resolve => { releaseClipboard = resolve; });
+      return;
+    }
     throw new Error("Unexpected IPC " + command);
   }
 };
@@ -151,6 +160,57 @@ void (async () => { try {
   visibility(false);
   eq(get('[data-chess-ply="1"]').getAttribute("aria-current"), "step", "return restores archive cursor");
   unmount();
+
+  const fen = "r3k2r/8/8/8/8/8/8/R3K2R b KQkq - 0 34";
+  const custom = importRecord('[Event "Copy test"]\n[SetUp "1"]\n[FEN "' + fen + '"]\n\n34... O-O *');
+  const exportText = exportRecord(custom);
+  const activeBeforeCopy = saved;
+  unmount = mountReplay(root, custom);
+  await tick();
+  cmd("branch");
+  play("e8", "c8");
+  eq(get(".ch-variation").textContent, "O-O-O", "archived trial has a different move");
+  cmd("pgn");
+  const pgn = () => get(".ch-pgn");
+  const copyStatus = () => get("[data-chess-pgn-status]").textContent;
+  eq(pgn().readOnly, true, "original PGN remains read only");
+  eq(pgn().value, exportText, "view shows the FEN record's mainline");
+  eq(pgn().value.includes(fen), true, "custom FEN preserved");
+  eq(pgn().value.includes("O-O-O"), false, "trial moves are excluded");
+  cmd("copy-pgn");
+  await until(() => copyStatus() === "已复制 PGN。", "visible copy success");
+  eq(clipboard[0], exportText, "exact archived text sent to the clipboard plugin");
+
+  clipboardMode = "deny";
+  cmd("copy-pgn");
+  await until(() => copyStatus().includes("手动复制"), "permission error offers manual selection");
+  cmd("select-pgn");
+  eq(pgn().selectionStart, 0, "manual selection starts at the beginning");
+  eq(pgn().selectionEnd, exportText.length, "manual selection covers the full original PGN");
+  eq(document.activeElement, pgn(), "textarea is ready for manual copy");
+
+  const bridge = window.__TAURI_INTERNALS__;
+  delete window.__TAURI_INTERNALS__;
+  cmd("copy-pgn");
+  await until(() => copyStatus().includes("手动复制"), "missing clipboard bridge offers manual selection");
+  cmd("select-pgn");
+  eq(pgn().selectionEnd, exportText.length, "manual selection also works with no clipboard bridge");
+  window.__TAURI_INTERNALS__ = bridge;
+
+  clipboardMode = "hold";
+  cmd("copy-pgn");
+  await until(() => releaseClipboard, "clipboard request held");
+  cmd("cancel");
+  cmd("pgn");
+  releaseClipboard();
+  await tick();
+  eq(copyStatus(), "", "a closed dialog's response does not update a new dialog");
+  cmd("cancel");
+  eq(get(".ch-variation").textContent, "O-O-O", "PGN actions preserve the trial");
+  cmd("mainline");
+  eq(get(".ch-status").textContent.includes("初始局面"), true, "PGN actions preserve the mainline cursor");
+  eq(saved, activeBeforeCopy, "archived copy never writes the active match");
+  unmount();
   output.dataset.result = "pass";
 } catch (error) {
   output.textContent = error.message;
@@ -158,7 +218,7 @@ void (async () => { try {
 } })();
 `;
 
-test("Android chess frontend uses controlled availability and Stockfish IPC", { skip: !browser, timeout: 25000 }, async () => {
+test("chess replay copies the original PGN and Android uses controlled Stockfish IPC", { skip: !browser, timeout: 25000 }, async () => {
   const entry = "virtual:chess-android-smoke";
   const result = await build({
     configFile: false, logLevel: "silent",
