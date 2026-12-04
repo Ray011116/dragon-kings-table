@@ -6,9 +6,14 @@ import { legalMoves, XiangqiGame } from "../src/variants/xiangqi/rules";
 import { connectToApp, openPort, wait } from "./windows-app-test";
 
 const [adbPath, serial, packageName, engine, expectation] = process.argv.slice(2);
-assert(adbPath && serial && packageName && (engine === "stockfish" || engine === "pikafish") &&
+assert(adbPath && serial && packageName && (engine === "stockfish" || engine === "pikafish" || engine === "katago") &&
   (expectation === "available" || expectation === "absent"),
-  "Pass adb.exe, the Android test serial and package, engine (stockfish or pikafish), and available or absent.");
+  "Pass adb.exe, the Android test serial and package, engine (stockfish, pikafish or katago), and available or absent.");
+const capability = {
+  stockfish:"chess_stockfish_available",
+  pikafish:"xiangqi_pikafish_available",
+  katago:"go_katago_available",
+};
 const adb = (...args: string[]) =>
   execFileSync(adbPath, ["-s", serial, ...args], { encoding: "utf8", windowsHide: true, timeout: 15_000 }).trim();
 const port = await openPort();
@@ -28,7 +33,7 @@ try {
     window.__TAURI_INTERNALS__.invoke(${JSON.stringify(command)}, ${JSON.stringify(args)}),
     new Promise((_, reject) => setTimeout(() => reject(new Error(${JSON.stringify(command + " timed out")})), 30_000))
   ])`);
-  const available = await invoke<boolean>(engine === "stockfish" ? "chess_stockfish_available" : "xiangqi_pikafish_available");
+  const available = await invoke<boolean>(capability[engine]);
   assert.equal(available, expectation === "available");
   if (available && engine === "stockfish") {
     const initialFen = new Chess().fen();
@@ -39,11 +44,28 @@ try {
     const move = lines.at(-1)?.split(" ")[1] ?? "";
     assert(new Chess().move({ from:move.slice(0, 2), to:move.slice(2, 4) }));
     assert.match((await search(["e2e4"], "d7d5")).at(-1) ?? "", /^bestmove d7d5\b/);
-  } else if (available) {
+  } else if (available && engine === "pikafish") {
     const lines = await invoke<string[]>("xiangqi_review_search", { moves:[], requestId:crypto.randomUUID() });
     assert(lines.some(line => line.startsWith("info ") && line.includes(" score ")));
     const move = lines.at(-1)?.split(" ")[1] ?? "";
     assert([...legalMoves(new XiangqiGame().position)].some(legal => formatIccs(legal) === move));
+  } else if (available) {
+    type Analysis = {
+      rootInfo: { currentPlayer:string; scoreLead:number; visits:number };
+      moveInfos: { move:string; visits:number }[];
+    };
+    const search = (size: number, onlyMove?: string) => invoke<Analysis>("go_review_search", {
+      size, moves:["D4", "pass"], onlyMove, requestId:crypto.randomUUID(),
+    });
+    for (const size of [9, 13, 19]) {
+      const result = await search(size);
+      assert.equal(result.rootInfo.currentPlayer, "B");
+      assert(Number.isFinite(result.rootInfo.scoreLead));
+      assert(result.rootInfo.visits > 0 && result.rootInfo.visits <= 128);
+      assert(result.moveInfos.some(candidate => candidate.visits > 0));
+    }
+    const restricted = await search(9, "A9");
+    assert.deepEqual(restricted.moveInfos.map(candidate => candidate.move), ["A9"]);
   }
   console.log(JSON.stringify({ offlineWebView:true, engine, availability:expectation, legalSearch:available }));
 } finally {

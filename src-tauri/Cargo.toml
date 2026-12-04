@@ -11,6 +11,7 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 android-usi = []
 android-stockfish = []
 android-pikafish = []
+android-katago = []
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
