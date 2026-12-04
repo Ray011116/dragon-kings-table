@@ -11,7 +11,7 @@ import {
   type Action, type Game, type Size,
 } from "./rules";
 import { gameResult, isFinished, names, replayRecord } from "./record";
-import { playReplayTrial, startReplayTrial, undoReplayTrial, type ReplayTrial } from "./replay-trial";
+import { playReplayTrial, replayVariation, startReplayTrial, undoReplayTrial, type ReplayTrial } from "./replay-trial";
 import { comparisonGap, coordinateOf as coord, createReviewAnalysis, recordedMove, reviewBoundary, type MoveComparison } from "./review-analysis";
 import { scanPlan } from "./whole-game";
 import { mountWholeGameScan } from "./whole-game-ui";
@@ -287,7 +287,12 @@ export function mountReplay(root: HTMLElement, raw: string): () => void {
   view.innerHTML = `<header class="go-heading"><h1>围棋复盘</h1><p>只读棋谱</p></header>
     <div class="go-layout"><div class="go-board-panel">
     <div class="go-board-head"><strong>${replay.seek(0).size} 路棋盘</strong>${button("zoom", "放大棋盘")}</div>
-    <div class="go-scroll"><div data-go-board></div></div></div>
+    <div class="go-scroll"><div data-go-board></div></div>
+    <section class="go-analysis" data-go-variation aria-label="推荐变化" hidden>
+    <p class="go-note" data-go-variation-progress role="status"></p><div class="go-actions">
+    ${button("variation-prev", "变化上一步")}${button("variation-next", "变化下一步", true)}
+    ${button("variation-return", "返回原谱")}${button("variation-trial", "从这里试走")}
+    </div></section></div>
     <aside class="go-panel"><div class="go-actions" aria-label="复盘操作">
     ${button("first", "开局")}${button("previous", "上一步")}${button("next", "下一步", true)}${button("last", "末尾")}</div>
     <label class="go-timeline"><span data-go-progress></span>
@@ -301,7 +306,7 @@ export function mountReplay(root: HTMLElement, raw: string): () => void {
     <p class="go-note" data-go-comparison-hint></p>
     <div data-go-analysis-output aria-live="polite"></div></section>
     <section class="go-analysis" data-go-whole-game aria-label="整局分析"></section>
-    <section class="go-analysis" aria-label="临时试走">
+    <section class="go-analysis" data-go-trial-tools aria-label="临时试走">
     <h2>临时试走</h2>
     <div class="go-trial-setup" data-go-trial-setup>
       <label class="go-select">方式<select data-go-trial-seat>
@@ -343,8 +348,17 @@ export function mountReplay(root: HTMLElement, raw: string): () => void {
   const analysisNotice = get<HTMLElement>("[data-go-analysis-notice]");
   const comparisonHint = get<HTMLElement>("[data-go-comparison-hint]");
   const output = get<HTMLElement>("[data-go-analysis-output]");
+  const analysisPanel = get<HTMLElement>("[data-go-analysis]");
+  const trialTools = get<HTMLElement>("[data-go-trial-tools]");
+  const variationPanel = get<HTMLElement>("[data-go-variation]");
+  const variationProgress = get<HTMLElement>("[data-go-variation-progress]");
+  const variationPrev = get<HTMLButtonElement>('[data-go-cmd="variation-prev"]');
+  const variationNext = get<HTMLButtonElement>('[data-go-cmd="variation-next"]');
+  const variationReturn = get<HTMLButtonElement>('[data-go-cmd="variation-return"]');
+  const variationTrial = get<HTMLButtonElement>('[data-go-cmd="variation-trial"]');
   let step = 0;
   let trial: ReplayTrial | null = null;
+  let variation: { move: string; positions: ReplayTrial[]; ply: number } | null = null;
   let engine: "basic" | "katago" = "basic";
   let cursor = Math.floor(replay.seek(0).board.length / 2);
   let feedback = "";
@@ -365,7 +379,7 @@ export function mountReplay(root: HTMLElement, raw: string): () => void {
   const wholeGame = mountWholeGameScan(get("[data-go-whole-game]"), scanPlan(replay), {
     position: () => step,
     seek,
-    unavailable: () => trial ? "返回正谱后可扫描整局。" :
+    unavailable: () => trial || variation ? "返回正谱后可扫描整局。" :
       analysis.state.status === "pending" ? "当前正在分析单手。" : null,
   });
 
@@ -382,9 +396,10 @@ export function mountReplay(root: HTMLElement, raw: string): () => void {
 
   function render() {
     const base = replay.seek(step);
-    const game = trial?.game ?? base;
-    const result = !trial && (game.phase === "review" || game.phase === "scored") ? score(game) : undefined;
-    const label = trial ? `临时试走 · ${game.moves - base.moves} 手` : eventLabel(game);
+    const game = variation?.positions[variation.ply]?.game ?? trial?.game ?? base;
+    const onRecord = !trial && !variation;
+    const result = onRecord && (game.phase === "review" || game.phase === "scored") ? score(game) : undefined;
+    const label = variation ? "推荐变化" : trial ? `临时试走 · ${game.moves - base.moves} 手` : eventLabel(game);
     const activeCpu = cpuTrial();
     const computer = isCpuTurn(activeCpu);
     const cpuState = opponent.state;
@@ -393,9 +408,9 @@ export function mountReplay(root: HTMLElement, raw: string): () => void {
     const opponentName = engine === "basic" ? "基础电脑" : "本机 KataGo";
     const mode = activeCpu ? `<p>你执${activeCpu.human === black ? "黑" : "白"} · ${opponentName}${
       activeCpu.paused ? " · 电脑落子已暂停" : cpuState.status === "thinking" ? " · 电脑思考中…" : ""}。</p>` : "";
-    const confirmations = !trial && (game.phase === "review" || game.phase === "scored") ?
+    const confirmations = onRecord && (game.phase === "review" || game.phase === "scored") ?
       `<p class="go-note">${([black, white] as const).map(color => `${names[color]}${game.confirmed.has(color) ? "已确认" : "待确认"}`).join(" · ")}</p>` : "";
-    progress.textContent = `操作 ${step} / ${replay.length}`;
+    progress.textContent = `${variation ? "正谱 · " : ""}操作 ${step} / ${replay.length}`;
     slider.value = String(step);
     slider.setAttribute("aria-valuetext", `${progress.textContent}，${label}`);
     slider.disabled = replay.length === 0;
@@ -405,12 +420,24 @@ export function mountReplay(root: HTMLElement, raw: string): () => void {
     statusPanel.innerHTML = `<h2>${label}</h2><p>${status}</p>${mode}${confirmations}`;
     frame.innerHTML = stats(game) + (result ? counts(game, result) : "");
     const blocked = reviewBoundary(game);
+    variationPanel.hidden = !variation;
+    analysisPanel.hidden = trialTools.hidden = !!variation;
+    if (variation) {
+      const { ply, positions } = variation;
+      const last = game.actions.at(-1);
+      const move = last?.type === "play" ? coord(last.point, game.size) : "停着";
+      const action = ply ? `${names[positions[ply - 1]!.game.turn]} ${move}` : "正谱起点";
+      variationProgress.textContent = `推荐变化 · ${ply} / ${positions.length - 1} · ${action}${blocked ? " · 已进入死子确认" : ""}`;
+      variationPrev.disabled = ply === 0;
+      variationNext.disabled = ply === positions.length - 1;
+      variationTrial.disabled = !!blocked;
+    }
     const upcoming = trial ? null : recordedMove(base, replay.nextAction(step));
     const state = analysis.state;
     const pending = state.status === "pending";
-    analyze.disabled = pending || blocked !== null || waiting || available() !== true;
+    analyze.disabled = !!variation || pending || blocked !== null || waiting || available() !== true;
     analyze.textContent = pending ? "正在分析…" : "KataGo 分析";
-    compare.disabled = pending || !upcoming || available() !== true;
+    compare.disabled = !!variation || pending || !upcoming || available() !== true;
     comparisonHint.textContent = blocked ? "" : trial ? "返回原谱后可比较正谱下一手。" :
       upcoming ? "" : "此处没有可比较的正谱下一手。";
     cancel.hidden = !pending;
@@ -436,7 +463,7 @@ export function mountReplay(root: HTMLElement, raw: string): () => void {
       error.className = "go-feedback";
       error.textContent = `分析失败。${state.message}`;
       output.append(error);
-    } else if (state.status === "ready") {
+    } else if (!variation && state.status === "ready") {
       const { root, candidates } = state.result;
       output.innerHTML = `<p class="go-note" data-go-analysis-result>黑方视角 · ${assessment(root)}</p>`;
       if (candidates.length) {
@@ -447,6 +474,10 @@ export function mountReplay(root: HTMLElement, raw: string): () => void {
           const item = document.createElement("li");
           item.innerHTML = `<button type="button" class="go-btn" data-go-candidate="${candidate.move}"${computer ? " disabled" : ""}>
             <b>${candidate.move === "pass" ? "停着" : candidate.move}</b><span>${assessment(candidate)}</span></button>`;
+          if (onRecord && candidate.variation) {
+            item.insertAdjacentHTML("beforeend", `<button type="button" class="go-btn" data-go-variation-open="${candidate.move}"
+              aria-label="查看${candidate.move === "pass" ? "停着" : candidate.move}的推荐变化">查看推荐变化</button>`);
+          }
           list.append(item);
         });
         output.append(list);
@@ -463,9 +494,10 @@ export function mountReplay(root: HTMLElement, raw: string): () => void {
   }
 
   function seek(position: number) {
-    if (position === step && !trial) return;
+    if (position === step && !trial && !variation) return;
     step = position;
     trial = null;
+    variation = null;
     feedback = "";
     opponent.reset();
     analysis.reset();
@@ -486,6 +518,28 @@ export function mountReplay(root: HTMLElement, raw: string): () => void {
     }
     render();
     maybePlay();
+  }
+
+  function stepVariation(delta: number) {
+    if (!variation) return;
+    variation.ply += delta;
+    render();
+    if (variationPrev.disabled) variationNext.focus();
+    if (variationNext.disabled) variationPrev.focus();
+  }
+
+  function leaveVariation(continueTrial: boolean) {
+    if (!variation) return;
+    const { move, positions, ply } = variation;
+    if (continueTrial) {
+      trial = positions[ply]!;
+      cursor = trial.game.last ?? Math.floor(trial.game.board.length / 2);
+      analysis.reset();
+    }
+    variation = null;
+    render();
+    if (continueTrial) board.querySelector<HTMLButtonElement>('[data-go-point][tabindex="0"]')?.focus();
+    else output.querySelector<HTMLButtonElement>(`[data-go-variation-open="${move}"]`)?.focus();
   }
 
   function undoTrial() {
@@ -518,6 +572,17 @@ export function mountReplay(root: HTMLElement, raw: string): () => void {
     if (!(event.target instanceof Element)) return;
     const target = event.target.closest<HTMLButtonElement>("button");
     if (!target || target.disabled) return;
+    const variationMove = target.dataset.goVariationOpen;
+    if (variationMove && !trial && !variation && analysis.state.status === "ready") {
+      const candidate = analysis.state.result.candidates.find(item => item.move === variationMove);
+      if (!candidate?.variation) return;
+      wholeGame.pause();
+      feedback = "";
+      variation = { move: candidate.move, positions: replayVariation(replay.seek(step), candidate.variation), ply: 1 };
+      render();
+      variationReturn.focus();
+      return;
+    }
     if (target.dataset.goPoint !== undefined) {
       tryMove({ type: "play", point: Number(target.dataset.goPoint) });
       return;
@@ -536,6 +601,10 @@ export function mountReplay(root: HTMLElement, raw: string): () => void {
       case "next": seek(step + 1); break;
       case "last": seek(replay.length); break;
       case "zoom": toggleZoom(view, target); break;
+      case "variation-prev": stepVariation(-1); break;
+      case "variation-next": stepVariation(1); break;
+      case "variation-return": leaveVariation(false); break;
+      case "variation-trial": leaveVariation(true); break;
       case "analyze":
         wholeGame.pause();
         feedback = "";
@@ -580,6 +649,7 @@ export function mountReplay(root: HTMLElement, raw: string): () => void {
     wholeGame.pause();
     analysis.reset();
     opponent.reset();
+    variation = null;
     render();
   }
   const events = { signal: controller.signal };

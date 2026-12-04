@@ -10,6 +10,7 @@ export interface Candidate extends GoRootMetrics {
   move: string;
   order: number;
   action: TrialAction;
+  variation?: readonly TrialAction[];
 }
 interface ReviewResult {
   root: GoRootMetrics;
@@ -97,9 +98,21 @@ function actionAt(move: unknown, size: Size): TrialAction | null {
   return { type: "play", point: y * size + x };
 }
 
+function variationPrefix(raw: unknown, candidate: Candidate, positionAfterCandidate: Game): TrialAction[] | undefined {
+  if (!Array.isArray(raw) || raw[0] !== candidate.move) return;
+  const actions = [candidate.action];
+  for (const move of raw.slice(1, 8)) {
+    if (positionAfterCandidate.phase !== "play") break;
+    const action = actionAt(move, positionAfterCandidate.size);
+    if (!action || applyAction(positionAfterCandidate, action)) break;
+    actions.push(action);
+  }
+  return actions;
+}
+
 export function readReviewResult(raw: unknown, game: Game, recorded?: string): ReviewResult {
   const { moveInfos, rootInfo, root } = readRoot(raw, game);
-  const options: Candidate[] = [];
+  const options: { candidate: Candidate; pv: unknown }[] = [];
   for (const rawMove of moveInfos) {
     const item = fields(rawMove);
     if (!item) continue;
@@ -108,17 +121,21 @@ export function readReviewResult(raw: unknown, game: Game, recorded?: string): R
     const action = actionAt(move, game.size);
     if (!data || !action || typeof move !== "string" || typeof order !== "number" ||
         !Number.isSafeInteger(order) || order < 0) continue;
-    options.push({ ...data, move, order, action });
+    options.push({ candidate: { ...data, move, order, action }, pv: item.pv });
   }
-  options.sort((a, b) => a.order - b.order);
+  options.sort((a, b) => a.candidate.order - b.candidate.order);
   const candidates: Candidate[] = [];
   let recordedCandidate: Candidate | null = null;
-  for (const candidate of options) {
+  for (const { candidate, pv } of options) {
     if (candidates.length === 5 && candidate.move !== recorded) continue;
     if (candidates.some(item => item.move === candidate.move)) continue;
     const fork = structuredClone(game);
     if (applyAction(fork, candidate.action)) continue;
-    if (candidates.length < 5) candidates.push(candidate);
+    if (candidates.length < 5) {
+      const variation = variationPrefix(pv, candidate, fork);
+      if (variation) candidate.variation = variation;
+      candidates.push(candidate);
+    }
     if (candidate.move === recorded) recordedCandidate ??= candidate;
     if (candidates.length === 5 && (!recorded || recordedCandidate)) break;
   }

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createReviewAnalysis, readReviewResult, reviewBoundary, searchInput, tryReviewMove } from "../src/variants/go/review-analysis";
+import { playReplayTrial, replayVariation, undoReplayTrial } from "../src/variants/go/replay-trial";
 import { applyAction, black, createGame, white, type Action } from "../src/variants/go/rules";
 
 function play(...points: number[]) {
@@ -10,7 +11,7 @@ function play(...points: number[]) {
 }
 
 const pass: Action = { type: "pass" };
-const candidate = (move: string, order: number, visits = 24) => ({ move, order, visits, scoreLead: -2.1, winrate: 0.37 });
+const candidate = (move: string, order: number, visits = 24, pv?: unknown) => ({ move, order, visits, scoreLead: -2.1, winrate: 0.37, pv });
 const reply = (turnNumber: number, currentPlayer: "B" | "W", moveInfos: ReturnType<typeof candidate>[] = []) => ({
   id: "review", turnNumber, isDuringSearch: false,
   rootInfo: { currentPlayer, scoreLead: 3.8, winrate: 0.63, visits: 128 },
@@ -88,6 +89,65 @@ test("Go trial inherits the local capture and ko state without changing either p
   assert.deepEqual(searchInput(stop).moves, ["C9", "A9", "A8", "B9", "B8", "pass"]);
 });
 
+test("Go review keeps ordinary candidates when PV is missing or begins with a different move", () => {
+  const game = play();
+  const { candidates } = readReviewResult(reply(0, "B", [
+    candidate("A9", 0), candidate("B9", 1, 10, ["C9", "B9"]),
+    candidate("C9", 2, 11, "C9"), candidate("D9", 3, 12, []),
+  ]), game);
+  assert.deepEqual(candidates.map(({ move, variation }) => [move, variation]), [
+    ["A9", undefined], ["B9", undefined], ["C9", undefined], ["D9", undefined],
+  ]);
+  assert.equal(tryReviewMove(game, candidates[0]!.action).board[0], black);
+});
+
+test("Go PV caps the checked prefix at eight steps on 9, 13 and 19 lines", () => {
+  for (const size of [9, 13, 19] as const) {
+    const game = createGame(size);
+    const moves = ["A", "B", "C", "D", "E", "F", "G", "H", "J"].map(col => col + size);
+    const { candidates } = readReviewResult(reply(0, "B", [candidate(moves[0]!, 0, 24, moves)]), game);
+    const variation = candidates[0]!.variation!;
+    assert.equal(variation.length, 8);
+    const positions = replayVariation(game, variation);
+    assert.equal(positions.length, 9);
+    assert.equal(positions[0]!.game.moves, 0);
+    assert.deepEqual(searchInput(positions[8]!.game).moves, moves.slice(0, 8));
+  }
+});
+
+test("Go PV stops on repeats, illegal coordinates and double pass, preserving the replay position", () => {
+  const base = play(19, 20, 11, 28, 21, 30, 80, 38);
+  const before = structuredClone(base);
+  const { candidates } = readReviewResult(reply(8, "B", [
+    candidate("C6", 0, 24, ["C6", "C7", "A9"]), // C7 immediately repeats the prior situation.
+    candidate("A9", 1, 24, ["A9", "A9", "B9"]),
+    candidate("B9", 2, 24, ["B9", "T19", "A9"]),
+    candidate("pass", 3, 24, ["pass", "pass", "D9"]),
+  ]), base);
+  assert.deepEqual(candidates.map(row => row.variation?.length), [1, 1, 1, 2]);
+  const positions = replayVariation(base, candidates[0]!.variation!);
+  const capture = positions[1]!;
+  assert.equal(capture.game.board[20], 0);
+  assert.equal(capture.game.captured[black], 1);
+  assert.throws(() => playReplayTrial(capture, { type: "play", point: 20 }), /劫/);
+  assert.deepEqual(undoReplayTrial(capture, base)?.game, base);
+  const played = playReplayTrial(capture, { type: "play", point: 0 });
+  assert.equal(capture.game.board[0], 0);
+  assert.equal(played.game.board[0], white);
+  const passing = replayVariation(base, candidates[3]!.variation!);
+  assert.equal(passing[1]!.game.phase, "play");
+  assert.equal(passing[2]!.game.phase, "review");
+  assert.equal(passing[2]!.game.passes, 2);
+  assert.deepEqual(base, before);
+
+  const onePass = tryReviewMove(base, { type: "pass" });
+  const ending = readReviewResult(reply(9, "W", [candidate("pass", 0, 24, ["pass", "D9"])]), onePass);
+  const end = replayVariation(onePass, ending.candidates[0]!.variation!);
+  assert.equal(end.length, 2);
+  assert.equal(end[1]!.game.phase, "review");
+  assert.equal(onePass.passes, 1);
+});
+
 test("Go review sends a request ID, cancels the old request, and discards its late result", async () => {
   const cancelled: string[] = [];
   const queue: { id: string; finish(value: unknown): void; fail(reason: unknown): void }[] = [];
@@ -102,7 +162,7 @@ test("Go review sends a request ID, cancels the old request, and discards its la
   const second = analysis.search(play(0));
   assert.deepEqual(queue.map(item => item.id), ["req-1", "req-2"]);
   assert.deepEqual(cancelled, ["req-1"]);
-  queue[0]!.finish(reply(0, "B", [candidate("A9", 0)]));
+  queue[0]!.finish(reply(0, "B", [candidate("A9", 0, 24, ["A9", "B9"])]));
   await first;
   assert.deepEqual(analysis.state, { status: "pending", requestId: "req-2" });
   assert.equal(renders, 2);

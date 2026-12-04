@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { closeWindow, connectToApp, openPort, spawnPreview, wait } from "../scripts/windows-app-test";
+import { goCpuStorageKey } from "../src/variants/go/cpu";
 
 type Client = Awaited<ReturnType<typeof connectToApp>>;
 type Browser = Pick<Client, "evaluate" | "click" | "text" | "count">;
@@ -11,11 +12,18 @@ type Browser = Pick<Client, "evaluate" | "click" | "text" | "count">;
 export async function verifyGoReview(browser: Browser) {
   const { evaluate, click, text, count } = browser;
   const cmd = (name: string) => click(`[data-go-cmd="${name}"]`);
-  const slot = () => evaluate<string | null>('localStorage.getItem("dragon-kings-table.variant.go")');
+  const slot = () => evaluate<(string | null)[]>(`[localStorage.getItem("dragon-kings-table.variant.go"),
+    localStorage.getItem(${JSON.stringify(goCpuStorageKey)})]`);
+  const records = () => evaluate<{ id: number }[]>('window.__TAURI_INTERNALS__.invoke("list_table_records", { variant: "go" })');
+  const record = (id: number) => evaluate<string>(`window.__TAURI_INTERNALS__.invoke("read_table_record", { variant: "go", id: ${id} })`);
   const result = "[data-go-analysis-result]";
   const candidate = "[data-go-candidate]";
   const recommendation = "[data-go-recommendation]";
   const trial = "[data-go-trial]";
+  const variation = "[data-go-variation]:not([hidden])";
+  const openVariation = "[data-go-variation-open]";
+  const searchCount = () => evaluate<number>("window.goReviewSearchCount");
+  const variationProgress = () => text("[data-go-variation-progress]");
   const waitResult = () => wait(async () => {
     const error = await text("[data-go-analysis-output] .go-feedback");
     if (error) throw new Error(error);
@@ -29,11 +37,21 @@ export async function verifyGoReview(browser: Browser) {
   await cmd("start");
   await click('[data-go-point="1"]');
   const current = await slot();
-  assert.ok(current);
+  assert.ok(current[0]);
   await click('[data-record-tool="library"]');
   await evaluate(`document.querySelector('.table-import textarea').value = '(;FF[4]GM[1]SZ[9]KM[7.5];B[dd];W[];B[ff];W[];B[])'`);
   await click('.table-import button[type="submit"]');
   await wait(() => count(".go-replay"), "go record imported");
+  const archive = (await records())[0]!;
+  const original = await record(archive.id);
+  await evaluate(`(() => {
+    window.goReviewSearchCount = 0;
+    const fetch = window.fetch.bind(window);
+    window.fetch = (url, init) => {
+      if (String(url).endsWith("/go_review_search")) window.goReviewSearchCount++;
+      return fetch(url, init);
+    };
+  })()`);
   await cmd("next");
   assert.equal(await text("[data-go-progress]"), "操作 1 / 5");
   await cmd("analyze");
@@ -41,6 +59,30 @@ export async function verifyGoReview(browser: Browser) {
   assert.match(await text(result) ?? "", /黑方视角.*目.*胜率.*访问/);
   assert.ok(await count(candidate));
   assert.ok(await count(recommendation));
+  const searched = await searchCount();
+  assert.ok(searched > 0);
+  await click(openVariation);
+  assert.equal(await count(variation), 1);
+  assert.equal(await count("button[data-go-point]:enabled"), 0);
+  assert.match(await variationProgress() ?? "", /推荐变化 · 1 \/ [1-8] · 白/);
+  assert.equal(await text("[data-go-progress]"), "正谱 · 操作 1 / 5");
+  await cmd("variation-prev");
+  assert.match(await variationProgress() ?? "", /0 \/ [1-8] · 正谱起点/);
+  await cmd("variation-next");
+  assert.match(await variationProgress() ?? "", /1 \/ [1-8] · 白/);
+  const length = Number((await variationProgress())?.match(/1 \/ ([1-8])/)?.[1]);
+  assert.ok(length >= 1 && length <= 8);
+  for (let ply = 2; ply <= length; ply++) {
+    await cmd("variation-next");
+    assert.ok((await variationProgress())?.includes(`· ${ply} / ${length} ·`));
+  }
+  assert.equal(await count('[data-go-cmd="variation-next"]:disabled'), 1);
+  assert.equal(await searchCount(), searched);
+  await cmd("variation-return");
+  assert.equal(await count(variation), 0);
+  assert.equal(await text("[data-go-progress]"), "操作 1 / 5");
+  assert.equal(await count(result), 1, "return keeps the original search result");
+  assert.equal(await searchCount(), searched);
   const mark = await evaluate<number>('Number(document.querySelector("[data-go-recommendation]").dataset.goPoint)');
   await click(recommendation);
   assert.match(await text(trial) ?? "", /临时试走 · 1 手/);
@@ -49,6 +91,7 @@ export async function verifyGoReview(browser: Browser) {
   assert.equal(await count(result), 0);
   await cmd("analyze");
   await waitResult();
+  assert.equal(await count(openVariation), 0, "a manual branch has its own search results");
   await cmd("clear-trial");
   assert.equal(await count(trial), 0);
   assert.equal(await count(`[data-go-point="${mark}"] .go-stone`), 0);
@@ -61,6 +104,24 @@ export async function verifyGoReview(browser: Browser) {
   assert.equal(await count('[data-go-cmd="cancel-analysis"]:not([hidden])'), 0);
   await cmd("analyze"); // The IPC prefix now includes a real pass.
   await waitResult();
+  await click(openVariation);
+  const fromPass = await searchCount();
+  await cmd("variation-trial");
+  assert.match(await text(trial) ?? "", /临时试走 · 1 手/);
+  assert.equal(await count(variation), 0);
+  assert.equal(await searchCount(), fromPass);
+  await cmd("trial-undo");
+  assert.match(await text(trial) ?? "", /临时试走 · 0 手/);
+  await cmd("clear-trial");
+  assert.equal(await text("[data-go-progress]"), "操作 2 / 5");
+  await cmd("analyze");
+  await waitResult();
+  await click(openVariation);
+  await cmd("previous");
+  assert.equal(await count(variation), 0, "moving in the record closes the old variation");
+  assert.equal(await count(openVariation), 0);
+  assert.equal(await text("[data-go-progress]"), "操作 1 / 5");
+  await cmd("next");
   await cmd("trial");
   await click('[data-go-point="30"]');
   assert.match(await text("[data-go-analysis-notice]") ?? "", /已有棋子/);
@@ -71,13 +132,14 @@ export async function verifyGoReview(browser: Browser) {
   await cmd("last");
   assert.equal(await count('[data-go-cmd="analyze"]:disabled'), 1);
   assert.equal(await count(candidate), 0);
-  assert.equal(await slot(), current, "analysis and trial never write the live slot");
+  assert.deepEqual(await slot(), current, "analysis and trial never write the live slots");
+  assert.equal(await record(archive.id), original);
 
   await click('[data-record-tool="library"]');
   await wait(() => count("[data-table-open]"), "go library after analysis");
   assert.equal(await count("[data-table-open]"), 1, "analysis and trial never archive a branch");
   await click('[data-record-tool="live"]');
-  assert.equal(await slot(), current);
+  assert.deepEqual(await slot(), current);
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
@@ -93,11 +155,14 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   let client: Client | undefined;
   try {
     client = await connectToApp(port);
+    await client.call("Network.enable");
+    await client.call("Network.emulateNetworkConditions", { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 });
+    assert.equal(await client.evaluate("navigator.onLine"), false);
     await client.call("Emulation.setDeviceMetricsOverride", { width: 360, height: 780, deviceScaleFactor: 1, mobile: true });
     await verifyGoReview(client);
     assert.ok(await client.evaluate("document.documentElement.scrollWidth <= 360"));
     await closeWindow(app);
-    console.log("Native KataGo Go review, cancellation, trial and snapshot isolation passed.");
+    console.log("Native KataGo Go review, PV with no extra queries, branch trial, cancellation and snapshot isolation passed.");
   } finally {
     client?.ws.close();
     if (app.exitCode === null) app.kill();

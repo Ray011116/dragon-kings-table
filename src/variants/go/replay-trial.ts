@@ -16,6 +16,16 @@ export function playReplayTrial(trial: ReplayTrial, action: Parameters<typeof tr
   return { ...trial, game: tryReviewMove(trial.game, action) };
 }
 
+export function replayVariation(game: Game, actions: readonly Parameters<typeof tryReviewMove>[1][]) {
+  let position = startReplayTrial(game, null);
+  const positions = [position];
+  for (const action of actions) {
+    position = playReplayTrial(position, action);
+    positions.push(position);
+  }
+  return positions;
+}
+
 export function undoReplayTrial(trial: ReplayTrial, base: Game): ReplayTrial | null {
   if (trial.game.moves <= base.moves) return null;
   if (trial.human !== null) return undoCpuMatch(trial);

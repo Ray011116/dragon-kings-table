@@ -389,3 +389,20 @@ Windows x64、官方 KataGo v1.18.1 Eigen AVX2、g170 b6c96，程序及权重的
 优化保留六根一批及逐批绘图。同一次扫描仅在棋盘尺寸、正谱前缀及扫描编号匹配时接用前一批进程。批间不占用搜索锁，空闲两秒自动回收。完成、取消、后台、换谱、离开与应用退出释放进程，批次错误也会回收本次搜索。单手分析和人机应手优先获得工作锁，沿用各自原请求和预算。出错仍可重新分析，暂停后继续使用新编号并保留已完成曲线。
 
 已通过前端专项 17 项及 TypeScript 静态检查。Windows 11 x64 集成调试 EXE 在断网 WebView2 实测跨批 PID 复用、完成或主动取消后回收、两秒空闲回收以及关闭程序回收。单手查询仍得到 128 次访问。9／13／19 路实战形势与人机、含停着的逐手对照、关键手导航、两种试走和原存档隔离均通过。Android 真机及 macOS 未测。
+
+## 复盘查看推荐变化
+
+在「围棋 → 棋谱」打开 9／13／19 路棋谱。选中正谱着手阶段的局面，运行「KataGo 分析」或「比较正谱下一手」。有合法 PV 的候选会显示「查看推荐变化」。打开时先显示第一手，可逐手前后浏览，退到第 0 手即可对照正谱起点。「返回原谱」恢复原来的一手和分析结果，直接切换正谱步数会关闭旧变化。
+
+变化读取现有 KataGo 回应中的 `moveInfos[].pv`，沿原谱完整历史按本桌规则验前八手。PV 缺失或首步与候选不同，候选仍可照常试走。占点、自杀、情境超级劫或无法识别的着法结束预览，保留此前合法步骤。第二次连续停着会显示进入死子确认的局面，预览就此停止。尚可着手时点「从这里试走」进入双方自下的临时分支，保留变化中的提子、停着和劫历史，可逐手撤回到正谱分叉点。预览期间不派发新的引擎请求，棋谱和续局均不写入。
+
+```powershell
+pnpm exec tsc --noEmit
+pnpm exec tsx --test --test-concurrency=2 tests/variant-go-review.test.ts tests/variant-go-compare.test.ts tests/variant-go-replay-trial.test.ts
+$stage = Join-Path $env:TEMP 'dragon-table-katago-v1.18.1'
+$engineDir = Join-Path $stage 'engine'
+$weights = Join-Path $stage 'kata1-b6c96-s175395328-d26788732.txt.gz'
+pnpm exec tsx tests/variant-go-review.ui.ts src-tauri/target/debug/dragon-kings-table.exe $engineDir $weights
+```
+
+TypeScript 静态检查及 20 项围棋专项已通过。Windows 原生冒烟准备使用官方 KataGo v1.18.1 Eigen AVX2 和 g170 b6c96 权重，沿用单手 128 visits、黑方视角。冒烟检查 360 像素宽断网 WebView2 的逐步浏览、额外请求数、返回、转试走及档案隔离，待统筹构建后执行。Android 真机和 macOS 未测。
