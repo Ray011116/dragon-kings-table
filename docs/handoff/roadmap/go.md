@@ -235,3 +235,24 @@ pnpm exec tsx tests/variant-go-basic-cpu.ui.ts src-tauri/target/debug/dragon-kin
 ```
 
 围棋规则与人机专项 34 项通过，全仓 252 项通过、2 项跳过。前端与 Windows x64 原生调试构建通过。断网 WebView2 在 360 像素宽度下验证三种尺寸的提子、劫、数子终局撤回、SQLite 终局棋谱保留、同屏续局和人机暂停续局。实测使用 KataGo v1.18.1 Eigen AVX2 与 g170 b6c96 小权重，来源和 SHA-256 见本文第一节。原生预算为 128 visits，黑方视角。测试记录原生搜索和取消请求使用相同 ID，原生返回「引擎计算已取消」，迟到响应未写入。搜索成功后结果晚到的情况由专项测试覆盖。基础电脑使用 Windows WebView2 模拟 Android 用户代理复跑。Android 真机、macOS 和发行包待验证。
+
+## 同屏与人机局面分析
+
+在 9／13／19 路同屏对弈或人机的玩家回合，点「局面分析 → KataGo 分析」。显示黑方视角的目差、胜率、访问数及最多五个符合本桌规则的候选。棋盘编号与列表顺序一致，首选在列表标出，停着只显示文字。分析和候选列表是只读的，棋盘仍按原桌规则手动落子。
+
+复用棋谱分析的原生搜索、过滤、情境超级劫、中国数子、白贴 7.5 目和 128 visits 上限。死子确认、终局及争议续弈暂停分析。落子、停着、悔棋、重开、离桌和切到后台会取消旧分析及清空标记。人机只在玩家回合分析，开始电脑应手前先等待取消命令完成，再由现有原生工作锁串行处理。缺引擎时显示资源路径和错误，Android 基础电脑仍可离线对弈并提示局面分析不可用。
+
+```powershell
+pnpm exec tsx --test tests/variant-go-review.test.ts tests/variant-go-compare.test.ts tests/variant-go-cpu.test.ts tests/variant-go.test.ts
+pnpm test
+pnpm exec tauri build --debug --no-bundle
+pnpm exec tsx tests/variant-go-live-analysis.ui.ts src-tauri/target/debug/dragon-kings-table.exe
+$stage = Join-Path $env:TEMP 'dragon-table-katago-v1.18.1'
+$engineDir = Join-Path $stage 'engine'
+$weights = Join-Path $stage 'kata1-b6c96-s175395328-d26788732.txt.gz'
+pnpm exec tsx tests/variant-go-live-analysis.ui.ts src-tauri/target/debug/dragon-kings-table.exe $engineDir $weights
+pnpm exec tsx tests/variant-go-review.ui.ts src-tauri/target/debug/dragon-kings-table.exe $engineDir $weights
+pnpm exec tsx tests/variant-go-compare.ui.ts src-tauri/target/debug/dragon-kings-table.exe $engineDir $weights
+```
+
+专项 44 项通过，全仓 252 项通过、2 项跳过。前端和 Windows x64 原生调试构建通过。360 像素宽断网 WebView2 使用官方 KataGo v1.18.1 Eigen AVX2 与 g170 b6c96 权重，见本文第一节的来源和 SHA-256。三种尺寸的同屏和人机均验证了真实分析、候选标记、续局字节一致、分析后正常应手。另验证缺引擎后重试、落子与悔棋时拒绝迟到结果、取消命令完成前不派发应手、重开和离桌清理。测试模拟后台事件，并替换一次返回的候选列表来覆盖首选停着文字。Android 基础电脑通过 Windows 用户代理模拟。Android 真机、macOS 和发行包待测。

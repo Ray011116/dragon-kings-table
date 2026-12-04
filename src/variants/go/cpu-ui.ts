@@ -1,9 +1,11 @@
 import { invoke } from "@tauri-apps/api/core";
 import { android } from "../../platform";
+import { goAnalysisTransport } from "./analysis-transport";
 import { playBasic, selectGoCpu } from "./basic-cpu";
 import { boardHtml, button, counts, moveBoardFocus, stats, toggleZoom } from "./board-ui";
 import { advanceCpuMatch, cpuDifficultyNames, createCpuOpponent, createKataGoPlayer, goCpuStorageKey, isCpuTurn,
   newCpuMatch, restoreCpuMatch, saveCpuMatch, undoCpuMatch, type CpuDifficulty, type CpuMatch } from "./cpu";
+import { mountLiveAnalysis } from "./live-analysis";
 import { describeRecord, gameResult, names } from "./record";
 import { coordinateOf } from "./review-analysis";
 import { black, canUndoTurn, createGame, saveGame, score, sizes, white, type Action, type Color, type Size } from "./rules";
@@ -53,7 +55,8 @@ export function mountCpu(root: HTMLElement, options: GoCpuOptions = {}): () => v
     ${options.onBack ? button("leave-cpu", "返回同屏对弈") : ""}</header>
     <div class="go-layout"><div class="go-board-panel"><div class="go-board-head"><strong data-go-cpu-board-name></strong>
     ${button("zoom", "放大棋盘")}</div><div class="go-scroll"><div data-go-cpu-board></div></div></div>
-    <aside class="go-panel"><div data-go-cpu-controls></div><p class="go-feedback" data-go-cpu-feedback role="status"></p></aside></div>
+    <aside class="go-panel"><div data-go-cpu-controls></div><p class="go-feedback" data-go-cpu-feedback role="status"></p>
+    <section class="go-analysis" data-go-live-analysis aria-label="KataGo 分析"></section></aside></div>
     <dialog class="go-dialog"></dialog>`;
   const get = <T extends HTMLElement>(selector: string) => view.querySelector<T>(selector)!;
   const board = get("[data-go-cpu-board]");
@@ -79,20 +82,23 @@ export function mountCpu(root: HTMLElement, options: GoCpuOptions = {}): () => v
     message = "读取人机存档失败，重新开局前会确认覆盖。";
   }
   let cursor = match?.game.last ?? center(match?.game.size ?? setup.size);
+  const analysis = mountLiveAnalysis(get("[data-go-live-analysis]"), {
+    game: () => match?.game ?? null,
+    unavailable: () => isCpuTurn(match) ? "请在自己的回合分析局面。" : null,
+    changed: render,
+  });
 
   function persist(next: CpuMatch) {
     try { storage.setItem(goCpuStorageKey, saveCpuMatch(next)); }
     catch { throw new Error("保存人机对局失败，本手未提交。请重试。"); }
+    analysis.reset();
     match = next;
     existing = true;
     message = "";
   }
   const opponent = createCpuOpponent({
     match: () => disposed ? null : match,
-    player: basic ? playBasic : createKataGoPlayer({
-      search: input => invoke("go_review_search", { ...input }),
-      cancel: requestId => invoke("cancel_table_analysis", { requestId }),
-    }),
+    player: basic ? playBasic : createKataGoPlayer(goAnalysisTransport),
     commit: persist,
     changed: render,
   });
@@ -106,7 +112,7 @@ export function mountCpu(root: HTMLElement, options: GoCpuOptions = {}): () => v
     get("[data-go-cpu-summary]").textContent =
       `${game.size} 路 · ${basic ? "基础电脑" : "本机 KataGo"} · ${cpuDifficultyNames[match?.difficulty ?? setup.difficulty]}`;
     get("[data-go-cpu-board-name]").textContent = `${game.size} 路棋盘`;
-    board.innerHTML = boardHtml(game, !!match && !isCpuTurn(match), cursor, evaluated);
+    board.innerHTML = boardHtml(game, !!match && !isCpuTurn(match), cursor, evaluated, analysis.recommendations());
     return evaluated;
   }
 
@@ -146,6 +152,7 @@ export function mountCpu(root: HTMLElement, options: GoCpuOptions = {}): () => v
     const save = controls.querySelector<HTMLButtonElement>('[data-go-cmd="save-cpu"]');
     if (save) save.disabled = saving;
     notice.textContent = message || (state.status === "error" ? state.message : "");
+    analysis.render();
     if (pointFocused) board.querySelector<HTMLButtonElement>(`[data-go-point="${cursor}"]:enabled`)?.focus({ preventScroll: true });
     else if (command) controls.querySelector<HTMLButtonElement>(`[data-go-cmd="${command}"]:enabled`)?.focus({ preventScroll: true });
   }
@@ -191,6 +198,7 @@ export function mountCpu(root: HTMLElement, options: GoCpuOptions = {}): () => v
     maybePlay();
   }
   function prompt(kind: "new" | "resign") {
+    analysis.reset();
     opponent.reset();
     dialog.innerHTML = kind === "new" ? `<h2>覆盖当前人机对局？</h2>${setupFields(match ? {
       human: match.human, size: match.game.size, difficulty: match.difficulty,
@@ -278,6 +286,7 @@ export function mountCpu(root: HTMLElement, options: GoCpuOptions = {}): () => v
   maybePlay();
   return () => {
     disposed = true;
+    analysis.dispose();
     opponent.reset();
     controller.abort();
     if (dialog.open) dialog.close();

@@ -1,8 +1,9 @@
-import { invoke } from "@tauri-apps/api/core";
 import "./go.css";
+import { goAnalysisTransport } from "./analysis-transport";
 import { boardHtml, button, counts, moveBoardFocus, stats, toggleZoom } from "./board-ui";
 import { mountLessons } from "./lesson-ui";
 import { mountCpu } from "./cpu-ui";
+import { assessment, mountLiveAnalysis } from "./live-analysis";
 import {
   applyAction, black, canUndoTurn, createGame, other, restoreGame, saveGame, score, sizes, undoLastTurn, white,
   type Action, type Game, type Size,
@@ -48,6 +49,7 @@ export function mount(root: HTMLElement, slot: Slot): () => void {
     <div class="go-scroll"><div data-go-board></div></div></div>
     <aside class="go-panel"><div data-go-controls></div>
     <p class="go-feedback" role="status" aria-live="polite"></p>
+    <section class="go-analysis" data-go-live-analysis aria-label="KataGo 分析"></section>
     <details class="go-rules"><summary>本桌规则</summary>
     <p>黑先白后。棋串只按上下左右相连。落子先提掉对方无气棋串，随后己方棋串必须有气。</p>
     <p>采用情境超级劫。落子后若盘面和下一手方与本局任一历史局面相同，该手禁下。停着豁免，恢复对弈保留劫历史。</p>
@@ -58,6 +60,11 @@ export function mount(root: HTMLElement, slot: Slot): () => void {
   const dialog = get<HTMLDialogElement>("dialog");
   const controls = get<HTMLElement>("[data-go-controls]");
   const feedback = get<HTMLElement>(".go-feedback");
+  const analysis = mountLiveAnalysis(get("[data-go-live-analysis]"), {
+    game: () => view.hidden ? null : game,
+    unavailable: () => null,
+    changed: render,
+  });
   function showMessage(text: string) {
     message = text;
     feedback.textContent = message;
@@ -69,7 +76,7 @@ export function mount(root: HTMLElement, slot: Slot): () => void {
     const state = game ?? createGame(selected);
     const result = state.phase === "scored" || state.phase === "review" ? score(state) : undefined;
     get("[data-go-boardname]").textContent = `${state.size} 路棋盘`;
-    get("[data-go-board]").innerHTML = boardHtml(state, !!game, cursor, result);
+    get("[data-go-board]").innerHTML = boardHtml(state, !!game, cursor, result, analysis.recommendations());
     let heading = "准备开局";
     let description = "黑方先行，黑贴 3¾ 子。";
     let actions = sizeOptions(selected) + button("start", "开始对弈", true);
@@ -99,11 +106,13 @@ export function mount(root: HTMLElement, slot: Slot): () => void {
       <div class="go-actions${game && !isFinished(game) ? " go-live-actions" : ""}">${actions}</div>
       ${game?.phase === "play" ? button("resign", "认输") : ""}${game ? button("new", "重新开局") : ""}`;
     feedback.textContent = message;
+    analysis.render();
     if (activePoint) view.querySelector<HTMLElement>(`[data-go-point="${cursor}"]:enabled`)?.focus({ preventScroll: true });
     else if (command) view.querySelector<HTMLElement>(`[data-go-cmd="${command}"]`)?.focus({ preventScroll: true });
   }
 
   function openPrompt(kind: "new" | "resign") {
+    analysis.clear();
     dialog.innerHTML = kind === "new" ?
       `<h2>覆盖存档并开局？</h2><p>新棋局会替换当前围棋存档。</p>${sizeOptions(selected)}` :
       `<h2>${names[game!.turn]}确认认输？</h2><p>认输后，对方获胜，本局结束。</p>`;
@@ -117,6 +126,7 @@ export function mount(root: HTMLElement, slot: Slot): () => void {
     const value = saveGame(next);
     try { slot.write(value, isFinished(next)); }
     catch { showMessage("保存失败，本次操作未生效。请重试。"); return false; }
+    analysis.reset();
     stored = value;
     loadFailed = false;
     game = next;
@@ -151,20 +161,24 @@ export function mount(root: HTMLElement, slot: Slot): () => void {
   function openCpu() {
     if (closeCpu) return;
     view.hidden = true;
+    analysis.clear();
     closeCpu = mountCpu(root, { onBack: () => {
       closeCpu?.();
       closeCpu = undefined;
       view.hidden = false;
+      render();
       get<HTMLButtonElement>('[data-go-cmd="open-cpu"]').focus();
     } });
   }
   function openLessons() {
     if (closeLessons) return;
     view.hidden = true;
+    analysis.clear();
     closeLessons = mountLessons(root, () => {
       closeLessons?.();
       closeLessons = undefined;
       view.hidden = false;
+      render();
       get<HTMLButtonElement>('[data-go-cmd="lessons"]').focus();
     });
   }
@@ -217,6 +231,7 @@ export function mount(root: HTMLElement, slot: Slot): () => void {
     view.removeEventListener("click", click);
     view.removeEventListener("change", change);
     view.removeEventListener("keydown", keydown);
+    analysis.dispose();
     closeLessons?.();
     closeCpu?.();
     if (dialog.open) dialog.close();
@@ -235,11 +250,6 @@ function eventLabel(game: Game): string {
     case "resume": return "恢复对弈";
     case "resign": return `${names[game.turn]}认输`;
   }
-}
-
-function assessment(info: { scoreLead: number; winrate: number; visits: number }): string {
-  const lead = info.scoreLead > 0 ? `+${info.scoreLead.toFixed(1)}` : info.scoreLead.toFixed(1);
-  return `${lead} 目 · 胜率 ${(info.winrate * 100).toFixed(1)}% · ${info.visits} 次访问`;
 }
 
 function comparisonHTML(comparison: MoveComparison) {
@@ -305,10 +315,7 @@ export function mountReplay(root: HTMLElement, raw: string): () => void {
   let trial: Game | null = null;
   let cursor = Math.floor(replay.seek(0).board.length / 2);
   let feedback = "";
-  const analysis = createReviewAnalysis({
-    search: input => invoke<unknown>("go_review_search", { ...input }),
-    cancel: requestId => invoke("cancel_table_analysis", { requestId }),
-  }, render);
+  const analysis = createReviewAnalysis(goAnalysisTransport, render);
 
   function render() {
     const base = replay.seek(step);

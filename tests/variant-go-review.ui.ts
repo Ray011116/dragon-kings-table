@@ -22,7 +22,9 @@ export async function verifyGoReview(browser: Browser) {
     return count(result);
   }, "KataGo review result", 29_000);
 
-  await click("main .card[data-route=go]");
+  await click(".mobile-desk");
+  await click('.desk-picker[open] [data-desk="go"]');
+  await click('main [data-action="navigate"][data-route="variant-play"]');
   await wait(() => count(".go-table [data-go-board]"), "go live mounted");
   await cmd("start");
   await click('[data-go-point="1"]');

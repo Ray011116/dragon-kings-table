@@ -31,14 +31,17 @@ test("Go review forbids search at scoring, resignation, and positions after disp
   assert.equal(reviewBoundary(scored), null);
   assert.equal(applyAction(scored, pass), null);
   assert.throws(() => searchInput(scored), /死子确认/);
+  assert.equal(reviewBoundary(scored, "live"), "双方停着后进入死子确认，此处暂停分析。");
   assert.throws(() => tryReviewMove(scored, { type: "play", point: 2 }), /死子确认/);
   const resumed = structuredClone(scored);
   assert.equal(applyAction(resumed, { type: "resume" }), null);
   assert.equal(applyAction(resumed, { type: "play", point: 1 }), null);
   assert.throws(() => searchInput(resumed), /争议续弈/);
+  assert.match(reviewBoundary(resumed, "live") ?? "", /争议续弈.*暂停分析。/);
   assert.equal(applyAction(scored, { type: "confirm", color: black }), null);
   assert.equal(applyAction(scored, { type: "confirm", color: white }), null);
   assert.throws(() => searchInput(scored), /已结束/);
+  assert.match(reviewBoundary(scored, "live") ?? "", /棋局已结束。可悔棋/);
   const resigned = play(0);
   assert.equal(applyAction(resigned, { type: "resign" }), null);
   assert.throws(() => searchInput(resigned), /已结束/);

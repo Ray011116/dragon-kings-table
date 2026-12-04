@@ -88,6 +88,8 @@
 .go-table .go-candidates li + li { margin-top: 5px; }
 .go-table .go-candidates button { display: flex; flex-wrap: wrap; align-items: baseline; gap: 5px 8px; width: 100%; text-align: left; }
 .go-table .go-candidates button span { font-size: 12px; color: #d0c2ac; }
+.go-table .go-live-candidates b, .go-table .go-live-candidates span { display: block; }
+.go-table .go-live-candidates span { font-size: 12px; }
 .go-table [data-go-comparison] { margin-top: 12px; padding-top: 10px; border-top: 1px solid #514437; }
 .go-table [data-go-comparison] h3 { margin: 0; font-size: 14px; }
 .go-table .go-comparison-scores { margin: 8px 0; }
