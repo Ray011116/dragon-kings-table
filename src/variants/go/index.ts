@@ -42,7 +42,7 @@ export function mount(root: HTMLElement, slot: Slot): () => void {
   let selected = game?.size ?? 9;
   let cursor = Math.floor(selected * selected / 2);
   view.innerHTML = `<header class="go-heading"><h1>围棋</h1><p>同屏双人 · 中国数子法</p>
-    <div class="go-actions">${button("open-cpu", "九路人机对弈")}${button("lessons", "九路入门教学")}</div></header>
+    <div class="go-actions">${button("open-cpu", "人机对弈")}${button("lessons", "九路入门教学")}</div></header>
     <div class="go-layout"><div class="go-board-panel">
     <div class="go-board-head"><strong data-go-boardname></strong>${button("zoom", "放大棋盘")}</div>
     <div class="go-scroll"><div data-go-board></div></div></div>

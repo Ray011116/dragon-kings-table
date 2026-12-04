@@ -27,7 +27,9 @@ async function launch(check: (w: Client) => Promise<void>) {
     await client.call("Emulation.setUserAgentOverride", { userAgent: "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36" });
     assert.equal(await client.evaluate("navigator.onLine"), false);
     assert.match(await client.evaluate<string>("navigator.userAgent"), /Android/);
-    await client.click("main .card[data-route=go]");
+    await client.click(".mobile-desk");
+    await client.click('.desk-picker[open] [data-desk="go"]');
+    await client.click('main [data-action="navigate"][data-route="variant-play"]');
     await wait(() => client!.count("[data-table-root][data-ready]"), "Go table");
     await check(client);
     assert.ok(await client.evaluate("document.documentElement.scrollWidth <= 360"));
@@ -47,7 +49,7 @@ await launch(async w => {
   liveRaw = await sameScreen(w);
   assert.ok(liveRaw);
   await open(w);
-  assert.equal(await w.text(".go-cpu header p"), "九路 · 基础电脑");
+  assert.equal(await w.text(".go-cpu header p"), "9 路 · 基础电脑 · 标准");
   await cmd(w, "start-cpu");
   const pending = await w.evaluate<string>(`(() => {
     document.querySelector('.go-cpu [data-go-point="40"]').click();
@@ -67,13 +69,13 @@ await launch(async w => {
 
 await launch(async w => {
   await open(w);
-  assert.equal(await w.text(".go-cpu header p"), "九路 · 基础电脑");
+  assert.equal(await w.text(".go-cpu header p"), "9 路 · 基础电脑 · 标准");
   const resumed = await match(w);
   assert.equal(resumed.id, firstId);
   assert.equal(resumed.game.moves, 2);
   await cmd(w, "new-cpu");
   await w.evaluate(`(() => {
-    document.querySelector(".go-cpu dialog select").value = "2";
+    document.querySelector(".go-cpu dialog [data-go-cpu-seat]").value = "2";
     document.querySelector('.go-cpu [data-go-cmd="accept-new"]').click();
     document.querySelector('.go-cpu [data-go-cmd="leave-cpu"]').click();
   })()`);

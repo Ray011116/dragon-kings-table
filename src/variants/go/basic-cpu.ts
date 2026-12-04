@@ -1,14 +1,13 @@
-import type { CpuPlayer } from "./cpu";
+import { chooseCpuCandidate, type CpuDifficulty, type CpuPlayer } from "./cpu";
 import { applyAction, libertiesAt, type Action, type Game } from "./rules";
 
 export function selectGoCpu(nativeAndroid: boolean, userAgent: string): "basic" | "katago" {
   return nativeAndroid || /\bAndroid\b/i.test(userAgent) ? "basic" : "katago";
 }
 
-export function chooseBasicMove(game: Game): Action {
+export function chooseBasicMove(game: Game, difficulty: CpuDifficulty = "standard"): Action {
   const { board, turn, size, passes } = game;
-  let best: Action = { type: "pass" };
-  let bestValue = -1;
+  const candidates: { move: Action; value: number }[] = [];
   for (const [point, cell] of board.entries()) {
     if (cell) continue;
     const move: Action = { type: "play", point };
@@ -22,15 +21,13 @@ export function chooseBasicMove(game: Game): Action {
     const y = Math.floor(point / size);
     const interior = Math.min(x, size - 1 - x, y, size - 1 - y, 2);
     const value = captured * 100 + Math.min(liberties, 5) * 4 + interior;
-    if (value > bestValue) {
-      bestValue = value;
-      best = move;
-    }
+    candidates.push({ move, value });
   }
-  return best;
+  candidates.sort((a, b) => b.value - a.value);
+  return chooseCpuCandidate(candidates.map(candidate => candidate.move), difficulty) ?? { type: "pass" };
 }
 
-export const playBasic: CpuPlayer = async (game, _requestId, signal) => {
+export const playBasic: CpuPlayer = async (game, _requestId, signal, difficulty) => {
   signal.throwIfAborted();
   // Give the board time to paint while the computer is on turn.
   await new Promise<void>((resolve, reject) => {
@@ -45,5 +42,5 @@ export const playBasic: CpuPlayer = async (game, _requestId, signal) => {
     signal.addEventListener("abort", abort, { once: true });
   });
   signal.throwIfAborted();
-  return chooseBasicMove(game);
+  return chooseBasicMove(game, difficulty);
 };

@@ -1,25 +1,30 @@
 import { readReviewResult, searchInput } from "./review-analysis";
-import { applyAction, black, createGame, restoreGame, saveGame, white, type Action, type Color, type Game } from "./rules";
+import { applyAction, black, createGame, restoreGame, saveGame, white, type Action, type Color, type Game, type Size } from "./rules";
 
 export const goCpuStorageKey = "dragon-kings-table.variant.go.cpu";
 
-export interface CpuMatch { id: string; human: Color; game: Game }
+export const cpuDifficultyNames = { beginner: "入门", standard: "标准" } as const;
+export type CpuDifficulty = keyof typeof cpuDifficultyNames;
+export interface CpuMatch { id: string; human: Color; difficulty: CpuDifficulty; game: Game }
 
-export function newCpuMatch(human: Color): CpuMatch {
-  return { id: crypto.randomUUID(), human, game: createGame(9) };
+export function newCpuMatch(human: Color, size: Size = 9, difficulty: CpuDifficulty = "standard"): CpuMatch {
+  return { id: crypto.randomUUID(), human, difficulty, game: createGame(size) };
 }
 
-export function saveCpuMatch({ id, human, game }: CpuMatch): string {
-  return JSON.stringify({ version: 1, id, human, game: saveGame(game) });
+export function saveCpuMatch({ id, human, difficulty, game }: CpuMatch): string {
+  return JSON.stringify({ version: 2, id, human, difficulty, game: saveGame(game) });
 }
 
 export function restoreCpuMatch(raw: string): CpuMatch | null {
   try {
     const data = JSON.parse(raw);
-    if (!data || data.version !== 1 || typeof data.id !== "string" || !data.id ||
+    if (!data || (data.version !== 1 && data.version !== 2) || typeof data.id !== "string" || !data.id ||
         (data.human !== black && data.human !== white) || typeof data.game !== "string") return null;
     const game = restoreGame(data.game);
-    return game?.size === 9 ? { id: data.id, human: data.human, game } : null;
+    if (!game || (data.version === 1 && game.size !== 9)) return null;
+    const difficulty = data.version === 1 ? "standard" : data.difficulty;
+    if (difficulty !== "standard" && difficulty !== "beginner") return null;
+    return { id: data.id, human: data.human, difficulty, game };
   } catch {
     return null;
   }
@@ -43,19 +48,27 @@ interface Transport {
   cancel(requestId: string): Promise<unknown>;
 }
 
-export type CpuPlayer = (game: Game, requestId: string, signal: AbortSignal) => Promise<Action>;
+export type CpuPlayer = (game: Game, requestId: string, signal: AbortSignal, difficulty?: CpuDifficulty) => Promise<Action>;
+
+export function chooseCpuCandidate(ordered: readonly Action[], difficulty: CpuDifficulty): Action | undefined {
+  const first = ordered[0];
+  if (difficulty === "standard" || first?.type !== "play") return first;
+  const placements = ordered.filter(action => action.type === "play");
+  return placements[Math.min(2, placements.length - 1)];
+}
 
 export function createKataGoPlayer(transport: Transport): CpuPlayer {
-  return async (game, requestId, signal) => {
+  return async (game, requestId, signal, difficulty = "standard") => {
     const cancel = () => { void transport.cancel(requestId).catch(() => {}); };
     signal.throwIfAborted();
     signal.addEventListener("abort", cancel, { once: true });
     try {
       const raw = await transport.search({ ...searchInput(game), requestId });
       signal.throwIfAborted();
-      const candidate = readReviewResult(raw, game).candidates[0];
-      if (!candidate) throw new Error("KataGo 没有返回本桌可走的候选。");
-      return candidate.action;
+      const actions = readReviewResult(raw, game).candidates.map(candidate => candidate.action);
+      const action = chooseCpuCandidate(actions, difficulty);
+      if (!action) throw new Error("KataGo 没有返回本桌可走的候选。");
+      return action;
     } finally {
       signal.removeEventListener("abort", cancel);
     }
@@ -96,7 +109,7 @@ export function createCpuOpponent(options: {
         active.game.moves === moves && active.game.turn === turn && isCpuTurn(active) ? active : null;
     };
     try {
-      const action = await player(original.game, requestId, request.signal);
+      const action = await player(original.game, requestId, request.signal, original.difficulty);
       const active = current();
       if (!active) return;
       commit(advanceCpuMatch(active, action));
