@@ -51,17 +51,31 @@ export function formatIccsMainline(history: readonly { move: Move }[]): string {
 }
 
 export function importRecord(text: string): string {
-  const data = text.trim();
-  if (!data) throw new Error("请输入至少一手 ICCS 坐标步，例如 b2b9 a9b9。");
   const game = new XiangqiGame();
-  for (const [index, token] of data.split(/\s+/).entries()) {
-    const hand = "第 " + (index + 1) + " 手";
-    if (game.result) throw new Error(hand + "无法导入：第 " + index + " 手后已终局。");
+  let awaitingMove = false;
+  // Scan in order without splitting the entire input or replaying the validated prefix.
+  // The final alternative consumes any unsupported token for a ply-specific error.
+  for (const [token] of text.matchAll(/;[^\r\n\u2028\u2029]*|\d+(?:\.[ \t]+\.{2,}|\.+)|[^\s;]+/g)) {
+    if (token.startsWith(";")) continue;
+    const played = game.history.length;
+    const hand = "第 " + (played + 1) + " 手";
+    if (game.result) throw new Error(hand + "无法导入：第 " + played + " 手后已终局。");
+    if (/^\d+\./.test(token)) {
+      const expected = (Math.floor(played / 2) + 1) + (game.position.turn === "red" ? "." : "...");
+      if (awaitingMove || token.replace(/\.[ \t]+/, "") !== expected) {
+        throw new Error(hand + "的回合编号无效。每手最多一个编号，当前应为 " + expected + "。");
+      }
+      awaitingMove = true;
+      continue;
+    }
     const move = parseIccs(token);
     if (!move) throw new Error(hand + "的坐标格式无效，请使用 b2b9 或 b2-b9。");
     if (!game.play(...move)) {
       throw new Error(hand + " (" + sideText(game.position.turn) + " " + token + ") 不是合法着法。");
     }
+    awaitingMove = false;
   }
+  if (awaitingMove) throw new Error("第 " + (game.history.length + 1) + " 手的回合编号后缺少坐标着法。");
+  if (!game.history.length) throw new Error("请输入至少一手 ICCS 坐标步，例如 1. b2b9 a9b9。");
   return game.serialize();
 }

@@ -64,7 +64,7 @@ const tick = () => new Promise(resolve => setTimeout(resolve, 0));
 
 void (async () => { try {
   root.style.width = "304px";
-  let release = mountReplay(root, importRecord("B2-B9 a9b9"));
+  let release = mountReplay(root, importRecord("1. B2-B9 ; 红炮吃马\n\n1... a9b9"));
   eq(get("h1").textContent, "中国象棋棋谱", "heading");
   eq(status(), "红方行棋", "start turn");
   eq(text(1), "马", "initial black horse");

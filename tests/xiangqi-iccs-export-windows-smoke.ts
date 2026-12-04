@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile } from "node:fs/promises";
+import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { closeWindow, connectToApp, openPort, spawnPreview, switchTable, wait } from "../scripts/windows-app-test";
@@ -33,9 +33,24 @@ try {
 
   const library = () => click('[data-record-tool="library"]');
   const importButton = () => click(".table-import button[type=submit]");
+  const importFile = async (name: string, expected: string) => {
+    await wait(() => count(".table-import input[type=file]"), "ICCS file input");
+    const { root } = await call<{root: {nodeId: number}}>("DOM.getDocument");
+    const { nodeId } = await call<{nodeId: number}>("DOM.querySelector", {
+      nodeId: root.nodeId, selector: ".table-import input[type=file]",
+    });
+    assert.ok(nodeId);
+    await call("DOM.setFileInputFiles", { nodeId, files: [join(data, name)] });
+    await wait(() => evaluate(`document.querySelector(".table-import textarea").value === ${JSON.stringify(expected)}`), "read " + name);
+  };
   await library();
   await wait(() => count(".table-import textarea"), "ICCS import form");
-  await evaluate(`document.querySelector(".table-import textarea").value = ${JSON.stringify(raw)}`);
+  await evaluate(`document.querySelector(".table-import textarea").value = "1. B2-B9 A9-B9 ; 两次吃子\\n\\n2. j0i0"`);
+  await importButton();
+  await wait(async () => (await text(".table-import [role=status]")).includes("第 3 手的坐标格式无效"), "invalid ICCS ply number");
+  const numbered = "1. B2-B9 ; 红炮吃马\n\n1... A9-B9\n";
+  await writeFile(join(data, "numbered.iccs"), numbered, "utf8");
+  await importFile("numbered.iccs", numbered);
   await importButton();
   await click('[data-xq-ply="1"]');
   await click("[data-xq-branch]");
@@ -79,14 +94,7 @@ try {
   }
 
   await library();
-  await wait(() => count(".table-import input[type=file]"), "ICCS file input");
-  const { root } = await call<{root: {nodeId: number}}>("DOM.getDocument");
-  const { nodeId } = await call<{nodeId: number}>("DOM.querySelector", {
-    nodeId: root.nodeId, selector: ".table-import input[type=file]",
-  });
-  assert.ok(nodeId);
-  await call("DOM.setFileInputFiles", { nodeId, files: [join(data, "xiangqi.iccs")] });
-  await wait(() => evaluate('document.querySelector(".table-import textarea").value === "b2b9 a9b9"'), "read saved ICCS file");
+  await importFile("xiangqi.iccs", raw);
   await importButton();
   await wait(() => count(".xq-replay"), "reimported replay");
   assert.equal(await piece("b9"), "马");
@@ -97,7 +105,7 @@ try {
   assert.equal(await piece("e7"), "");
   assert.equal(await liveSlot(), live);
   await closeWindow(app);
-  console.log("PASS: offline 320px ICCS preview, native .iccs/.txt saves, file reimport and unchanged live/trial state");
+  console.log("PASS: offline 320px numbered ICCS import, ply error, native .iccs/.txt saves, file reimport and unchanged live/trial state");
 } finally {
   browser?.ws.close();
   if (app.exitCode === null) app.kill();
