@@ -109,6 +109,30 @@ pnpm exec tauri build --debug --no-bundle
 pnpm exec tsx tests/xiangqi-practice-windows-smoke.ts src-tauri/target/debug/dragon-kings-table.exe
 ```
 
+### 三步连将 · 兵马逼将
+
+从「中国象棋 → 同屏对弈 → 解将与残局练习」的「选择练习」打开「三步连将 · 兵马逼将」。这是原创固定局面，红方每步都须将军，三步内要让黑方无合法应手。判题用本桌合法着和将死规则穷举黑方全部应手。黑方自动走后续需要红方步数最多的应手，同样难度按本桌着法顺序选第一着。界面列出黑方可选应手和实际走的着法。走错时会指出未将军，或给出足以打破时限的黑方具体应手，随后可重试或查看当前步的全部解答。
+
+- 「兵四进一」路线为 `f7f8 f9e9 g5e5 d9e8 e5e8`。黑士垫将后，红车吃士将死。
+- 「马三进五」后，黑士垫将 `d9e8` 可用 `g5g9` 提前将死。黑将移到中路 `f9e9` 是自动选择的较长应手，红马再走 `e7c8`。若黑将走 `e9f9`，红车 `g5g9` 将死。若走 `e9e8`，红车 `g5g8` 和 `g5e5` 均可将死。
+- 「马三进二」也是合法将军，但黑将可横走 `f9e9`，红方无法在余下两步内连续将死。
+
+独立规则测试覆盖上述全部应手和等效解，并确认允许红方走静着时仍无两步强制将死。题库首版只含这一道三步题，既有每日一步杀和原解将、两步残局仍可使用。练习无需引擎与联网，作答进度保存在当前练习画面。
+
+Windows x64 调试版的 320 像素 WebView2 断网实测通过，涵盖错着解释、查看等效开局、较长应手的自动选择、两条通关路线和返回原对局。回归验证了每日一步杀、旧解将和两步题，并核对续局原文、已选棋子与 SQLite 棋谱。象棋专项 52 项通过，全仓 300 项通过、1 项外置 Stockfish 测试跳过。Vite 生产构建和 Tauri 调试构建通过。本轮未在 Android 真机、macOS 或正式安装包运行。
+
+```powershell
+$testChrome = 'C:/Program Files/Google/Chrome/Application/chrome.exe'
+$env:XIANGQI_REPLAY_BROWSER = $testChrome
+$env:GO_ANDROID_BROWSER = $testChrome
+$env:CHESS_ANDROID_BROWSER = $testChrome
+pnpm exec tsx --test tests/variant-xiangqi*.test.ts
+pnpm test
+pnpm build
+pnpm tauri build --debug --no-bundle
+pnpm exec tsx tests/xiangqi-practice-windows-smoke.ts src-tauri/target/debug/dragon-kings-table.exe
+```
+
 ## 阶段 4 · 新手规则
 
 入口为「中国象棋 → 新手规则」。用选择器在三道原创小局面间切换。先选指定红子，再点落点。错着保留原题，可看原因后继续尝试，或点「重试」回到题首。正确着法在棋盘上实际走出，并用同一套桌规验证。课程与每日杀局、解将与残局练习共用桌内练习挂载和返回流程，课程状态留在当前画面。
