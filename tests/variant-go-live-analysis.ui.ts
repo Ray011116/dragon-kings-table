@@ -4,7 +4,6 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { closeWindow, connectToApp, openPort, spawnPreview, wait } from "../scripts/windows-app-test";
 import { goCpuStorageKey, restoreCpuMatch } from "../src/variants/go/cpu";
-import { sizes, type Size } from "../src/variants/go/rules";
 
 const [exe, engineDir, weights] = process.argv.slice(2);
 assert(exe && Boolean(engineDir) === Boolean(weights), "Pass the Windows executable, optionally with KataGo folder and weights.");
@@ -19,19 +18,13 @@ const cmd = (w: Client, scope: string, name: string) => w.click(`${scope} [data-
 const point = (w: Client, scope: string, n: number) => w.click(`${scope} [data-go-point="${n}"]`);
 const localSlot = (w: Client) => w.evaluate<string>('localStorage.getItem("dragon-kings-table.variant.go")');
 const cpuSlot = (w: Client) => w.evaluate<string>(`localStorage.getItem(${JSON.stringify(goCpuStorageKey)})`);
-const pick = (w: Client, selector: string, value: number | string) => w.evaluate(`(() => {
-  const select = document.querySelector(${JSON.stringify(selector)});
-  select.value = ${JSON.stringify(String(value))};
-  select.dispatchEvent(new Event("change", { bubbles: true }));
-})()`);
 const analyze = (w: Client, scope: string) => cmd(w, scope, "live-analyze");
 const disabled = (w: Client, scope: string) => w.count(`${scope} [data-go-cmd=live-analyze]:disabled`);
 const readAnalysis = (w: Client, scope: string) => wait(() => w.text(`${scope} ${result}`), "live KataGo result", 29_000);
 
-async function start(w: Client, scope: string, size: Size, restarting: boolean) {
+async function start(w: Client, scope: string, restarting: boolean) {
   const isCpu = scope === cpu;
   if (restarting) await cmd(w, scope, isCpu ? "new-cpu" : "new");
-  await pick(w, `${scope} ${restarting ? "dialog " : ""}[data-go-${isCpu ? "cpu-" : ""}size]`, size);
   await cmd(w, scope, restarting ? "accept-new" : isCpu ? "start-cpu" : "start");
 }
 
@@ -96,8 +89,8 @@ try {
   await w.click(".mobile-desk");
   await w.click('.desk-picker[open] [data-desk="go"]');
   await w.click('main [data-action="navigate"][data-route="variant-play"]');
-  await wait(() => w!.count("[data-go-size]"), "Go mounted");
-  await start(w, local, 9, false);
+  await wait(() => w!.count("[data-go-boardname]"), "Go mounted");
+  await start(w, local, false);
   await point(w, local, 0);
   if (engineDir && weights) {
     await analyze(w, local);
@@ -108,11 +101,8 @@ try {
     await copyFile(resolve(weights), join(dir, "model.txt.gz"));
     await installWireProbe(w);
 
-    for (const size of sizes) {
-      if (size !== 9) {
-        await start(w, local, size, true);
-        await point(w, local, 0);
-      }
+    {
+      const size = 19;
       const before = await localSlot(w);
       await analyze(w, local);
       assert.match(await readAnalysis(w, local), /黑方视角 · 目差 .*目 · 胜率 .*% · .*次访问/);
@@ -125,30 +115,27 @@ try {
 
       await cmd(w, local, "open-cpu");
       await wait(() => w!.count(cpu), "Go CPU mounted");
-      await start(w, cpu, size, size !== 9);
+      await start(w, cpu, false);
       const humanTurn = await cpuSlot(w);
       await analyze(w, cpu);
       assert.match(await readAnalysis(w, cpu), /黑方视角/);
       assert.equal(await cpuSlot(w), humanTurn);
       assert.equal(await localSlot(w), before);
 
-      if (size === 9) {
-        const old = await holdSuccess(w, cpu);
-        await w.evaluate("window.goWire.hold.cancel = true");
-        await point(w, cpu, 0);
-        const cancellation = await cancelled(w, old.requestId);
-        assert.equal((await latest(w, "search"))?.requestId, old.requestId);
-        assert.equal(await disabled(w, cpu), 1);
-        assert.match(await w.text(`${cpu} ${hint}`) ?? "", /自己的回合/);
-        await release(w, old);
-        await flushReply(w);
-        assert.equal(await w.count(`${cpu} ${result}`), 0);
-        assert.equal((await latest(w, "search"))?.requestId, old.requestId);
-        await release(w, cancellation);
-      } else {
-        await point(w, cpu, 0);
-      }
+      const old = await holdSuccess(w, cpu);
+      await w.evaluate("window.goWire.hold.cancel = true");
+      await point(w, cpu, 0);
+      const cancellation = await cancelled(w, old.requestId);
+      assert.equal((await latest(w, "search"))?.requestId, old.requestId);
+      assert.equal(await disabled(w, cpu), 1);
+      assert.match(await w.text(`${cpu} ${hint}`) ?? "", /自己的回合/);
+      await release(w, old);
+      await flushReply(w);
+      assert.equal(await w.count(`${cpu} ${result}`), 0);
+      assert.equal((await latest(w, "search"))?.requestId, old.requestId);
+      await release(w, cancellation);
       await wait(async () => restoreCpuMatch(await cpuSlot(w!))?.game.moves === 2, "real CPU reply", 29_000);
+      assert.equal((await latest(w, "search"))?.size, size);
       assert.equal(await w.count(`${cpu} ${result}`), 0);
       await cmd(w, cpu, "leave-cpu");
       assert.equal(await w.count(`${local} ${result}`), 0);
@@ -188,7 +175,7 @@ try {
     assert.equal(await disabled(w, local), 1);
     assert.match(await w.text(hint) ?? "", /争议续弈/);
 
-    await start(w, local, 19, true);
+    await start(w, local, true);
     const replacing = await holdSuccess(w, local);
     await cmd(w, local, "new");
     await cancelled(w, replacing.requestId);
@@ -205,7 +192,7 @@ try {
     assert.equal(await disabled(w, local), 1);
     assert.match(await w.text(hint) ?? "", /尚无本机 KataGo 分析/);
     await cmd(w, local, "open-cpu");
-    await start(w, cpu, 9, false);
+    await start(w, cpu, false);
     assert.equal(await disabled(w, cpu), 1);
     assert.match(await w.text(`${cpu} ${hint}`) ?? "", /基础电脑/);
     await point(w, cpu, 0);

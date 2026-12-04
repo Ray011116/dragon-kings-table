@@ -24,7 +24,7 @@ export async function verifyGoReplay(browser: Browser) {
 
   await click("main .card[data-route=go]");
   await wait(() => count("[data-table-root][data-ready]"), "go mounted");
-  await change("[data-go-size]", "19", "change");
+  assert.equal(await count("[data-go-size]"), 0);
   await go("start");
   await point(0);
   await point(360);
@@ -41,12 +41,12 @@ export async function verifyGoReplay(browser: Browser) {
   await tool("live");
 
   await go("new");
-  await change("dialog [data-go-size]", "13", "change");
+  assert.match(await text("dialog p") ?? "", /19 路/);
   await go("accept-new");
   await point(84);
   const current = await slot();
   assert.ok(current);
-  assert.equal(JSON.parse(current).size, 13);
+  assert.equal(JSON.parse(current).size, 19);
 
   await tool("library");
   await click("[data-table-open]");
@@ -81,7 +81,7 @@ export async function verifyGoReplay(browser: Browser) {
   assert.equal(await count("[data-go-point]:disabled"), 81);
   assert.equal(await slot(), current);
   await tool("live");
-  assert.equal(await count("[data-go-point]"), 169);
+  assert.equal(await count("[data-go-point]"), 361);
   assert.equal(await text(".go-status h2"), "白方落子");
   assert.equal(await slot(), current);
 }

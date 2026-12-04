@@ -1,4 +1,5 @@
 export const sizes = [9, 13, 19] as const;
+export const newLiveGameSize = 19;
 export type Size = typeof sizes[number];
 export type Color = 1 | 2;
 export type Cell = 0 | Color;

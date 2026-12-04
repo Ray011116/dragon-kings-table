@@ -7,8 +7,8 @@ import { mountLessons } from "./lesson-ui";
 import { mountCpu } from "./cpu-ui";
 import { assessment, mountLiveAnalysis } from "./live-analysis";
 import {
-  applyAction, black, canUndoTurn, createGame, other, restoreGame, saveGame, score, sizes, undoLastTurn, white,
-  type Action, type Game, type Size,
+  applyAction, black, canUndoTurn, createGame, newLiveGameSize, other, restoreGame, saveGame, score, undoLastTurn, white,
+  type Action, type Game,
 } from "./rules";
 import { gameResult, isFinished, names, replayRecord } from "./record";
 import { playReplayTrial, replayVariation, startReplayTrial, undoReplayTrial, type ReplayTrial } from "./replay-trial";
@@ -22,11 +22,6 @@ export { mountCpu, type GoCpuOptions } from "./cpu-ui";
 export { goCpuStorageKey, hasUnfinishedCpu, restoreCpuMatch } from "./cpu";
 
 interface Slot { read(): string | null; write(value: string, finished?: boolean): void }
-function sizeOptions(size: Size) {
-  return `<label class="go-select">棋盘大小<select data-go-size>${sizes.map(n =>
-    `<option value="${n}"${n === size ? " selected" : ""}>${n} 路</option>`).join("")}</select></label>`;
-}
-
 export function mount(root: HTMLElement, slot: Slot): () => void {
   const view = document.createElement("section");
   view.className = "go-table";
@@ -45,10 +40,10 @@ export function mount(root: HTMLElement, slot: Slot): () => void {
     loadFailed = true;
     message = "读取存档失败。重新开局将尝试覆盖原存档。";
   }
-  let selected = game?.size ?? 9;
-  let cursor = Math.floor(selected * selected / 2);
+  const empty = createGame(newLiveGameSize);
+  let cursor = Math.floor((game ?? empty).board.length / 2);
   view.innerHTML = `<header class="go-heading"><h1>围棋</h1><p>同屏双人 · 中国数子法</p>
-    <div class="go-actions">${button("open-cpu", "人机对弈")}${button("lessons", "九路入门教学")}</div></header>
+    <div class="go-actions">${button("open-cpu", "人机对弈")}${button("lessons", "围棋入门与局部练习")}</div></header>
     <div class="go-layout"><div class="go-board-panel">
     <div class="go-board-head"><strong data-go-boardname></strong>${button("zoom", "放大棋盘")}</div>
     <div class="go-scroll"><div data-go-board></div></div></div>
@@ -59,7 +54,7 @@ export function mount(root: HTMLElement, slot: Slot): () => void {
     <p>黑先白后。棋串只按上下左右相连。落子先提掉对方无气棋串，随后己方棋串必须有气。</p>
     <p>采用情境超级劫。落子后若盘面和下一手方与本局任一历史局面相同，该手禁下。停着豁免，恢复对弈保留劫历史。</p>
     <p>连续两次停着后，点选整串死子。双方分别确认同一标记后数子，有争议可恢复对弈。</p>
-    <p>提去死子后，活子和仅邻一方的连通空点归该方，其余空点双方均分。三个尺寸均为黑贴 3¾ 子，贴后超过全盘一半的部分为胜子数。</p></details>
+    <p>提去死子后，活子和仅邻一方的连通空点归该方，其余空点双方均分。黑贴 3¾ 子，贴后超过全盘一半的部分为胜子数。</p></details>
     </aside></div><dialog class="go-dialog"></dialog>`;
   const get = <T extends Element>(selector: string) => view.querySelector<T>(selector)!;
   const dialog = get<HTMLDialogElement>("dialog");
@@ -80,13 +75,13 @@ export function mount(root: HTMLElement, slot: Slot): () => void {
     const active = document.activeElement;
     const activePoint = active instanceof HTMLElement && active.hasAttribute("data-go-point");
     const command = active instanceof HTMLElement ? active.dataset.goCmd : undefined;
-    const state = game ?? createGame(selected);
+    const state = game ?? empty;
     const result = state.phase === "scored" || state.phase === "review" ? score(state) : undefined;
     get("[data-go-boardname]").textContent = `${state.size} 路棋盘`;
     get("[data-go-board]").innerHTML = boardHtml(state, !!game, cursor, result, analysis.recommendations());
     let heading = "准备开局";
     let description = "黑方先行，黑贴 3¾ 子。";
-    let actions = sizeOptions(selected) + button("start", "开始对弈", true);
+    let actions = button("start", "开始对弈", true);
     if (game) {
       if (game.phase === "play") {
         heading = `${names[game.turn]}落子`;
@@ -121,7 +116,7 @@ export function mount(root: HTMLElement, slot: Slot): () => void {
   function openPrompt(kind: "new" | "resign") {
     analysis.clear();
     dialog.innerHTML = kind === "new" ?
-      `<h2>覆盖存档并开局？</h2><p>新棋局会替换当前围棋存档。</p>${sizeOptions(selected)}` :
+      `<h2>覆盖存档并开局？</h2><p>新的 ${newLiveGameSize} 路棋局会替换当前围棋存档。</p>` :
       `<h2>${names[game!.turn]}确认认输？</h2><p>认输后，对方获胜，本局结束。</p>`;
     dialog.setAttribute("aria-label", kind === "new" ? "确认覆盖存档" : "确认认输");
     dialog.insertAdjacentHTML("beforeend", `<div class="go-actions">${button("cancel", "取消")}${button("accept-" + kind, kind === "new" ? "覆盖并开局" : "确认认输", true)}</div>`);
@@ -140,11 +135,8 @@ export function mount(root: HTMLElement, slot: Slot): () => void {
     message = "";
     return true;
   }
-  function start(size: Size) {
-    if (persist(createGame(size))) {
-      selected = size;
-      cursor = Math.floor(size * size / 2);
-    }
+  function start() {
+    if (persist(createGame(newLiveGameSize))) cursor = Math.floor(empty.board.length / 2);
     render();
   }
   function act(action: Action) {
@@ -202,16 +194,11 @@ export function mount(root: HTMLElement, slot: Slot): () => void {
     switch (target.dataset.goCmd) {
       case "open-cpu": openCpu(); break;
       case "lessons": openLessons(); break;
-      case "start": if (stored !== null || loadFailed) openPrompt("new"); else start(selected); break;
+      case "start": if (stored !== null || loadFailed) openPrompt("new"); else start(); break;
       case "new": openPrompt("new"); break;
       case "resign": openPrompt("resign"); break;
       case "cancel": dialog.close(); break;
-      case "accept-new": {
-        const size = Number(dialog.querySelector<HTMLSelectElement>("select")!.value) as Size;
-        dialog.close();
-        start(size);
-        break;
-      }
+      case "accept-new": dialog.close(); start(); break;
       case "accept-resign": dialog.close(); act({ type: "resign" }); break;
       case "undo": undo(); break;
       case "pass": case "resume": act({ type: target.dataset.goCmd }); break;
@@ -219,25 +206,15 @@ export function mount(root: HTMLElement, slot: Slot): () => void {
       case "zoom": toggleZoom(view, target); break;
     }
   }
-  function change(event: Event) {
-    if (event.target instanceof HTMLSelectElement && controls.contains(event.target)) {
-      selected = Number(event.target.value) as Size;
-      cursor = Math.floor(selected * selected / 2);
-      render();
-      controls.querySelector<HTMLSelectElement>("select")?.focus();
-    }
-  }
   function keydown(event: KeyboardEvent) {
     if (game) cursor = moveBoardFocus(view, event, game.size) ?? cursor;
   }
   view.addEventListener("click", click);
-  view.addEventListener("change", change);
   view.addEventListener("keydown", keydown);
   render();
   return () => {
     engineCheck.abort();
     view.removeEventListener("click", click);
-    view.removeEventListener("change", change);
     view.removeEventListener("keydown", keydown);
     analysis.dispose();
     closeLessons?.();

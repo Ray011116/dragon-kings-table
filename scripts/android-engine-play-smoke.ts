@@ -3,7 +3,6 @@ import { execFileSync } from "node:child_process";
 import { Chess, type Square } from "chess.js";
 import { goCpuStorageKey, restoreCpuMatch } from "../src/variants/go/cpu";
 import { coordinateOf, tryReviewMove } from "../src/variants/go/review-analysis";
-import { sizes } from "../src/variants/go/rules";
 import { cpuSlotKey } from "../src/variants/chess/cpu";
 import { cpuStorageKey, restoreCpu } from "../src/variants/xiangqi/cpu";
 import { iccsPoint } from "../src/variants/xiangqi/record";
@@ -82,13 +81,14 @@ try {
     "[data-go-recommendation]", /黑方视角.*目差.*胜率/, "dragon-kings-table.variant.go");
   await back("go");
   await open("go", "cpu");
-  for (const size of sizes) {
-    const restart = size !== sizes[0];
+  const size = 19;
+  for (const difficulty of ["standard", "beginner"]) {
+    const restart = difficulty === "beginner";
     if (restart) await tap('[data-go-cmd="new-cpu"]');
     await web.evaluate(`(() => {
-      const size = document.querySelector('.go-cpu ${restart ? "dialog " : ""}[data-go-cpu-size]');
-      size.value = "${size}";
-      size.dispatchEvent(new Event("change", {bubbles:true}));
+      const field = document.querySelector('.go-cpu ${restart ? "dialog " : ""}[data-go-cpu-difficulty]');
+      field.value = "${difficulty}";
+      field.dispatchEvent(new Event("change", {bubbles:true}));
     })()`);
     await tap(`[data-go-cmd="${restart ? "accept-new" : "start-cpu"}"]`);
     assert.equal(await web.count(".go-cpu [data-go-point]"), size * size);
@@ -107,7 +107,7 @@ try {
     assert(point !== null);
     assert(await web.count(`.go-cpu [data-go-live-candidate="${coordinateOf(Number(point), size)}"]`));
     tryReviewMove(game, { type: "play", point: Number(point) });
-    console.log(JSON.stringify({ engine: "KataGo", size, replyMs, local: goLocal, cpu: report }));
+    console.log(JSON.stringify({ engine: "KataGo", size, difficulty, replyMs, local: goLocal, cpu: report }));
   }
 
   const chessSlot = "dragon-kings-table.variant.chess";

@@ -30,7 +30,7 @@ const messages = {
   mahjongDetail: ["与三家电脑打东一局、东风局或半庄", "CPU 3 人と東一局・東風戦・半荘戦", "Play one hand, an East match, or a half game against three CPU players"],
   tsume: ["诘将棋", "詰将棋", "Checkmate puzzles"], daily: ["每日诘将棋", "毎日の詰将棋", "Daily mate puzzles"],
   endgame: ["残局练习", "終盤練習", "Endgame practice"], rules: ["规则入门", "ルール入門", "Learn the rules"],
-  lessons: ["战术教程", "手筋講座", "Tactics lessons"], goLesson: ["九路入门教学", "九路盤入門", "9×9 introductory lessons"],
+  lessons: ["战术教程", "手筋講座", "Tactics lessons"], goLesson: ["围棋入门与局部练习", "囲碁入門と部分練習", "Go basics and local practice"],
   chessPractice: ["离线练习", "オフライン練習", "Offline exercises"], xqDaily: ["每日杀局", "毎日の詰め問題", "Daily mate puzzle"],
   beginnerRules: ["新手规则", "ルール入門", "Beginner rules"],
   xqPractice: ["解将与残局练习", "王手への対応と終盤練習", "Check defense and endgames"],

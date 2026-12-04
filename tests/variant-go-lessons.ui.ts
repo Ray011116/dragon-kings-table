@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { closeWindow, connectToApp, openPort, spawnPreview, wait } from "../scripts/windows-app-test";
+import { createGame, saveGame } from "../src/variants/go/rules";
 
 type Client = Awaited<ReturnType<typeof connectToApp>>;
 type Browser = Pick<Client, "evaluate" | "click" | "text" | "count">;
@@ -22,14 +23,9 @@ export async function verifyGoLessons(browser: Browser) {
 
   await click(".mobile-desk");
   await click('.desk-picker[open] [data-desk="go"]');
+  await evaluate(`localStorage.setItem("dragon-kings-table.variant.go", ${JSON.stringify(saveGame(createGame(13)))})`);
   await click('main [data-action="navigate"][data-route="variant-play"]');
   await wait(() => count(liveBoard), "live Go");
-  await evaluate(`(() => {
-    const size = document.querySelector("[data-go-size]");
-    size.value = "13";
-    size.dispatchEvent(new Event("change", { bubbles: true }));
-  })()`);
-  await command(liveBoard, "start");
   await point(liveBoard, 0);
   const before = await slot();
   assert.ok(before);
@@ -44,6 +40,7 @@ export async function verifyGoLessons(browser: Browser) {
 
   await command(liveBoard, "lessons");
   assert.equal(await count(liveBoard), 0);
+  assert.equal(await text(`${teach} h1`), "围棋入门与局部练习");
   assert.equal(await count(`${teach} [data-go-point]`), 81);
   await point(teach, 48);
   assert.equal(await count('[data-go-lesson-feedback][data-solved="false"]'), 1);

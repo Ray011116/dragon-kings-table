@@ -8,7 +8,7 @@ import { advanceCpuMatch, cpuDifficultyNames, createCpuOpponent, createKataGoPla
 import { mountLiveAnalysis } from "./live-analysis";
 import { describeRecord, gameResult, names } from "./record";
 import { coordinateOf } from "./review-analysis";
-import { black, canUndoTurn, createGame, saveGame, score, sizes, white, type Action, type Color, type Size } from "./rules";
+import { black, canUndoTurn, createGame, newLiveGameSize, saveGame, score, white, type Action, type Color, type Size } from "./rules";
 
 export interface GoCpuOptions {
   onBack?: () => void;
@@ -16,13 +16,12 @@ export interface GoCpuOptions {
   saveRecord?: (snapshot: string) => Promise<unknown>;
 }
 
-interface Setup { size: Size; human: Color; difficulty: CpuDifficulty }
+interface Setup { human: Color; difficulty: CpuDifficulty }
 
-function setupFields({ size, human, difficulty }: Setup) {
+function setupFields({ human, difficulty }: Setup) {
   const option = (value: string | number, label: string, selected: boolean) =>
     `<option value="${value}"${selected ? " selected" : ""}>${label}</option>`;
   return `<div class="go-cpu-setup">
-    <label class="go-select">棋盘<select data-go-cpu-size>${sizes.map(value => option(value, value + " 路", value === size)).join("")}</select></label>
     <label class="go-select">执子<select data-go-cpu-seat>${option(black, "执黑 · 先行", human === black)}
       ${option(white, "执白 · 后行", human === white)}</select></label>
     <label class="go-select">难度<select data-go-cpu-difficulty>
@@ -35,7 +34,6 @@ function setupFields({ size, human, difficulty }: Setup) {
 function readSetup(container: HTMLElement): Setup {
   const value = (field: string) => container.querySelector<HTMLSelectElement>(`[data-go-cpu-${field}]`)!.value;
   return {
-    size: sizes.find(size => String(size) === value("size")) ?? 9,
     human: value("seat") === String(white) ? white : black,
     difficulty: value("difficulty") === "beginner" ? "beginner" : "standard",
   };
@@ -69,8 +67,8 @@ export function mountCpu(root: HTMLElement, options: GoCpuOptions = {}): () => v
   let engineFailed = false;
   let saving = false;
   let disposed = false;
-  let setup: Setup = { size: 9, human: black, difficulty: "standard" };
-  let empty = createGame(setup.size);
+  let setup: Setup = { human: black, difficulty: "standard" };
+  const empty = createGame(newLiveGameSize);
   try {
     const raw = storage.getItem(goCpuStorageKey);
     existing = raw !== null;
@@ -82,7 +80,7 @@ export function mountCpu(root: HTMLElement, options: GoCpuOptions = {}): () => v
     existing = true;
     message = "读取人机存档失败，重新开局前会确认覆盖。";
   }
-  let cursor = match?.game.last ?? center(match?.game.size ?? setup.size);
+  let cursor = match?.game.last ?? center(match?.game.size ?? newLiveGameSize);
   const controller = new AbortController();
   const available = watchKataGo(controller.signal, () => {
     render();
@@ -207,12 +205,12 @@ export function mountCpu(root: HTMLElement, options: GoCpuOptions = {}): () => v
     }
     maybePlay();
   }
-  function start({ human, size, difficulty }: Setup) {
+  function start({ human, difficulty }: Setup) {
     try {
-      persist(newCpuMatch(human, size, difficulty));
+      persist(newCpuMatch(human, newLiveGameSize, difficulty));
       engineFailed = false;
       message = "";
-      cursor = center(size);
+      cursor = center(newLiveGameSize);
     } catch (error) {
       message = error instanceof Error ? error.message : String(error);
     }
@@ -222,8 +220,8 @@ export function mountCpu(root: HTMLElement, options: GoCpuOptions = {}): () => v
   function prompt(kind: "new" | "resign") {
     analysis.reset();
     opponent.reset();
-    dialog.innerHTML = kind === "new" ? `<h2>覆盖当前人机对局？</h2>${setupFields(match ? {
-      human: match.human, size: match.game.size, difficulty: match.difficulty,
+    dialog.innerHTML = kind === "new" ? `<h2>覆盖当前人机对局？</h2><p>新的 ${newLiveGameSize} 路棋局会替换当前人机存档。</p>${setupFields(match ? {
+      human: match.human, difficulty: match.difficulty,
     } : setup)}` : "<h2>确认认输？</h2>";
     dialog.insertAdjacentHTML("beforeend", `<div class="go-actions">${button("cancel", "取消")}
       ${button("accept-" + kind, kind === "new" ? "覆盖并开局" : "确认认输", true)}</div>`);
@@ -286,10 +284,6 @@ export function mountCpu(root: HTMLElement, options: GoCpuOptions = {}): () => v
   controls.addEventListener("change", () => {
     if (match) return;
     setup = readSetup(controls);
-    if (empty.size !== setup.size) {
-      empty = createGame(setup.size);
-      cursor = center(setup.size);
-    }
     drawBoard();
   }, events);
   board.addEventListener("keydown", event => {

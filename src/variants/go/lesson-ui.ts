@@ -4,7 +4,7 @@ import { answerGuidedLesson, answerLesson, lessons, type Lesson, type LessonMove
 export function mountLessons(root: HTMLElement, leave: () => void): () => void {
   const view = document.createElement("section");
   view.className = "go-table go-lessons";
-  view.innerHTML = `<header class="go-heading"><h1>九路入门教学</h1>${button("leave-lessons", "返回围棋桌")}</header>
+  view.innerHTML = `<header class="go-heading"><h1>围棋入门与局部练习</h1>${button("leave-lessons", "返回围棋桌")}</header>
     <div class="go-layout"><div class="go-board-panel">
       <div class="go-board-head"><strong>9 路练习棋盘</strong>${button("zoom", "放大棋盘")}</div>
       <p data-go-lesson-prompt></p><div class="go-scroll"><div data-go-lesson-board></div></div>

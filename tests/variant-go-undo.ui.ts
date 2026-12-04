@@ -3,8 +3,8 @@ import { copyFile, cp, mkdir, mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { closeWindow, connectToApp, openPort, spawnPreview, wait } from "../scripts/windows-app-test";
-import { goCpuStorageKey, restoreCpuMatch } from "../src/variants/go/cpu";
-import { black, restoreGame, sizes } from "../src/variants/go/rules";
+import { goCpuStorageKey, newCpuMatch, restoreCpuMatch, saveCpuMatch } from "../src/variants/go/cpu";
+import { black, createGame, restoreGame, saveGame, sizes } from "../src/variants/go/rules";
 
 const [exe, engineDir, weights] = process.argv.slice(2);
 assert(exe && Boolean(engineDir) === Boolean(weights), "Pass the Windows executable, optionally with KataGo folder and weights.");
@@ -100,14 +100,14 @@ for (const size of sizes) {
   let singlePass = "";
   let paused = "";
   await launch(profile, async w => {
+    if (size !== 19) {
+      await w.evaluate(`localStorage.setItem("dragon-kings-table.variant.go", ${JSON.stringify(saveGame(createGame(size)))})`);
+      await w.evaluate(`localStorage.setItem(${JSON.stringify(goCpuStorageKey)}, ${JSON.stringify(saveCpuMatch(newCpuMatch(black, size)))})`);
+    }
     await w.click('main [data-action="navigate"][data-route="variant-play"]');
-    await wait(() => w.count("[data-go-size]"), "Go size selection");
-    await w.evaluate(`(() => {
-      const select = document.querySelector("[data-go-size]");
-      select.value = "${size}";
-      select.dispatchEvent(new Event("change", { bubbles: true }));
-    })()`);
-    await command(w, "start");
+    await wait(() => w.count("[data-go-boardname]"), "Go board mounted");
+    if (size === 19) await command(w, "start");
+    assert.equal(await w.text("[data-go-boardname]"), `${size} 路棋盘`);
     assert.equal(await w.count('[data-go-cmd="undo"]'), 0);
     const points = [19, 20, 11, 28, 21, 30, 80, 38, 29].map(p =>
       p === 80 ? size ** 2 - 1 : Math.floor(p / 9) * size + p % 9);
@@ -140,8 +140,7 @@ for (const size of sizes) {
     assert.equal(await archived(w, record.id), terminal);
 
     await command(w, "open-cpu");
-    await w.evaluate(`document.querySelector("[data-go-cpu-size]").value = "${size}"`);
-    await command(w, "start-cpu");
+    if (size === 19) await command(w, "start-cpu");
     if (!basic && size === 9) await cancelPending(w, 0);
     await point(w, 0);
     const replied = await waitWhiteReply(w);

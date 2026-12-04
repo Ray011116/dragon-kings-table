@@ -192,12 +192,6 @@ async function xqMove(view: Client, from: number, to: number) {
   await view.click('[data-xq-point="' + to + '"]');
 }
 
-async function goStart(view: Client, size: 9 | 13) {
-  await view.evaluate("(() => {const picker=document.querySelector('[data-go-size]');" +
-    "picker.value=" + JSON.stringify(String(size)) + ";picker.dispatchEvent(new Event('change',{bubbles:true}));})()");
-  await view.click('[data-go-cmd="start"]');
-}
-
 async function mahjongDecision(view: Client) {
   if (await view.count('[data-mj="resume"]')) await view.click('[data-mj="resume"]');
   if (await view.count('[data-mj="start:east-one"]')) await view.click('[data-mj="start:east-one"]');
@@ -207,7 +201,7 @@ async function mahjongDecision(view: Client) {
 async function sourceCheckpoint(view: Client, variant: Table) {
   switch (variant) {
     case "chess": await chessMove(view, "e2", "e4"); break;
-    case "go": await goStart(view, 9); await view.click('[data-go-point="40"]'); break;
+    case "go": await view.click('[data-go-cmd="start"]'); await view.click('[data-go-point="40"]'); break;
     case "xiangqi": await xqMove(view, 54, 45); break;
     case "mahjong": await mahjongDecision(view); break;
   }
@@ -317,7 +311,7 @@ try {
     assert.deepEqual(await localSlots(view), [], "destination WebView starts empty");
     assert.deepEqual(await databaseRows(view), [], "destination SQLite starts empty");
     await openTable(view, "go");
-    await goStart(view, 13);
+    await view.click('[data-go-cmd="start"]');
     await view.click('[data-go-point="45"]');
     const before = await localSlots(view);
     assert.equal(before.length, 1);

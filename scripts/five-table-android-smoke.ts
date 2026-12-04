@@ -154,14 +154,9 @@ try {
   back();
   await page("home", "go");
   await openMode("go", "variant-cpu");
-  await web!.evaluate(`(() => {
-    const size = document.querySelector('[data-go-cpu-size]');
-    size.value = '13';
-    size.dispatchEvent(new Event('change', {bubbles: true}));
-  })()`);
   await tap('[data-go-cmd="start-cpu"]');
-  assert.equal(await web!.count('.go-cpu [data-go-point]'), 169);
-  await tap('.go-cpu [data-go-point="84"]');
+  assert.equal(await web!.count('.go-cpu [data-go-point]'), 361);
+  await tap('.go-cpu [data-go-point="180"]');
   await wait(async () => await web!.count(".go-cpu .go-stone") === 2, "Go computer places a stone");
   await matchText(".go-cpu .go-status", /轮到你/, "Go computer reply");
   await matchText(".go-cpu", /基础电脑/, "Android Go opponent");

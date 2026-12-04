@@ -12,9 +12,11 @@ const browser = process.env.GO_ANDROID_BROWSER;
 const fixture = String.raw`
 import { mount, mountCpu, mountReplay, restoreCpuMatch, goCpuStorageKey } from "/src/variants/go/index.ts";
 import { mountLessons } from "/src/variants/go/lesson-ui.ts";
-import { applyAction, createGame, saveGame } from "/src/variants/go/rules.ts";
+import { applyAction, createGame, restoreGame, saveGame, white } from "/src/variants/go/rules.ts";
+import { newCpuMatch, saveCpuMatch } from "/src/variants/go/cpu.ts";
 const root = document.querySelector("main"), result = document.querySelector("output");
 const get = selector => root.querySelector(selector);
+const getAllPoints = () => root.querySelectorAll("[data-go-point]").length;
 const cmd = name => get('[data-go-cmd="' + name + '"]');
 const assert = (condition, text) => { if (!condition) throw new Error(text); };
 const tick = () => new Promise(resolve => setTimeout(resolve, 10));
@@ -89,11 +91,12 @@ void (async () => { try {
   assert(captures.at(-1).cpuDifficulty === "standard", "replay trial defaults to standard");
   unmount();
   unmount = mountCpu(root);
+  assert(get("[data-go-cpu-board-name]").textContent === "19 路棋盘" && !get("[data-go-cpu-size]"), "new CPU opens at 19 lines without a selector");
   get("[data-go-cpu-seat]").value = "2";
   get("[data-go-cpu-difficulty]").value = "beginner";
   cmd("start-cpu").click();
   await until(() => cpuMoves() === 1, "native reply in CPU game");
-  assert(get("[data-go-point='48'] .go-stone"), "CPU game uses reported D4 candidate");
+  assert(get("[data-go-point='288'] .go-stone") && captures.at(-1).size === 19, "new CPU game sends 19 lines and uses the reported D4 candidate");
   assert(captures.at(-1).cpuDifficulty === "beginner" && get("[data-go-cpu-budget]").textContent.includes("64"), "CPU uses and displays the selected beginner budget");
   unmount();
   localStorage.removeItem(goCpuStorageKey);
@@ -280,6 +283,72 @@ void (async () => { try {
   assert(captures.length === beforeLesson, "lessons never dispatch KataGo requests");
   unmount();
 
+  let localRaw = null;
+  unmount = mount(root, {read:() => localRaw, write:value => { localRaw = value; }});
+  assert(getAllPoints() === 361 && !get("[data-go-size]"), "new local board starts at 19 lines without a selector");
+  cmd("start").click();
+  assert(restoreGame(localRaw).size === 19, "new local snapshot records 19 lines");
+  const scroll = get(".go-scroll");
+  assert(root.clientWidth === 320 && scroll.scrollWidth <= scroll.clientWidth, "19-line board fits at 320 px");
+  cmd("zoom").click();
+  assert(scroll.scrollWidth > scroll.clientWidth && root.scrollWidth === root.clientWidth, "zoom scrolls the board within the narrow layout");
+  scroll.scrollLeft = scroll.scrollWidth;
+  assert(get('[data-go-point="360"]').getBoundingClientRect().right <= scroll.getBoundingClientRect().right + 1,
+    "right corner can be exposed after zoom");
+  cmd("zoom").click();
+  unmount();
+
+  localStorage.removeItem(goCpuStorageKey);
+  unmount = mountCpu(root);
+  await until(() => !get("[data-go-cpu-summary]").textContent.includes("正在检查"), "19-line black seat");
+  cmd("start-cpu").click();
+  get('[data-go-point="360"]').click();
+  await until(() => cpuMoves() === 2, "19-line reply to the last corner");
+  assert(captures.at(-1).size === 19 && captures.at(-1).moves.join() === "T1", "new CPU sends the 19-line corner from the black seat");
+  unmount();
+
+  for (const size of [9, 13]) {
+    const legacy = createGame(size);
+    assert(!applyAction(legacy, {type:"play", point:size * size - 1}), "legacy move");
+    const snapshot = localRaw = saveGame(legacy);
+    unmount = mount(root, {read:() => localRaw, write:value => { localRaw = value; }});
+    assert(getAllPoints() === size * size && localRaw === snapshot, "old local board mounts unchanged");
+    cmd("new").click();
+    assert(get("dialog").textContent.includes("19 路") && !get("dialog select"), "new local confirmation has no size choice");
+    cmd("cancel").click();
+    assert(localRaw === snapshot, "cancelling local restart keeps the old game");
+    cmd("new").click();
+    cmd("accept-new").click();
+    assert(getAllPoints() === 361 && restoreGame(localRaw).size === 19, "accepted local restart opens 19 lines");
+    unmount();
+    unmount = mountReplay(root, snapshot);
+    cmd("next").click();
+    assert(getAllPoints() === size * size && get('[data-go-point="' + (size * size - 1) + '"] .go-c1'),
+      "old archive replays at its original size and coordinates");
+    unmount();
+
+    const match = {...newCpuMatch(white, size, "beginner"), game:legacy};
+    const cpuRaw = size === 9 ? JSON.stringify({version:1,id:match.id,human:match.human,game:snapshot}) : saveCpuMatch(match);
+    localStorage.setItem(goCpuStorageKey, cpuRaw);
+    unmount = mountCpu(root);
+    await until(() => !get("[data-go-cpu-summary]").textContent.includes("正在检查"), "legacy CPU mounted");
+    assert(getAllPoints() === size * size && localStorage.getItem(goCpuStorageKey) === cpuRaw, "old CPU board mounts unchanged");
+    cmd("new-cpu").click();
+    assert(get("dialog").textContent.includes("19 路") && !get("[data-go-cpu-size]"), "CPU restart confirms 19 lines");
+    assert(get("dialog [data-go-cpu-seat]").value === "2", "old CPU seat retained in confirmation");
+    const expectedDifficulty = size === 9 ? "standard" : "beginner";
+    assert(get("dialog [data-go-cpu-difficulty]").value === expectedDifficulty, "old difficulty retained in confirmation");
+    cmd("cancel").click();
+    assert(localStorage.getItem(goCpuStorageKey) === cpuRaw, "cancelling CPU restart keeps the old game");
+    cmd("new-cpu").click();
+    cmd("accept-new").click();
+    await until(() => cpuMoves() === 1, "19-line replacement CPU reply");
+    const fresh = restoreCpuMatch(localStorage.getItem(goCpuStorageKey));
+    assert(fresh.id !== match.id && fresh.game.size === 19 && fresh.difficulty === expectedDifficulty, "accepted CPU restart changes only the new match settings");
+    assert(captures.at(-1).size === 19 && captures.at(-1).moves.length === 0, "CPU first reply receives an empty 19-line board");
+    unmount();
+  }
+
   result.dataset.result = "pass";
 } catch (error) {
   result.textContent = error.message;
@@ -287,7 +356,7 @@ void (async () => { try {
 } })();
 `;
 
-test("Android Go preserves CPU and PV modes and reopens isolated score reports", { skip: !browser, timeout: 45000 }, async () => {
+test("Android Go preserves CPU and PV modes, reopens score reports and starts new games at 19 lines", { skip: !browser, timeout: 45000 }, async () => {
   const entry = "virtual:go-android";
   const built = await build({
     configFile: false, logLevel: "silent",
@@ -298,12 +367,16 @@ test("Android Go preserves CPU and PV modes and reopens isolated score reports",
   });
   assert("output" in built);
   const files = new Map(built.output.map(file => ["/" + file.fileName, file.type === "chunk" ? file.code : file.source]));
-  files.set("/", '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><main></main><output></output><script type="module" src="/fixture.js"></script>');
+  const css = [...files.keys()].filter(name => name.endsWith(".css")).map(name => `<link rel="stylesheet" href="${name}">`).join("");
+  files.set("/", `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">${css}
+    <style>*{box-sizing:border-box}[hidden]{display:none!important}main{width:320px}</style>
+    <main></main><output></output><script type="module" src="/fixture.js"></script>`);
   const server = createServer((req, res) => {
     const path = req.url ?? "/";
     const body = files.get(path);
     res.writeHead(body === undefined ? 404 : 200, {
-      "Content-Type": path.endsWith(".js") ? "application/javascript" : "text/html; charset=utf-8",
+      "Content-Type": path.endsWith(".js") ? "application/javascript" :
+        path.endsWith(".css") ? "text/css" : "text/html; charset=utf-8",
     }).end(body);
   });
   const scratch = resolve(tmpdir());

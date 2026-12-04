@@ -6,7 +6,7 @@ Android 前端通过 `go_katago_available` 查询 APK 是否提供本机 KataGo�
 
 4 KiB 页 ARM64 真机使用三引擎包，完成 9／13／19 路人机应手、同屏和人机的局势分析与合法推荐标记。三种尺寸均返回黑方视角和 128 visits。另有受控 IPC 测试覆盖原生缺失和失败时的基础电脑。内存和温度待平台专项。 [Android IPC 前端测试](../../../tests/variant-go-android-browser.test.ts) · [真机样例](../android.md#三引擎预览包真机验收)
 
-公共导航试用版从「天元之桌」进入同屏对弈、九路入门教学和本桌棋谱。桌内归档复盘返回时保留筛选，竖屏的停着与走谱控制在底部。[五棋桌导航验收](table-shell.md)
+从「天元之桌」进入同屏对弈、围棋入门与局部练习、本桌棋谱。桌内归档复盘返回时保留筛选，竖屏的停着与走谱控制在底部。[五棋桌导航验收](table-shell.md)
 
 2026-12-03。阶段 1 的 KataGo 探针已在 Windows 用真实引擎跑通。玩法基线为 `158a29d`。后续阶段见[总计划](README.md)。
 
@@ -141,9 +141,9 @@ $stage = Join-Path $env:TEMP 'dragon-table-katago-v1.18.1'
 pnpm exec tsx tests/variant-go-compare.ui.ts src-tauri/target/debug/dragon-kings-table.exe (Join-Path $stage 'engine') (Join-Path $stage 'kata1-b6c96-s175395328-d26788732.txt.gz')
 ```
 
-## 阶段 4 · 九路入门教学
+## 阶段 4 · 围棋入门与局部练习
 
-从「围棋 → 九路入门教学」的「选择练习」进入。找气题点最后一口气，提子题提掉整串白子，做眼题把三个相连的空点隔成两个真眼，假眼题在角上提掉一颗黑子。答错后可继续尝试，也可用「重试本题」恢复局面。
+从「围棋 → 围棋入门与局部练习」的「选择练习」进入。找气题点最后一口气，提子题提掉整串白子，做眼题把三个相连的空点隔成两个真眼，假眼题在角上提掉一颗黑子。答错后可继续尝试，也可用「重试本题」恢复局面。
 
 - 「打劫与回提」先让白方试 C7 回提，由桌规拒绝。白方改下 H3，使 J3 的黑棋只剩一气。黑方在 J2 应劫后，白方可在 C7 合法回提并提掉 C6 的黑子。题中说明情境超级劫检查的是全局盘面与下一手方的组合，示范这条变化如何改变该组合。
 - 「停着与死子确认」让黑白各点一次「停着」。第一停交换手番，第二停实际进入死子确认，保留盘上棋子。练习到此结束，界面说明实战中如何标记、双方确认和恢复对弈。
@@ -164,7 +164,7 @@ Windows x64 原生调试版在 360 像素宽的 WebView2 中断网跑通六题�
 
 ### 连接、切断与基础死活
 
-从「围棋 → 九路入门教学 → 选择练习」进入。四个原创短局都由合法着手搭成。答错时保留题面，反馈说明可以从哪里找解法。「重试本题」恢复题面，「返回围棋桌」可接续原局。
+从「围棋 → 围棋入门与局部练习 → 选择练习」进入。四个原创短局都由合法着手搭成。答错时保留题面，反馈说明可以从哪里找解法。「重试本题」恢复题面，「返回围棋桌」可接续原局。
 
 - 「连接斜邻的棋子」让黑方在 E6 或 D5 接通 D6 和 E5。任一连接点都通过同一棋串判定。
 - 「切断斜邻的棋子」让黑方占住仅存的 E6 连接点。解题会检查白方还有没有一手接通两颗棋子的合法着。
@@ -184,7 +184,7 @@ pnpm exec tsx tests/variant-go-lessons.ui.ts src-tauri/target/debug/dragon-kings
 
 ### 征子与引征
 
-在「围棋 → 九路入门教学 → 选择练习」选「征子 · 沿斜线追到角上」，完成后点「下一题」进入「引征 · 接到远处的白子」。两题共用原创的 D5 局部。练习者亲自下打吃、最后一提或接上引征子的关键手，其余手通过「看下一手」逐步演示。每手调用桌规落子后核对气数、提子或连接结果。答错保留局面，可当场改下或重试本题。
+在「围棋 → 围棋入门与局部练习 → 选择练习」选「征子 · 沿斜线追到角上」，完成后点「下一题」进入「引征 · 接到远处的白子」。两题共用原创的 D5 局部。练习者亲自下打吃、最后一提或接上引征子的关键手，其余手通过「看下一手」逐步演示。每手调用桌规落子后核对气数、提子或连接结果。答错保留局面，可当场改下或重试本题。
 
 第一题的 17 手把白棋赶到右下角，黑棋在 J1 提掉整串九颗白子。第二题只增加 H2 的白子，沿同一路线走到 G2，白方接上引征子后获得三口气。演示针对这两条局部路线。教程离线运行，练习只在当前界面进行。
 
@@ -197,9 +197,9 @@ pnpm exec tsx tests/variant-go-lessons.ui.ts src-tauri/target/debug/dragon-kings
 
 静态检查和 33 项轻量专项通过。规则测试逐手比较桌规回放，另枚举第一题白方改落其他空点的合法应手，确认黑方仍可填最后一气提子。Windows 无头 Chrome 检查了错误重试、逐手演示、两种结局和零引擎请求。Windows 原生窄屏、返回实战与 SQLite 隔离待统筹复验，Android 真机和 macOS 未测。
 
-## 九路人机对弈
+## 围棋人机对弈
 
-首版提供九路和黑白选边，现已扩展为下文的[三种棋盘与两档难度](#人机开局尺寸与难度)。重新进入时恢复当前人机局；重开前确认覆盖。Windows 显示「本机 KataGo」，从实际返回且符合本桌规则的候选中落子。缺引擎或搜索失败时显示原因，装好资源或排除错误后可点「重试电脑落子」。Windows 的引擎、DLL 和权重放置方式见上文「安装引擎」。
+新局使用 19 路，继续对弈时恢复当前人机局的原尺寸。执色和难度见下文的[人机开局尺寸与难度](#人机开局尺寸与难度)。Windows 显示「本机 KataGo」，从实际返回且符合本桌规则的候选中落子。缺引擎或搜索失败时显示原因，装好资源或排除错误后可点「重试电脑落子」。Windows 的引擎、DLL 和权重放置方式见上文「安装引擎」。
 
 Android 显示「基础电脑」，可断网选边和对弈。它只用桌规试算每个空点的一步结果，优先提子，再按气数和离边距离选点，平分时取棋盘顺序靠前的点。对方先停着且没有立即可提的棋子时，它会停着；无可选落点时也会停着。它不提供目差、胜率或赛后分析，既有复盘维持原有分析能力。Android 原生构建的平台标志或 Android 用户代理会选择这条路径。
 
@@ -231,7 +231,7 @@ pnpm exec tsx tests/variant-go-review.ui.ts src-tauri/target/debug/dragon-kings-
 
 ## 人机开局尺寸与难度
 
-进入「围棋 → 人机对弈」，选择 9／13／19 路、执黑或执白，以及「入门」或「标准」。重开时预填当前设置，确认覆盖后按新选择开局。黑方先行，玩家选白时由电脑先下。三种尺寸都沿用中国数子、情境超级劫与固定黑贴 3¾ 子（KataGo 白贴 7.5 目）。
+新同屏、人机和确认重开统一使用 19 路。人机可选执黑或执白，以及「入门」或「标准」。重开预填当前执色和难度，取消可保留原对局。黑方先行，玩家选白时由电脑先下。旧 9／13 路续局、已归档棋谱和 SGF 按原尺寸打开，局部练习仍用 9 路棋盘。桌规沿用中国数子、情境超级劫与黑贴 3¾ 子（KataGo 白贴 7.5 目）。
 
 「标准」采用第一合法候选。「入门」在合法落点中优先取第三个，只有两个时取第二个，候选稀少时可能和标准相同。若首选是停着，两档都保留。基础电脑的候选按提子、气数和离边距离排序。难度暂未标定棋力。
 
@@ -251,7 +251,26 @@ pnpm exec tsx tests/variant-go-basic-cpu.ui.ts src-tauri/target/debug/dragon-kin
 pnpm exec tsx tests/variant-go-cpu.ui.ts src-tauri/target/debug/dragon-kings-table.exe $engineDir $weights
 ```
 
-Windows x64 Tauri Debug、360 像素宽 WebView2 断网实测通过。使用官方 KataGo v1.18.1 Eigen AVX2 与 g170 b6c96 小权重，来源和 SHA-256 见本文第一节。三份隔离档案分别验证 9／13／19 路首次执黑开局与白方电脑应手，取消覆盖、改为下一尺寸并执白、黑方电脑先下，以及通过首页继续入口重启并再次应手。验证了两档设置、贴目显示、键盘移动和同屏存档内容。将用户代理设为 Android 后，基础电脑通过同一矩阵。原人机专项交互另验缺引擎后重试、人机归档、旧 v1 九路待数子存档重开并在确认数子时保存成 v2，以及基础电脑实际两次停着。
+旧版曾在 Windows x64 Tauri Debug、360 像素宽 WebView2 断网实测 9／13／19 路开局、两种执色、两档难度和续局。固定十九路后的冒烟改为验证实战新局发出 19 路请求，并以已保存的 9／13 路续局覆盖旧尺寸、取消及确认重开。Windows 集成复验使用官方 KataGo v1.18.1 Eigen AVX2 与 g170 b6c96，小权重来源和 SHA-256 见本文第一节。
+
+### 十九路新局复验
+
+```powershell
+pnpm exec tsc --noEmit
+$env:GO_ANDROID_BROWSER = 'C:/Program Files/Google/Chrome/Application/chrome.exe'
+$goChecks = Get-ChildItem tests -Filter 'variant-go*.test.ts' | ForEach-Object FullName
+pnpm exec tsx --test --test-concurrency=2 $goChecks
+$stage = Join-Path $env:TEMP 'dragon-table-katago-v1.18.1'
+$engineDir = Join-Path $stage 'engine'
+$weights = Join-Path $stage 'kata1-b6c96-s175395328-d26788732.txt.gz'
+$exe = 'src-tauri/target/debug/dragon-kings-table.exe'
+pnpm exec tsx tests/variant-go-cpu-setup.ui.ts $exe $engineDir $weights
+pnpm exec tsx tests/variant-go-live-analysis.ui.ts $exe $engineDir $weights
+pnpm exec tsx tests/variant-go-replay.ui.ts $exe
+pnpm exec tsx tests/variant-go-lessons.ui.ts $exe
+```
+
+TypeScript 静态检查和 90 项围棋专项通过。无头 Chrome 在 320 像素棋盘容器验证自动适配、放大后棋盘内滚动、新局和两种执色的 19 路请求（IPC 替身）、旧 9／13 路续局与复盘、取消及确认重开。另用 Windows KataGo v1.18.1 Eigen AVX2 与 g170 b6c96 权重，按原生桥的同一协议直接发送两条十九路请求（单线程、白贴 7.5、黑方视角）。空盘由黑方搜索 64 次访问，最高候选 R16；黑方先下 T1 后由白方搜索 128 次访问，最高候选 Q3。此项实测覆盖引擎进程与 JSON 协议，Windows 应用端到端冒烟待用集成版执行。本轮未构建原生版，未操作 Android 实体设备。
 
 ### KataGo 人机预算
 

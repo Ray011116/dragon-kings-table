@@ -49,10 +49,10 @@ await launch(async w => {
   liveRaw = await sameScreen(w);
   assert.ok(liveRaw);
   await open(w);
-  assert.equal(await w.text(".go-cpu header p"), "9 路 · 基础电脑 · 标准");
+  assert.equal(await w.text(".go-cpu header p"), "19 路 · 基础电脑 · 标准");
   await cmd(w, "start-cpu");
   const pending = await w.evaluate<string>(`(() => {
-    document.querySelector('.go-cpu [data-go-point="40"]').click();
+    document.querySelector('.go-cpu [data-go-point="180"]').click();
     return document.querySelector(".go-cpu .go-status h2").textContent;
   })()`);
   assert.equal(pending, "电脑思考中…");
@@ -69,7 +69,7 @@ await launch(async w => {
 
 await launch(async w => {
   await open(w);
-  assert.equal(await w.text(".go-cpu header p"), "9 路 · 基础电脑 · 标准");
+  assert.equal(await w.text(".go-cpu header p"), "19 路 · 基础电脑 · 标准");
   const resumed = await match(w);
   assert.equal(resumed.id, firstId);
   assert.equal(resumed.game.moves, 2);

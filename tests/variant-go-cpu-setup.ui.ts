@@ -5,7 +5,7 @@ import { join, resolve } from "node:path";
 import { closeWindow, connectToApp, openPort, spawnPreview, wait } from "../scripts/windows-app-test";
 import { chooseCpuCandidate, goCpuStorageKey, kataGoCpuVisits, newCpuMatch, restoreCpuMatch, type CpuDifficulty } from "../src/variants/go/cpu";
 import { readReviewResult } from "../src/variants/go/review-analysis";
-import { black, saveGame, sizes, undoLastTurn, white, type Color, type Size } from "../src/variants/go/rules";
+import { black, saveGame, undoLastTurn, white, type Color, type Size } from "../src/variants/go/rules";
 
 const [exe, engineDir, weights] = process.argv.slice(2);
 assert(exe && Boolean(engineDir) === Boolean(weights), "Pass the Windows executable, optionally with KataGo folder and weights.");
@@ -61,10 +61,10 @@ async function launch(profile: string, check: (w: Client) => Promise<void>) {
   }
 }
 
-async function choose(w: Client, scope: string, size: Size, seat: Color, difficulty: CpuDifficulty) {
+async function choose(w: Client, scope: string, seat: Color, difficulty: CpuDifficulty) {
   await w.evaluate(`(() => {
     const scope = document.querySelector(${JSON.stringify(scope)});
-    for (const [field, value] of Object.entries(${JSON.stringify({ size, seat, difficulty })})) {
+    for (const [field, value] of Object.entries(${JSON.stringify({ seat, difficulty })})) {
       const select = scope.querySelector("[data-go-cpu-" + field + "]");
       select.value = value;
       select.dispatchEvent(new Event("change", { bubbles: true }));
@@ -103,8 +103,8 @@ async function reply(w: Client, size: Size, human: Color, moves: number) {
   return match;
 }
 
-for (const [index, firstSize] of sizes.entries()) {
-  const nextSize = sizes[(index + 1) % sizes.length]!;
+{
+  const size = 19;
   const profile = await mkdtemp(join(tmpdir(), "dkt-go-cpu-setup-"));
   if (engineDir && weights) {
     const engine = join(profile, "engines", "katago");
@@ -121,16 +121,17 @@ for (const [index, firstSize] of sizes.entries()) {
     liveRaw = await sameScreen(w);
     assert(liveRaw);
     await cmd(w, "open-cpu");
-    await choose(w, "[data-go-cpu-controls]", firstSize, black, "beginner");
-    await checkBoard(w, firstSize, "入门");
+    await choose(w, "[data-go-cpu-controls]", black, "beginner");
+    await checkBoard(w, size, "入门");
+    assert.equal(await w.count("[data-go-cpu-size]"), 0);
     assert.equal(await raw(w), null);
     await cmd(w, "start-cpu");
-    await w.click(`.go-cpu [data-go-point="${firstSize ** 2 - 1}"]`);
-    const first = await reply(w, firstSize, black, 2);
+    await w.click(`.go-cpu [data-go-point="${size ** 2 - 1}"]`);
+    const first = await reply(w, size, black, 2);
     assert.equal(first.difficulty, "beginner");
-    assert.equal(first.game.board[firstSize ** 2 - 1], black);
+    assert.equal(first.game.board[size ** 2 - 1], black);
     const firstRaw = await raw(w);
-    if (!basic && index === 0) {
+    if (!basic) {
       await w.click('.go-cpu [data-go-cmd="live-analyze"]');
       await wait(async () => {
         const notice = await w.text(".go-cpu [data-go-live-analysis-status]");
@@ -143,53 +144,62 @@ for (const [index, firstSize] of sizes.entries()) {
     }
 
     await cmd(w, "new-cpu");
-    assert.equal(await w.evaluate('document.querySelector(".go-cpu dialog [data-go-cpu-size]").value'), String(firstSize));
+    assert.match(await w.text(".go-cpu dialog p") ?? "", /19 路/);
+    assert.equal(await w.count(".go-cpu dialog [data-go-cpu-size]"), 0);
     assert.equal(await w.evaluate('document.querySelector(".go-cpu dialog [data-go-cpu-difficulty]").value'), "beginner");
-    await choose(w, ".go-cpu dialog", nextSize, white, "standard");
+    await choose(w, ".go-cpu dialog", white, "standard");
     await w.click(".go-cpu dialog [data-go-cmd=cancel]");
     assert.equal(await raw(w), firstRaw);
-    await checkBoard(w, firstSize, "入门");
+    await checkBoard(w, size, "入门");
 
     await cmd(w, "new-cpu");
-    await choose(w, ".go-cpu dialog", nextSize, white, "standard");
+    await choose(w, ".go-cpu dialog", white, "standard");
     await cmd(w, "accept-new");
-    const restarted = await reply(w, nextSize, white, 1);
+    const restarted = await reply(w, size, white, 1);
     assert.notEqual(restarted.id, first.id);
     assert.equal(restarted.difficulty, "standard");
-    await checkBoard(w, nextSize, "标准");
+    await checkBoard(w, size, "标准");
     assert.equal(await sameScreen(w), liveRaw);
     restartedRaw = await raw(w);
   });
   await launch(profile, async w => {
     await w.click('main [data-action="desk-resume"][data-route="variant-cpu"]');
     await wait(() => w.count(".go-cpu"), "Go CPU continuation");
-    await checkBoard(w, nextSize, "标准");
+    await checkBoard(w, size, "标准");
     assert.equal(await raw(w), restartedRaw);
     assert.equal(await sameScreen(w), liveRaw);
     const match = await readMatch(w);
     const point = match.game.board.lastIndexOf(0);
-    assert(point >= nextSize);
+    assert(point >= size);
     const focused = await w.evaluate(`(() => {
       const button = document.querySelector('.go-cpu [data-go-point="${point}"]');
       button.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true }));
       return Number(document.activeElement.dataset.goPoint);
     })()`);
-    assert.equal(focused, point - nextSize);
+    assert.equal(focused, point - size);
     await w.click(`.go-cpu [data-go-point="${point}"]`);
-    const resumed = await reply(w, nextSize, white, 3);
+    const resumed = await reply(w, size, white, 3);
     assert.equal(resumed.id, match.id);
     assert.equal(resumed.game.board[point], white);
     assert.equal(await sameScreen(w), liveRaw);
 
-    if (!basic && index === 0) {
+    if (!basic) {
       await w.click('.desk-bottom [data-route="home"]');
-      const legacy = newCpuMatch(white);
+      const legacy = newCpuMatch(white, 9);
       const snapshot = JSON.stringify({ version: 1, id: legacy.id, human: legacy.human, game: saveGame(legacy.game) });
       await w.evaluate(`localStorage.setItem(${JSON.stringify(goCpuStorageKey)}, ${JSON.stringify(snapshot)})`);
       await w.click('main [data-action="desk-resume"][data-route="variant-cpu"]');
       assert.equal((await reply(w, 9, white, 1)).difficulty, "standard");
       assert.equal(JSON.parse((await raw(w))!).version, 2);
+      const migrated = await raw(w);
+      await cmd(w, "new-cpu");
+      await w.click(".go-cpu dialog [data-go-cmd=cancel]");
+      assert.equal(await raw(w), migrated);
+      await checkBoard(w, 9, "标准");
+      await cmd(w, "new-cpu");
+      await cmd(w, "accept-new");
+      assert.notEqual((await reply(w, size, white, 1)).id, legacy.id);
     }
   });
-  console.log(`${firstSize} 路执黑开局、取消覆盖、${nextSize} 路执白重开与重启续局通过。`);
+  console.log("19-line CPU openings, budget, cancellation, restarts and legacy resume passed.");
 }
