@@ -514,6 +514,62 @@ test("attack-defense speed lesson compares a defended threat, hisshi, and immedi
   }
 });
 
+test("bishop drops win material against every reply while the apparent fork loses the bishop", () => {
+  const lesson = lessons.find(item => item.id === "middlegame-bishop-double-attack")!;
+  const [royalFork, captureRook, secondFork, captureGold] = lesson.steps;
+  assert.equal(lesson.topic, "middlegame");
+  assert.equal(lesson.steps.length, 4);
+  assert(royalFork?.reply && captureRook && secondFork?.reply && secondFork.mistake && captureGold);
+
+  const play = (position: Position, usi: string) => {
+    const move = findLegalMove(position, usi);
+    assert(move, usi);
+    return afterMove(position, move);
+  };
+  const winsTarget = (position: Position, from: Square, targets: readonly string[]) =>
+    movesFrom(position, from).some(move => {
+      const target = position.board.at(move.to);
+      if (target?.color !== WHITE || !targets.includes(target.type)) return false;
+      const taken = afterMove(position, move);
+      return taken.hand(BLACK).count(target.type) === position.hand(BLACK).count(target.type) + 1
+        && ![...legalMoves(taken)].some(reply => reply.to.sfen === move.to.sfen);
+    });
+
+  const checked = play(readPosition(royalFork.initial), royalFork.accepted[0]!);
+  assert(checked.checked);
+  const checkReplies = [...legalMoves(checked)];
+  assert.equal(checkReplies.length, 6);
+  assert(checkReplies.some(move => move.usi === "P*5c"));
+  assert(checkReplies.some(move => move.usi === "4b3b"));
+  for (const reply of checkReplies) {
+    assert(winsTarget(afterMove(checked, reply), new Square(6, 4), ["rook"]), reply.usi);
+  }
+  const blocked = play(checked, royalFork.reply);
+  assert.equal(blocked.sfen, captureRook.initial);
+  assert.deepEqual(captureRook.accepted, ["6d8b", "6d8b+"]);
+  for (const usi of captureRook.accepted) assert.equal(play(blocked, usi).hand(BLACK).count("rook"), 1);
+
+  const second = readPosition(secondFork.initial);
+  const falseFork = play(second, secondFork.mistake.usi);
+  for (const square of [new Square(2, 5), new Square(5, 4)]) assert(falseFork.board.hasPower(square, BLACK));
+  assert.equal(play(falseFork, "3e3f").hand(WHITE).count("bishop"), 1);
+
+  const fork = play(second, secondFork.accepted[0]!);
+  assert(!fork.checked);
+  const forkReplies = [...legalMoves(fork)];
+  assert.equal(forkReplies.length, 19);
+  assert(forkReplies.some(move => move.usi === "2e2f"));
+  assert(forkReplies.some(move => move.usi === "5d5e"));
+  for (const reply of forkReplies) {
+    assert(winsTarget(afterMove(fork, reply), new Square(4, 3), ["rook", "gold"]), reply.usi);
+  }
+  assert.equal(["5d5e", "4c2e+"].reduce(play, fork).hand(BLACK).count("rook"), 1);
+  const rookMoved = play(fork, secondFork.reply);
+  assert.equal(rookMoved.sfen, captureGold.initial);
+  assert.deepEqual(captureGold.accepted, ["4c5d", "4c5d+"]);
+  for (const usi of captureGold.accepted) assert.equal(play(rookMoved, usi).hand(BLACK).count("gold"), 1);
+});
+
 test("boat castle lesson forms from a legal opening and demonstrates the attack on 8g", () => {
   const lesson = lessons.find(item => item.id === "opening-boat")!;
   const [first, second, formation, attack] = lesson.steps;
