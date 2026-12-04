@@ -132,6 +132,18 @@ pnpm exec tsx tests/chess-pgn-save-windows-smoke.ts
 
 也可在命令末尾传入已构建的 Windows 可执行文件路径。
 
+### 查看和复制当前局面 FEN
+
+从「本桌棋谱」打开归档。主线和试走都可在棋盘下方点「当前局面 FEN」，查看、复制或手动全选当前局面的六字段 FEN。把文本粘贴到棋谱库的「PGN / FEN」可归档为新起点，再从该局面试走。FEN 保留行棋方、易位权、合法的吃过路兵目标、半回合计数和回合编号。原谱走法和以往局面重复次数不随 FEN 带入。电脑正在应手时，按钮会等应手完成后恢复可用。
+
+Windows 无头 Edge 通过受控剪贴板 IPC 验证复制和拒绝时手动全选，覆盖自定义黑方起局、正谱短易位、试走长易位、合法和过期的吃过路兵、被牵制导致的禁着，以及重新导入。已有分析结果和正在运行的分析保留，同屏与人机续局槽不变。8 项轻量专项和 TypeScript 检查通过。Windows 原生应用与实体 Android 待验，未使用真实剪贴板。
+
+```powershell
+$env:CHESS_ANDROID_BROWSER = 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'
+pnpm exec tsx --test --test-concurrency=2 tests/variant-chess-replay.test.ts tests/variant-chess-android-browser.test.ts
+pnpm exec tsc --noEmit
+```
+
 ### 键盘复盘
 
 在归档主线用 Tab 聚焦「棋谱复盘控制」的按钮，按 `←` 或 `→` 逐手回退或前进，按 `Home` 或 `End` 跳到开局或末手。键盘走同一套按钮操作，会丢弃原局面的待返回分析。到达首尾使当前按钮停用时，焦点移到同一组里可用的按钮。棋盘方向键继续移动格子焦点，PGN 和导入输入框保留浏览器的光标与选区行为，临时试走沿用原有操作。

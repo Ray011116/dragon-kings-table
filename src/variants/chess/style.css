@@ -59,7 +59,7 @@
 .chess-table .ch-heading > button { flex-shrink: 0; }
 .chess-table .ch-branch-heading { margin-top: 14px; }
 .chess-table .ch-variation { color: var(--ch-muted); margin-top: 6px; overflow-wrap: anywhere; }
-.chess-table .ch-pgn { display: block; resize: vertical; width: 100%; margin: 12px 0; background: #211e19; color: inherit; font-family: ui-monospace, monospace; }
+.chess-table .ch-export-text { display: block; resize: vertical; width: 100%; margin: 12px 0; background: #211e19; color: inherit; font-family: ui-monospace, monospace; }
 .chess-table [data-chess-analysis] { border-top: 1px solid var(--ch-line); margin-top: 14px; padding-top: 12px; }
 .chess-table [data-chess-analysis] > button { margin-top: 8px; }
 .chess-table .ch-analysis-output p { margin-block: 8px; overflow-wrap: anywhere; line-height: 1.5; }

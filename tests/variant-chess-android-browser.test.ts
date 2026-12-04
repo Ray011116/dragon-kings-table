@@ -70,6 +70,12 @@ const key = (name, options = {}) => {
   return event.defaultPrevented;
 };
 const currentPly = () => get('[data-chess-ply][aria-current="step"]')?.dataset.chessPly ?? "0";
+const fenText = () => get(".ch-fen");
+const fenStatus = () => get("[data-chess-fen-status]").textContent;
+const showFen = () => {
+  cmd("fen");
+  return fenText().value;
+};
 const cell = square => get('[data-chess-square="' + square + '"]');
 const activeSquare = () => document.activeElement.dataset.chessSquare;
 const firstSquare = () => get(".ch-board").firstElementChild.dataset.chessSquare;
@@ -239,14 +245,19 @@ void (async () => { try {
   eq(get('[data-chess-ply="1"]').getAttribute("aria-current"), "step", "return restores archive cursor");
   unmount();
 
-  const fen = "r3k2r/8/8/8/8/8/8/R3K2R b KQkq - 0 34";
+  const fen = "r3k2r/8/8/8/8/8/8/R3K2R b KQkq - 7 34";
   const custom = importRecord('[Event "棋谱归档"]\n[Annotator "复盘练习"]\n[SetUp "1"]\n[FEN "' + fen + '"]\n\n34... O-O *');
   const exportText = exportRecord(custom);
   const activeBeforeCopy = saved;
+  const cpuBeforeCopy = localStorage.getItem(cpuSlotKey);
   root.style.width = "320px";
   unmount = mountReplay(root, custom);
   await tick();
   eq(firstSquare(), "a8", "opening another archive resets the view");
+  eq(showFen(), fen, "FEN view reads the black-to-move custom start and both counters");
+  eq(fenText().readOnly, true, "position text is read only");
+  eq(get("dialog[open]").textContent.includes("原谱走法与重复局面历史不会随 FEN 带入"), true, "view explains the scope of FEN");
+  cmd("cancel");
   cmd("branch");
   cmd("branch-black");
   eq(firstSquare(), "h1", "a Black player initially has Black below");
@@ -355,9 +366,62 @@ void (async () => { try {
   eq(key("End"), false, "mainline PGN textarea retains native End behavior");
   cmd("cancel");
   eq(currentPly(), "0", "PGN input never navigates the mainline");
+  cmd("next");
+  const afterShortCastle = "r4rk1/8/8/8/8/8/8/R3K2R w KQ - 8 35";
+  eq(showFen(), afterShortCastle, "FEN follows the mainline short castle and remaining rights");
+  clipboardMode = "write";
+  cmd("copy-fen");
+  await until(() => fenStatus() === "已复制 FEN。", "copy FEN success");
+  eq(clipboard.at(-1), afterShortCastle, "clipboard receives exactly the six FEN fields");
+  const setup = JSON.parse(importRecord(clipboard.at(-1)));
+  eq(setup.initialFen, afterShortCastle, "copied FEN reimports as the current position");
+  eq(setup.moves.length, 0, "FEN reimports without the old move list");
+  cmd("cancel");
+  cmd("first");
+  cmd("branch");
+  play("e8", "c8");
+  const afterLongCastle = "2kr3r/8/8/8/8/8/8/R3K2R w KQ - 8 35";
+  eq(showFen(), afterLongCastle, "FEN follows the trial long castle");
+  clipboardMode = "deny";
+  cmd("copy-fen");
+  await until(() => fenStatus().includes("全选 FEN"), "clipboard refusal offers FEN selection");
+  cmd("select-fen");
+  eq(document.activeElement, fenText(), "FEN is ready for manual copy");
+  eq(fenText().selectionStart, 0, "FEN selection starts at the beginning");
+  eq(fenText().selectionEnd, afterLongCastle.length, "manual selection covers the full FEN");
+  cmd("cancel");
+  eq(get(".ch-variation").textContent, "O-O-O", "FEN preserves the trial moves");
+  cmd("mainline");
+  eq(showFen(), fen, "FEN returns to the original mainline position");
+  cmd("cancel");
   eq(saved, activeBeforeCopy, "archived copy never writes the active match");
+  eq(localStorage.getItem(cpuSlotKey), cpuBeforeCopy, "archived FEN never writes the CPU match");
   unmount();
   root.style.removeProperty("width");
+
+  const epStart = "4k3/3p4/8/4P3/8/8/8/4K3 b - - 9 23";
+  const epRecord = importRecord('[SetUp "1"]\n[FEN "' + epStart + '"]\n\n23... d5 24. exd6 *');
+  unmount = mountReplay(root, epRecord);
+  await tick();
+  cmd("next");
+  eq(showFen(), "4k3/8/8/3pP3/8/8/8/4K3 w - d6 0 24", "FEN includes a legal en passant target");
+  cmd("cancel");
+  cmd("branch");
+  play("e1", "e2");
+  eq(showFen(), "4k3/8/8/3pP3/8/8/4K3/8 b - - 1 24", "trial FEN drops the expired en passant target");
+  cmd("cancel");
+  cmd("mainline");
+  cmd("next");
+  eq(showFen(), "4k3/8/3P4/8/8/8/8/4K3 b - - 0 24", "mainline FEN reflects the en passant capture");
+  cmd("cancel");
+  unmount();
+
+  const pinnedEp = importRecord('[SetUp "1"]\n[FEN "4r1k1/3p4/8/4P3/8/8/8/4K3 b - - 9 23"]\n\n23... d5 *');
+  unmount = mountReplay(root, pinnedEp);
+  cmd("next");
+  eq(showFen(), "4r1k1/8/8/3pP3/8/8/8/4K3 w - - 0 24", "an illegal pinned en passant capture does not appear in FEN");
+  cmd("cancel");
+  unmount();
 
   unmount = mountReplay(root, record);
   await until(() => get('[data-chess-cmd="analyze"]'), "archive analysis available for key cancellation");
@@ -380,12 +444,23 @@ void (async () => { try {
   await until(() => searches.length > trialSearch, "trial analysis starts");
   flip();
   eq(cell("g1").ariaPressed, "true", "trial selection survives a flip during analysis");
+  const trialFen = showFen();
   reply(searches[trialSearch], "g1f3");
-  await until(() => get(".ch-analysis-result"), "the pending trial result survives the flip");
+  await until(() => get(".ch-analysis-result"), "pending trial analysis resolves while FEN is open");
+  eq(fenText().value, trialFen, "analysis does not close or change the FEN dialog");
+  cmd("cancel");
   const trialAnalysis = get(".ch-analysis-result");
   flip();
   eq(get(".ch-analysis-result"), trialAnalysis, "completed trial result survives the flip");
   eq(searches.length, trialSearch + 1, "trial flips do not restart analysis");
+  showFen();
+  clipboardMode = "write";
+  cmd("copy-fen");
+  await until(() => fenStatus() === "已复制 FEN。", "copy the analysed trial position");
+  cmd("cancel");
+  eq(get(".ch-analysis-result"), trialAnalysis, "viewing and copying FEN preserves trial analysis");
+  eq(cell("g1").ariaPressed, "true", "viewing and copying FEN keeps the selected piece");
+  eq(searches.length, trialSearch + 1, "FEN copy does not restart analysis");
   cmd("practice");
   const practice = "dialog.ch-practice[open] ";
   const exercises = get(practice + "[data-practice-exercise]");
@@ -411,6 +486,7 @@ void (async () => { try {
   eq(cell("g1").ariaPressed, "true", "skewer exercise leaves trial selection intact");
   eq(currentPly(), "2", "skewer exercise leaves the archive cursor intact");
   eq(saved, activeBeforeCopy, "skewer exercise leaves the active match intact");
+  eq(localStorage.getItem(cpuSlotKey), cpuBeforeCopy, "replay and trial FEN leave the CPU match intact");
   eq(searches.length, trialSearch + 1, "skewer exercise uses no engine");
   unmount();
   output.dataset.result = "pass";
@@ -420,7 +496,7 @@ void (async () => { try {
 } })();
 `;
 
-test("chess replay, PGN and offline skewer exercise with controlled Android Stockfish IPC", { skip: !browser, timeout: 25000 }, async () => {
+test("chess replay, PGN, current FEN and offline exercises with controlled Android IPC", { skip: !browser, timeout: 25000 }, async () => {
   const entry = "virtual:chess-android-smoke";
   const result = await build({
     configFile: false, logLevel: "silent",

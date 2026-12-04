@@ -255,7 +255,7 @@ function mountChess(root: HTMLElement, options: { slot?: Slot; record?: ArchiveC
         <div class="ch-under"><span>${branch ? (displayed.outcome ? "试走终局" : "试走仅在这里显示") : record
           ? (game.canTryMoves() ? "主线只读" : "主线只读 · 棋盘已终局") : !game.live ? "正在复盘"
           : game.outcome ? "对局结束" : selected ? `已选 ${selected} · 选择落点` : "选择棋子，查看合法落点"}</span>
-        ${record ? `<div class="ch-review-actions">${button("flip", "翻转棋盘")}
+        ${record ? `<div class="ch-review-actions">${button("flip", "翻转棋盘")}${button("fen", "当前局面 FEN", branch?.pending)}
           ${branch ? button("mainline", "返回主线") : button("branch", "从此处试走", !game.canTryMoves())}</div>`
           : game.live ? button("draw", "和棋", !active || game.moves.length < 2) : button("live", "返回实战")}</div></section>
         <aside class="ch-panel"><h2>${record ? "主线棋谱" : "本局棋谱"}</h2>
@@ -345,13 +345,14 @@ function mountChess(root: HTMLElement, options: { slot?: Slot; record?: ArchiveC
     return dialog;
   }
 
-  async function exportPgnText(dialog: HTMLDialogElement, content: string, command: "copy-pgn" | "save-pgn") {
-    const status = dialog.querySelector<HTMLElement>("[data-chess-pgn-status]")!;
-    const controls = dialog.querySelectorAll<HTMLButtonElement>('[data-chess-cmd="copy-pgn"], [data-chess-cmd="save-pgn"]');
-    const copying = command === "copy-pgn";
+  async function exportText(dialog: HTMLDialogElement, content: string, command: "copy-pgn" | "save-pgn" | "copy-fen") {
+    const format = command === "copy-fen" ? "FEN" : "PGN";
+    const status = dialog.querySelector<HTMLElement>(`[data-chess-${format.toLowerCase()}-status]`)!;
+    const controls = dialog.querySelectorAll<HTMLButtonElement>(`[data-chess-cmd="copy-${format.toLowerCase()}"], [data-chess-cmd="save-pgn"]`);
+    const copying = command !== "save-pgn";
     controls.forEach(control => { control.disabled = true; });
-    status.textContent = copying ? "正在复制 PGN…" : "正在保存 PGN…";
-    let message = copying ? "已复制 PGN。" : "已保存 PGN。";
+    status.textContent = copying ? `正在复制 ${format}…` : "正在保存 PGN…";
+    let message = copying ? `已复制 ${format}。` : "已保存 PGN。";
     try {
       if (copying) {
         await writeText(content);
@@ -365,7 +366,7 @@ function mountChess(root: HTMLElement, options: { slot?: Slot; record?: ArchiveC
         else message = "已取消保存。";
       }
     } catch {
-      message = copying ? "无法访问剪贴板。请点击「全选 PGN」后手动复制。" : "保存 PGN 失败，请重试。";
+      message = copying ? `无法访问剪贴板。请点击「全选 ${format}」后手动复制。` : "保存 PGN 失败，请重试。";
     }
     if (dialog.isConnected && dialog.open) {
       status.textContent = message;
@@ -477,22 +478,27 @@ function mountChess(root: HTMLElement, options: { slot?: Slot; record?: ArchiveC
       host.querySelector<HTMLElement>("[data-chess-cmd=mainline]")?.focus();
       return;
     }
-    if (cmd === "pgn" && record) {
-      const dialog = prompt("PGN 主线棋谱", '<textarea class="ch-pgn" rows="10" readonly aria-label="PGN 主线棋谱"></textarea>' +
-        `<div class="ch-choices">${button("save-pgn", "保存 .pgn")}${button("copy-pgn", "复制 PGN")}${button("select-pgn", "全选 PGN")}</div>` +
-        '<p data-chess-pgn-status role="status"></p>');
-      const text = dialog.querySelector<HTMLTextAreaElement>(".ch-pgn")!;
-      text.value = exportPgn(record);
+    if (record && (cmd === "pgn" || cmd === "fen")) {
+      const fen = cmd === "fen";
+      const title = fen ? "当前局面 FEN" : "PGN 主线棋谱";
+      const format = fen ? "FEN" : "PGN";
+      const dialog = prompt(title,
+        `${fen ? "<p>这段 FEN 可用作新局起点。粘贴到棋谱库的「PGN / FEN」导入后，即可从该局面试走。原谱走法与重复局面历史不会随 FEN 带入。</p>" : ""}
+        <textarea class="ch-export-text ch-${cmd}" rows="${fen ? 3 : 10}" readonly aria-label="${title}"></textarea>
+        <div class="ch-choices">${fen ? "" : button("save-pgn", "保存 .pgn")}${button(`copy-${cmd}`, `复制 ${format}`)}
+        ${button(`select-${cmd}`, `全选 ${format}`)}</div><p data-chess-${cmd}-status role="status"></p>`);
+      const text = dialog.querySelector<HTMLTextAreaElement>(".ch-export-text")!;
+      text.value = fen ? (branch?.game ?? game).view().fen() : exportPgn(record);
       return;
     }
-    if (cmd === "save-pgn" || cmd === "copy-pgn" || cmd === "select-pgn") {
+    if (cmd === "save-pgn" || cmd === "copy-pgn" || cmd === "select-pgn" || cmd === "copy-fen" || cmd === "select-fen") {
       const dialog = target.closest("dialog");
-      const text = dialog?.querySelector<HTMLTextAreaElement>(".ch-pgn");
+      const text = dialog?.querySelector<HTMLTextAreaElement>(".ch-export-text");
       if (!dialog || !text) return;
-      if (cmd === "select-pgn") {
+      if (cmd === "select-pgn" || cmd === "select-fen") {
         text.focus();
         text.select();
-      } else void exportPgnText(dialog, text.value, cmd);
+      } else void exportText(dialog, text.value, cmd);
       return;
     }
     if (cmd === "new") {
