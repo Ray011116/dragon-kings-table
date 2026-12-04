@@ -118,6 +118,7 @@ export interface ReviewAnalysis {
 }
 
 export const reviewSearchBudgetMs = 850;
+const matchAdviceBudgetMs = 280;
 
 export function readNativeCandidates(lines: string[], position: Position): ReviewCandidate[] {
   const best = chooseEngineReply(lines, false);
@@ -158,14 +159,16 @@ export function readNativeCandidates(lines: string[], position: Position): Revie
 }
 
 export async function analyzeReview(line: EngineLine, position: Position, request: number, signal: AbortSignal): Promise<ReviewAnalysis> {
-  const budget = reviewSearchBudgetMs;
-  try {
-    const output = await searchNative(line, "review", budget, request, signal);
-    signal.throwIfAborted();
-    const candidates = readNativeCandidates(output, position);
-    if (candidates.length) return { source: "native", candidates };
-  } catch {
-    signal.throwIfAborted();
+  const budget = android ? matchAdviceBudgetMs : reviewSearchBudgetMs;
+  if (await nativeEnabled()) {
+    try {
+      const output = await searchNative(line, android ? "analysis" : "review", budget, request, signal);
+      signal.throwIfAborted();
+      const candidates = readNativeCandidates(output, position);
+      if (candidates.length) return { source: "native", candidates };
+    } catch {
+      signal.throwIfAborted();
+    }
   }
   const advice = await engineWorker<EngineAdvice | null>(
     { kind: "advice", sfen: position.sfen, budget }, signal, "局面分析超时",
@@ -176,7 +179,7 @@ export async function analyzeReview(line: EngineLine, position: Position, reques
 }
 
 export async function analyzePosition(game: Game, position: Position, request: number, signal: AbortSignal): Promise<MatchAdvice> {
-  const budget = 280;
+  const budget = matchAdviceBudgetMs;
   if (await nativeEnabled()) {
     try {
       const lines = await searchNative(game, "analysis", budget, request, signal);

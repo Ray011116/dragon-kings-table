@@ -77,6 +77,38 @@ test("zero-move records open and an invalid archived move reports its number", (
   assert.throws(() => new Replay(injured), /第 1 手/);
 });
 
+test("undo removes only the active branch tip and preserves the original and sibling lines", () => {
+  const game = finished(["7g7f", "3c3d", "2g2f"]);
+  const replay = new Replay(game);
+  replay.seek(1);
+  assert.equal(replay.undoVariationMove(), false);
+  replay.startVariation();
+  assert.equal(replay.undoVariationMove(), false);
+  assert(replay.play("8c8d"));
+  assert(replay.play("2g2f"));
+  const sibling = replay.variationId;
+  replay.seek(2);
+  assert.equal(replay.undoVariationMove(), false);
+  assert(replay.play("5g5f"));
+  assert(replay.canUndoVariationMove);
+  assert(replay.undoVariationMove());
+  assert.equal(replay.index, 2);
+  assert.equal(replay.last, 2);
+  assert.deepEqual(replay.movesThroughCurrent.map(move => move.usi), ["7g7f", "8c8d"]);
+  assert(replay.undoVariationMove());
+  assert.equal(replay.index, 1);
+  assert.equal(replay.last, 1);
+  assert.equal(replay.undoVariationMove(), false);
+  assert(replay.play("3c3d"));
+  replay.selectLine(sibling);
+  replay.seek(3);
+  assert.equal(replay.current.move?.usi, "2g2f");
+  replay.selectLine();
+  assert.equal(replay.index, 1);
+  replay.seek(3);
+  assert.deepEqual(replay.movesThroughCurrent, game.moves);
+});
+
 test("trying a candidate from a branch preserves its played history and the source line", () => {
   const replay = new Replay(finished(["7g7f", "3c3d", "2g2f"]));
   replay.seek(1);

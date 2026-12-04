@@ -4,6 +4,33 @@
 
 阶段 1 的逐手评分探针和第 2 批的桌面整局复盘都已在 Windows 上通过真实 YaneuraOu 验证。后续顺序见[总计划](README.md)。
 
+## 复盘试走撤回与 Android 局面分析
+
+在棋谱复盘点「从此处试走」，双方都可手动下棋。在分支末尾点击「撤回试走一手」，从当前分支删掉末手，再接着走。还可以用「上一步」浏览分支的早期局面，再走不同的棋建立另一条分支。正谱和其他分支各自保留。从有合法着法的正谱或试走局面点「从此局面续弈」，可选先后手、难度与计时，按当前棋盘、持驹和手番另开一局。若已有未完成的人机局，可以先查看该局。续弈页的「返回原复盘」会恢复原先的局面和分支。续弈使用当前局面起局，计时和重复局面历史从新局开始。
+
+Android 在本机与导入棋谱的正谱和试走分支上开放「分析当前局面」。每次搜索预算 280 毫秒，显示先手视角形势或将杀，以及一条经规则校验的推荐，可点推荐进入试走。标准 Android 版用已有离线 Worker，带可选原生 USI 的版本优先调用既有 `analysis` 命令。切手、切分支、撤回、离开页面及退后台会取消旧请求。即使两条分支停在同一棋盘，切换时也按当前分支重新分析。桌面继续使用 850 毫秒、多候选分析及整局分析。Android 整局分析待长谱性能与内存实测。
+
+Windows 11 x64 WebView2 以 Android 前端变量运行离线生产构建，验证了真实内置 Worker 和原生能力检查，以及通过 Windows 端现有引擎接测 Android 的单候选 USI 请求。原生回合用 `YaneuraOu NNUE V9.00Git 64SSE42 TOURNAMENT` 和 Suisho5，来源与 SHA-256 见本页下方表格。用受控回包验了相同局面切分支、撤回试走、页面挂起和返回的旧任务取消。Windows 原生回归覆盖桌面的三候选分析、已有试走和续弈、KIF／CSA 导入，以及重启后人机存档与原谱。全量测试通过 247 项、条件跳过 2 项，复盘专项通过 5 项。Android ARM64 运行、旋转、挂起和原生引擎包仍待真机验收，本轮未操作设备。
+
+```powershell
+node --import tsx --test tests/p2-replay.test.ts
+pnpm test
+pnpm build
+pnpm tauri build --no-bundle
+node --import tsx scripts/replay-analysis-windows-smoke.ts <Windows EXE>
+node --import tsx scripts/replay-continue-smoke.ts <Windows EXE>
+
+# 用 Windows WebView2 验证按 Android 平台编译的生产前端。
+$env:TAURI_ENV_PLATFORM = 'android'
+pnpm build
+Remove-Item Env:TAURI_ENV_PLATFORM
+$override = Join-Path (Resolve-Path node_modules).Path 'android-ui-smoke.conf.json'
+@{ build = @{ beforeBuildCommand = '' } } | ConvertTo-Json -Compress | Set-Content -Encoding ascii -LiteralPath $override
+pnpm tauri build --no-bundle --config $override
+node --import tsx scripts/replay-analysis-windows-smoke.ts <Android前端EXE> --android-ui --worker
+node --import tsx scripts/replay-analysis-windows-smoke.ts <带Windows引擎的Android前端EXE> --android-ui
+```
+
 ## 同屏与人机单步悔棋
 
 在进行中或暂停的「同屏对弈」和「人机对弈」点击「悔棋一手」，可撤回最后一手。局面、持驹、行棋方和着法列表回到上一步，继续落子会以新着法写入同一局。计时回到被撤着方该回合开始时的主时间与读秒，对方主时间保持原值。已有 SQLite 规则版本 1 存档沿用原结构，从每手用时恢复主时间。更早的存档若缺少必要用时，只退还能从现有数据确认的时间。
@@ -126,7 +153,7 @@ node --import tsx scripts/shogi-game-analysis-windows-smoke.ts .\src-tauri\targe
 node --import tsx scripts/shogi-game-analysis-windows-smoke.ts <独立目录中的EXE> --worker
 ```
 
-macOS 接手时先构建原生 Universal 应用，打开同一六手谱和自有将杀样本，复查分析、取消、跳转及退出复盘。Mac 整局 UI、ARM64 Android 实机回归、长谱性能和安装包仍待验收。Android 真机检查重点为确认入口按桌面平台限制隐藏，及旧复盘和对弈引擎流程的回归。
+macOS 接手时先构建原生 Universal 应用，打开同一六手谱和自有将杀样本，复查分析、取消、跳转及退出复盘。Mac 整局 UI、ARM64 Android 实机回归、长谱性能和安装包仍待验收。Android 真机检查重点见本页「复盘试走撤回与 Android 局面分析」，整局入口限桌面。
 
 ## 阶段 1 · 命令行评分探针
 

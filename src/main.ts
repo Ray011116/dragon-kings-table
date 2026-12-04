@@ -16,7 +16,7 @@ import {
 import { exportFormats, exportOriginalCsa, exportOriginalKifu, importRecord, type ImportedRecord, type RecordExportFormat } from "./record-io";
 import { confirmHTML, matchHTML, promotionHTML, reviewContinueHTML, setupHTML, type Route } from "./match-ui";
 import { animateMove, captureMoveVisual, cpuReplyGap, waitForCpuReply, type MoveVisual } from "./move-animation";
-import { android, desktopReviewAnalysis, mobile } from "./platform";
+import { android, desktopReviewAnalysis, mobile, positionReviewAnalysis } from "./platform";
 import { Replay } from "./replay";
 import { ReviewGameAnalysis } from "./replay-game-analysis";
 import { historyDeleteHTML, historyHTML, historyPageSize, reviewHTML,
@@ -78,7 +78,7 @@ let writing: Promise<boolean> | undefined;
 let pending: { next: Game; expectedRevision: number; resume: boolean; presentation?: MovePresentation } | undefined;
 let replay: Replay | undefined;
 let replayReturn: { gameId: string; replay: Replay; format: RecordExportFormat; movesExpanded: boolean } | undefined;
-let reviewAnalysis: ReviewAnalysisView & { position?: Position; task?: AbortController } = { enabled: false };
+let reviewAnalysis: ReviewAnalysisView & { position?: Position; variationId?: number; task?: AbortController } = { enabled: false };
 let reviewGame: ReviewGameAnalysis | undefined;
 let movesExpanded = false;
 let exportBusy = false;
@@ -154,11 +154,12 @@ function runReviewGame() {
 
 function syncReviewAnalysis() {
   const current = replay;
-  if (!desktopReviewAnalysis || !current || !reviewAnalysis.enabled || pending || reviewGame?.status === "running") return;
+  if (!positionReviewAnalysis || !current || !reviewAnalysis.enabled || pending || reviewGame?.status === "running") return;
   const position = current.current.position;
-  if (reviewAnalysis.position !== position) {
+  if (reviewAnalysis.position !== position || reviewAnalysis.variationId !== current.variationId) {
     resetReviewAnalysis(true);
     reviewAnalysis.position = position;
+    reviewAnalysis.variationId = current.variationId;
   }
   const view = reviewAnalysis;
   if (view.task || view.result || view.failed || document.hidden || legalMoves(position).next().done) return;
@@ -256,7 +257,7 @@ function draw() {
   if (replay) {
     content = `<div${pending ? " inert" : ""}>` + fileNoticeHTML(recordNotice) + fileNoticeHTML(exportNotice) +
       reviewHTML(replay, selection, targets, movesExpanded, exportBusy, exportFormat, recordEditing,
-        canContinueReplay(), desktopReviewAnalysis ? reviewAnalysis : undefined, reviewGame) + "</div>";
+        canContinueReplay(), positionReviewAnalysis ? reviewAnalysis : undefined, reviewGame) + "</div>";
   } else if (route === "history") {
     content = fileNoticeHTML(recordNotice) + historyHTML(history, kifuImport, recordEditing);
   } else if (route === "settings") {
@@ -1321,14 +1322,15 @@ root.addEventListener("click", event => {
     }
     case "review-analyze":
     case "review-analyze-retry":
-      if (desktopReviewAnalysis && replay && reviewGame?.status !== "running") {
+      if (positionReviewAnalysis && replay && reviewGame?.status !== "running") {
         resetReviewAnalysis(action === "review-analyze-retry" || !reviewAnalysis.enabled);
         draw();
       }
       break;
     case "review-candidate": {
       const candidate = reviewAnalysis.result?.candidates[Number(button.dataset.candidate)];
-      if (candidate && replay?.current.position === reviewAnalysis.position && replay?.tryLine(candidate.moves)) {
+      if (candidate && replay && replay.current.position === reviewAnalysis.position && replay.variationId === reviewAnalysis.variationId &&
+          replay.tryLine(candidate.moves)) {
         clearSelection();
         draw();
         root.querySelector<HTMLElement>('[data-action="review-seek"][aria-current="step"]')?.focus({ preventScroll: true });
@@ -1357,6 +1359,9 @@ root.addEventListener("click", event => {
       replay?.startVariation();
       clearSelection();
       draw();
+      break;
+    case "review-undo":
+      if (replay?.undoVariationMove()) seekReplay(replay.index);
       break;
     case "review-flip":
       replay?.flip();
@@ -1491,6 +1496,9 @@ window.addEventListener("focus", () => {
 if (mobile) {
   // A rotation can change focus while the WebView stays visible and the match stays active.
   window.addEventListener("pagehide", suspend);
+  window.addEventListener("pageshow", () => {
+    if (reviewAnalysis.enabled) drawAfterChoice();
+  });
 } else {
   window.addEventListener("blur", suspend);
   void getCurrentWindow().onCloseRequested(async event => {
