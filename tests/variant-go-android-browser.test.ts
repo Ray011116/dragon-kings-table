@@ -26,21 +26,24 @@ async function until(predicate, text) {
 }
 const record = saveGame(createGame(9));
 const cpuMoves = () => restoreCpuMatch(localStorage.getItem(goCpuStorageKey) ?? "")?.game.moves;
-const captures = [];
+const captures = [], cancellations = [];
 let engine = false, failSearch = false;
+let holdReply = false, releaseReply;
 Object.defineProperty(document, "hidden", {value:false});
 window.__TAURI_INTERNALS__ = {
   async invoke(command, args) {
     if (command === "go_katago_available") return engine;
-    if (command === "cancel_table_analysis") return null;
+    if (command === "cancel_table_analysis") { cancellations.push(args.requestId); return null; }
     if (command !== "go_review_search") throw new Error("Unexpected IPC " + command);
     captures.push(args);
     if (failSearch) throw new Error("Engine exited");
+    if (holdReply) await new Promise(resolve => { releaseReply = resolve; });
     const metrics = { scoreLead:1.2, winrate:.52, visits:12 };
+    const move = args.moves.includes("D4") ? "E5" : "D4";
     return {
       turnNumber:args.moves.length, isDuringSearch:false,
       rootInfo:{ ...metrics, currentPlayer:args.moves.length % 2 ? "W" : "B" },
-      moveInfos:[{ ...metrics, move:"D4", order:0 }],
+      moveInfos:[{ ...metrics, move, order:0, pv:[move,"pass","C3"] }],
     };
   }
 };
@@ -85,6 +88,84 @@ void (async () => { try {
   assert(root.textContent.includes("已切换到基础电脑"), "CPU fallback is identified in the UI");
   assert(captures.length === 5, "only engine-enabled views request native search");
   unmount();
+
+  failSearch = false;
+  const liveCpu = localStorage.getItem(goCpuStorageKey);
+  const board = () => get("[data-go-board]").innerHTML;
+  const heading = () => get("[data-go-trial] h2")?.textContent;
+  const variation = () => get("[data-go-variation-progress]").textContent;
+  const seat = value => {
+    const select = get("[data-go-trial-seat]");
+    select.value = value;
+    select.dispatchEvent(new Event("change"));
+  };
+  const openPv = async () => {
+    cmd("analyze").click();
+    await until(() => get("[data-go-variation-open]"), "recommended line");
+    get("[data-go-variation-open]").click();
+  };
+  unmount = mountReplay(root, record);
+  await until(() => !cmd("analyze").disabled, "analysis before PV trial");
+  await openPv();
+  const previewBoard = board(), previewStep = variation(), previewCalls = captures.length;
+  cmd("variation-trial").click();
+  assert(get("[data-go-variation-setup] [data-go-trial-seat]"), "shared setup under the preview");
+  seat("1");
+  get("[data-go-trial-engine]").value = "basic";
+  cmd("variation-cancel-setup").click();
+  assert(board() === previewBoard && variation() === previewStep, "cancelling keeps the variation position");
+  assert(captures.length === previewCalls && !heading(), "setup and cancel cannot start a trial");
+  cmd("variation-trial").click();
+  assert(get("[data-go-trial-seat]").value === "manual" && get("[data-go-trial-engine]").value === "katago",
+    "cancel restores the former selections");
+  cmd("trial").click();
+  assert(heading() === "临时试走 · 1 手" && captures.length === previewCalls, "manual starts from PV with no call");
+  cmd("trial-undo").click();
+  assert(heading() === "临时试走 · 0 手" && cmd("trial-undo").disabled, "undo stops at the original fork");
+  cmd("clear-trial").click();
+
+  await openPv();
+  cmd("variation-trial").click();
+  seat("1");
+  const beforeNative = captures.length;
+  holdReply = true;
+  cmd("trial").click();
+  window.dispatchEvent(new Event("pageshow"));
+  await until(() => releaseReply, "KataGo scheduled from PV");
+  assert(captures.length === beforeNative + 1, "computer first must schedule exactly one request");
+  assert(JSON.stringify(captures.at(-1).moves) === '["D4"]', "first reply sends the full PV prefix");
+  holdReply = false;
+  releaseReply();
+  await until(() => heading() === "临时试走 · 2 手", "KataGo replied");
+  cmd("trial-undo").click();
+  assert(heading() === "临时试走 · 1 手" && !cmd("trial-continue").hidden, "undo the reply waits for Continue");
+  await tick();
+  assert(captures.length === beforeNative + 1, "undo cannot reissue a reply");
+  releaseReply = undefined;
+  holdReply = true;
+  cmd("trial-continue").click();
+  await until(() => releaseReply, "explicit Continue sends a new reply request");
+  assert(captures.length === beforeNative + 2 && captures.at(-1).requestId !== captures.at(-2).requestId, "new reply identity");
+  cmd("clear-trial").click();
+  holdReply = false;
+  releaseReply();
+  await tick();
+  assert(cancellations.includes(captures.at(-1).requestId) && !heading() && !get(".go-stone"),
+    "late CPU response cannot modify the original board");
+
+  await openPv();
+  cmd("variation-next").click();
+  assert(variation().includes("停着"), "variation contains a pass");
+  cmd("variation-trial").click();
+  seat("2");
+  get("[data-go-trial-engine]").value = "basic";
+  const beforeBasic = captures.length;
+  cmd("trial").click();
+  await until(() => heading() === "临时试走 · 3 手", "basic computer replied from PV");
+  assert(get("[data-go-trial]").textContent.includes("你执白 · 基础电脑"), "basic computer is labelled");
+  assert(captures.length === beforeBasic, "basic player does not call KataGo");
+  assert(localStorage.getItem(goCpuStorageKey) === liveCpu, "trial does not write the live CPU slot");
+  unmount();
   result.dataset.result = "pass";
 } catch (error) {
   result.textContent = error.message;
@@ -92,7 +173,7 @@ void (async () => { try {
 } })();
 `;
 
-test("Android Go detects native KataGo and preserves offline CPU fallback", { skip: !browser, timeout: 45000 }, async () => {
+test("Android Go detects native KataGo and preserves offline CPU and PV trial modes", { skip: !browser, timeout: 45000 }, async () => {
   const entry = "virtual:go-android";
   const built = await build({
     configFile: false, logLevel: "silent",
@@ -103,7 +184,7 @@ test("Android Go detects native KataGo and preserves offline CPU fallback", { sk
   });
   assert("output" in built);
   const files = new Map(built.output.map(file => ["/" + file.fileName, file.type === "chunk" ? file.code : file.source]));
-  files.set("/", '<!doctype html><meta charset="utf-8"><main></main><output></output><script type="module" src="/fixture.js"></script>');
+  files.set("/", '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><main></main><output></output><script type="module" src="/fixture.js"></script>');
   const server = createServer((req, res) => {
     const path = req.url ?? "/";
     const body = files.get(path);
@@ -119,6 +200,7 @@ test("Android Go detects native KataGo and preserves offline CPU fallback", { sk
     assert(address && typeof address === "object");
     const { stdout } = await promisify(execFile)(browser!, [
       "--headless", "--disable-gpu", "--no-first-run", "--dump-dom", "--virtual-time-budget=5000",
+      "--window-size=360,780",
       "--user-data-dir=" + profile, "http://127.0.0.1:" + address.port,
     ], { timeout:30000, windowsHide:true });
     assert.match(stdout, /<output data-result="pass"><\/output>/, stdout.match(/<output[^>]*>.*?<\/output>/)?.[0] ?? stdout);

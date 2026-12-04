@@ -86,6 +86,7 @@
 .go-table [data-go-scan-keys] { display: flex; flex-direction: column; align-items: stretch; gap: 6px; font-size: 13px; }
 .go-table [data-go-scan-keys] .go-btn { text-align: left; }
 .go-table .go-trial-setup { margin-bottom: 10px; }
+.go-replay [data-go-variation-setup]:not(:empty) { margin-top: 12px; }
 .go-table .go-trial-setup .go-select { margin-bottom: 8px; }
 .go-table .go-trial-setup .go-select[hidden] { display: none; }
 .go-table .go-recommend {

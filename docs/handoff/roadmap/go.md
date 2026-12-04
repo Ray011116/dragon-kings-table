@@ -411,7 +411,7 @@ Windows x64、官方 KataGo v1.18.1 Eigen AVX2、g170 b6c96，程序及权重的
 
 在「围棋 → 棋谱」打开 9／13／19 路棋谱。选中正谱着手阶段的局面，运行「KataGo 分析」或「比较正谱下一手」。有合法 PV 的候选会显示「查看推荐变化」。打开时先显示第一手，可逐手前后浏览，退到第 0 手即可对照正谱起点。「返回原谱」恢复原来的一手和分析结果，直接切换正谱步数会关闭旧变化。
 
-变化读取现有 KataGo 回应中的 `moveInfos[].pv`，沿原谱完整历史按本桌规则验前八手。PV 缺失或首步与候选不同，候选仍可照常试走。占点、自杀、情境超级劫或无法识别的着法结束预览，保留此前合法步骤。第二次连续停着会显示进入死子确认的局面，预览就此停止。尚可着手时点「从这里试走」进入双方自下的临时分支，保留变化中的提子、停着和劫历史，可逐手撤回到正谱分叉点。预览期间不派发新的引擎请求，棋谱和续局均不写入。
+变化读取现有 KataGo 回应中的 `moveInfos[].pv`，沿原谱完整历史按本桌规则验前八手。PV 缺失或首步与候选不同，候选仍可照常试走。占点、自杀、情境超级劫或无法识别的着法结束预览，保留此前合法步骤。第二次连续停着会显示进入死子确认的局面，预览就此停止。预览期间不派发新的引擎请求，棋谱和续局均不写入。
 
 ```powershell
 pnpm exec tsc --noEmit
@@ -423,3 +423,21 @@ pnpm exec tsx tests/variant-go-review.ui.ts src-tauri/target/debug/dragon-kings-
 ```
 
 TypeScript 静态检查及 20 项围棋专项已通过。Windows 11 x64 集成调试版在 360 像素宽的断网 WebView2 用官方 KataGo v1.18.1 Eigen AVX2 和 g170 b6c96 权重实测，沿用单手 128 visits、黑方视角。逐手浏览和转试走均复用同一回应，验证未额外请求引擎。返回原谱、切手取消、已有棋谱及续局隔离通过。Android 真机和 macOS 未测。
+
+### 从推荐变化选边试走
+
+尚可着手时，在「查看推荐变化」当前步点「从这里试走」，选择「双方自己下」「我执黑，电脑执白」或「我执白，电脑执黑」。人机沿用正谱试走的本机 KataGo 和基础电脑选择。点「取消选择」留在同一变化步，恢复打开前的选项。点「开始试走」以当前变化局面开分支，保留此前的提子、停着和情境超级劫。只有轮到 KataGo 应手时才新增一次搜索。
+
+可撤到原谱分叉点，包括撤回已经浏览的变化手数。撤回后若轮到电脑，须点「继续试走」才重新派发应手。返回原谱、切手或离开沿用现有试走取消逻辑。试走只保留在当前复盘内存中。
+
+```powershell
+pnpm exec tsc --noEmit
+$env:GO_ANDROID_BROWSER = 'C:/Program Files/Google/Chrome/Application/chrome.exe'
+pnpm exec tsx --test --test-concurrency=2 tests/variant-go-android-browser.test.ts tests/variant-go-replay-trial.test.ts tests/variant-go-review.test.ts tests/variant-go-compare.test.ts tests/variant-go-whole-game.test.ts
+$stage = Join-Path $env:TEMP 'dragon-table-katago-v1.18.1'
+$engineDir = Join-Path $stage 'engine'
+$weights = Join-Path $stage 'kata1-b6c96-s175395328-d26788732.txt.gz'
+pnpm exec tsx tests/variant-go-review.ui.ts src-tauri/target/debug/dragon-kings-table.exe $engineDir $weights
+```
+
+TypeScript 静态检查与 30 项专项通过。Windows 无头 Chrome 用 Android 前端配置和 IPC 替身验证了取消、手动试走、两种执色、KataGo 路径单次派发、显式继续、迟到应手丢弃，以及实际运行的纯本地基础电脑。9／13／19 路规则测试覆盖原分叉点和变化历史。真实 KataGo 的 Windows 原生应手、窄屏与 SQLite 字节复验待集成版执行。Android 真机与 macOS 未测。

@@ -24,6 +24,11 @@ export async function verifyGoReview(browser: Browser) {
   const openVariation = "[data-go-variation-open]";
   const searchCount = () => evaluate<number>("window.goReviewSearchCount");
   const variationProgress = () => text("[data-go-variation-progress]");
+  const chooseSeat = (seat: "manual" | "1" | "2") => evaluate(`(() => {
+    const select = document.querySelector("[data-go-trial-seat]");
+    select.value = ${JSON.stringify(seat)};
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+  })()`);
   const waitResult = () => wait(async () => {
     const error = await text("[data-go-analysis-output] .go-feedback");
     if (error) throw new Error(error);
@@ -104,9 +109,19 @@ export async function verifyGoReview(browser: Browser) {
   assert.equal(await count('[data-go-cmd="cancel-analysis"]:not([hidden])'), 0);
   await cmd("analyze"); // The IPC prefix now includes a real pass.
   await waitResult();
-  await click(openVariation);
+  const nonPassVariation = `${openVariation}:not([data-go-variation-open="pass"])`;
+  await click(nonPassVariation);
   const fromPass = await searchCount();
+  const previewStep = await variationProgress();
   await cmd("variation-trial");
+  await chooseSeat("2");
+  await cmd("variation-cancel-setup");
+  assert.equal(await variationProgress(), previewStep);
+  assert.equal(await count(variation), 1);
+  assert.equal(await searchCount(), fromPass);
+  await cmd("variation-trial");
+  await chooseSeat("manual");
+  await cmd("trial");
   assert.match(await text(trial) ?? "", /临时试走 · 1 手/);
   assert.equal(await count(variation), 0);
   assert.equal(await searchCount(), fromPass);
@@ -116,12 +131,30 @@ export async function verifyGoReview(browser: Browser) {
   assert.equal(await text("[data-go-progress]"), "操作 2 / 5");
   await cmd("analyze");
   await waitResult();
+  await click(nonPassVariation);
+  await cmd("variation-trial");
+  await chooseSeat("1");
+  const beforeOpponent = await searchCount();
+  await cmd("trial");
+  await wait(async () => (await text(trial))?.includes("临时试走 · 2 手"), "real KataGo replies from PV", 29_000);
+  assert.match(await text(trial) ?? "", /你执黑 · 本机 KataGo/);
+  assert.equal(await searchCount(), beforeOpponent + 1);
+  await cmd("trial-undo");
+  assert.match(await text(trial) ?? "", /临时试走 · 1 手.*电脑落子已暂停/s);
+  assert.equal(await searchCount(), beforeOpponent + 1);
+  await cmd("trial-undo");
+  assert.match(await text(trial) ?? "", /临时试走 · 0 手/);
+  assert.equal(await count('[data-go-cmd="trial-undo"]:disabled'), 1);
+  await cmd("clear-trial");
+  await cmd("analyze");
+  await waitResult();
   await click(openVariation);
   await cmd("previous");
   assert.equal(await count(variation), 0, "moving in the record closes the old variation");
   assert.equal(await count(openVariation), 0);
   assert.equal(await text("[data-go-progress]"), "操作 1 / 5");
   await cmd("next");
+  await chooseSeat("manual");
   await cmd("trial");
   await click('[data-go-point="30"]');
   assert.match(await text("[data-go-analysis-notice]") ?? "", /已有棋子/);
@@ -162,7 +195,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     await verifyGoReview(client);
     assert.ok(await client.evaluate("document.documentElement.scrollWidth <= 360"));
     await closeWindow(app);
-    console.log("Native KataGo Go review, PV with no extra queries, branch trial, cancellation and snapshot isolation passed.");
+    console.log("Native KataGo Go review: PV setup cancel, manual and computer trials, single first reply and archive isolation passed.");
   } finally {
     client?.ws.close();
     if (app.exitCode === null) app.kill();

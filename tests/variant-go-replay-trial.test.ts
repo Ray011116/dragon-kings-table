@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { advanceCpuMatch, isCpuTurn } from "../src/variants/go/cpu";
-import { playReplayTrial, startReplayTrial, undoReplayTrial } from "../src/variants/go/replay-trial";
+import { playReplayTrial, replayVariation, startReplayTrial, undoReplayTrial } from "../src/variants/go/replay-trial";
 import { reviewBoundary, searchInput } from "../src/variants/go/review-analysis";
-import { applyAction, black, createGame, saveGame, score, sizes, white, type Action, type Game, type Size } from "../src/variants/go/rules";
+import { applyAction, black, createGame, saveGame, score, sizes, undoLastTurn, white, type Action, type Game, type Size } from "../src/variants/go/rules";
 
 const pass = { type: "pass" } as const;
 const place = (point: number) => ({ type: "play", point } as const);
@@ -63,6 +63,36 @@ for (const size of sizes) {
     assert(rewind && rewind.human !== null);
     assert.equal(rewind.paused, false);
     assert.deepEqual(rewind.game, source);
+  });
+
+  test(`Go variation: ${size} lines start a fresh CPU branch with the PV history and rewind to the original fork`, () => {
+    const original = undoLastTurn(ko(size))!;
+    const before = saveGame(original);
+    const [, capture, passed] = replayVariation(original, [place(3 * size + 2), pass]);
+    assert(capture && passed);
+    const recapture = startReplayTrial(capture.game, white);
+    assert.throws(() => playReplayTrial(recapture, place(2 * size + 2)), /劫/);
+
+    const trial = startReplayTrial(passed.game, white);
+    assert(trial.human !== null);
+    assert.equal(isCpuTurn(trial), true);
+    assert.equal(trial.game.captured[black], 1);
+    assert.equal(trial.game.passes, 1);
+    assert.deepEqual(trial.game.history, passed.game.history);
+    assert.notEqual(trial.game.history, passed.game.history);
+    assert.equal(advanceCpuMatch(trial, pass).game.phase, "review");
+
+    const replied = advanceCpuMatch(trial, place(size * size - 2));
+    const backToPreview = undoReplayTrial(replied, original);
+    assert(backToPreview?.human !== null && backToPreview?.paused);
+    assert.deepEqual(backToPreview.game, passed.game);
+    const backToCapture = undoReplayTrial(backToPreview, original);
+    assert(backToCapture?.human !== null && backToCapture?.paused === false);
+    const backToRecord = undoReplayTrial(backToCapture, original);
+    assert(backToRecord?.human !== null && backToRecord?.paused);
+    assert.deepEqual(backToRecord.game, original);
+    assert.equal(undoReplayTrial(backToRecord, original), null);
+    assert.equal(saveGame(original), before);
   });
 }
 
