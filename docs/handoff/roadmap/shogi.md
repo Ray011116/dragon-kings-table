@@ -28,7 +28,7 @@ pnpm exec tsx scripts/shogi-game-analysis-android-smoke.ts <adb> <模拟器序�
 
 分岔在角道仍开着时先转飞车并走 6八银。后手在 7七换角后，用银吃回，保留 7八飞和对 8六的保护。桂吃回同样合法，但后手若推 8六步，步交换后先手无法立即吃回到 8六的飞车。银吃回后，面对 8六步可先用步或银吃，另一枚棋子能接住飞车。课程 ID 为 `opening-third-file-rook`，沿用既有离线进度和重练。[女流王座战中继的换角后早攻实例](https://kifulog.shogi.or.jp/joryu_ouza/2019/10/vs-80e6.html)
 
-专项重放关角道主线、早换角分岔、桂吃回反例及两种应对 8六步的结果。Windows 轻量训练专项 23 项、TypeScript 检查和差异检查均通过。原生交互待统筹验收。可在分岔先试 8九桂吃马，改用 6八银吃回，再用步吃 8六完成。重练时可改用银吃 8六。
+专项重放关角道主线、早换角分岔、桂吃回反例及两种应对 8六步的结果。Windows 训练专项 23 项、TypeScript 检查和差异检查均通过。Windows 11 x64 原生断网 WebView2 走完 24 门课的 98 步，其中本课 8 步，重启核对 55 条练习完成记录。Android 真机与 macOS 待测。可在分岔先试 8九桂吃马，改用 6八银吃回，再用步吃 8六完成。重练时可改用银吃 8六。
 
 ```powershell
 pnpm exec tsx --test --test-concurrency=2 tests/p3-training.test.ts
