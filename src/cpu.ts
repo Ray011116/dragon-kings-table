@@ -19,6 +19,7 @@ function nativeEnabled(): boolean | Promise<boolean> {
 }
 
 type EngineLine = Pick<Game, "id" | "initial" | "moves">;
+const continuationHistory = (game: Game) => game.continuationStart ? { initial: game.initial, moves: game.moves } : undefined;
 
 function searchNative(game: EngineLine, level: string, budgetMs: number, request: number, signal: AbortSignal) {
   signal.throwIfAborted();
@@ -72,7 +73,8 @@ export async function searchCpu(
   }
 
   const usi = await engineWorker<string | null>(
-    { kind: "cpu", sfen: position.sfen, level: game.level, budget: budgetMs }, signal, "本地引擎未及时响应",
+    { kind: "cpu", sfen: position.sfen, level: game.level, budget: budgetMs, history: continuationHistory(game) },
+    signal, "本地引擎未及时响应",
   );
   if (!usi || !isLegal(usi)) throw new Error("本地引擎未返回可走的着法");
   return { usi, fallback: useNative };
@@ -191,7 +193,7 @@ export async function analyzePosition(game: Game, position: Position, request: n
     }
   }
   const advice = await engineWorker<EngineAdvice | null>(
-    { kind: "advice", sfen: position.sfen, budget }, signal, "局面分析超时",
+    { kind: "advice", sfen: position.sfen, budget, history: continuationHistory(game) }, signal, "局面分析超时",
   );
   if (!advice || !findLegalMove(position, advice.usi)) throw new Error("引擎未返回可走的着法");
   return { ...advice, source: "worker" };

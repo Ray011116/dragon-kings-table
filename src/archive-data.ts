@@ -34,6 +34,8 @@ function validateGame(game: unknown) {
       typeof game.result.reason !== "string" || !Object.hasOwn(resultNames, game.result.reason))) {
     throw new Error("终局数据无效");
   }
+  if (game.continuationStart !== undefined && (!count(game.continuationStart) ||
+      Number(game.continuationStart) > game.moves.length)) throw new Error("续弈起点无效");
 
   let position = readPosition(game.initial);
   for (const [index, value] of game.moves.entries()) {

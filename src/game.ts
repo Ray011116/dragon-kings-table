@@ -23,6 +23,7 @@ export interface Game extends GameOptions {
   rulesVersion: 1;
   initial: string;
   moves: Ply[];
+  continuationStart?: number;
   bottom: Color;
   time: Record<Color, number>;
   turnLeft: number;
@@ -42,6 +43,25 @@ export function createGame(options: GameOptions, initial: string = InitialPositi
 
 export function positionOf(game: Game): Position {
   return readPosition(game.moves.at(-1)?.position ?? game.initial);
+}
+
+export function createContinuationGame(options: GameOptions, initial: string, prefix: readonly Pick<Ply, "usi">[]): Game | undefined {
+  const game = createGame(options, initial);
+  let position = readPosition(initial);
+  if (matchResult(initial, game.moves, position)) return;
+  for (const { usi } of prefix) {
+    const move = findLegalMove(position, usi);
+    if (!move) return;
+    position = afterMove(position, move);
+    game.moves.push(makePly(move, position));
+    if (matchResult(initial, game.moves, position)) return;
+  }
+  if (prefix.length) game.continuationStart = prefix.length;
+  return game;
+}
+
+export function movesSinceStart(game: Game): number {
+  return game.moves.length - (game.continuationStart ?? 0);
 }
 
 export function timeLeft(game: Game, side: Color, turn: Color, started: number | null, now: number): number {
@@ -81,12 +101,12 @@ export function commitMove(game: Game, position: Position, move: Move, turnLeft:
 
 export function undoLastMove(game: Game): Game | undefined {
   const last = game.moves.at(-1);
-  if (!last || game.result) return;
+  if (!last || game.result || movesSinceStart(game) <= 0) return;
   const moves = game.moves.slice(0, -1);
   if (!game.timed) return { ...game, moves };
 
   const side = last.side;
-  const previousTurns = moves.filter(ply => ply.side === side);
+  const previousTurns = moves.slice(game.continuationStart ?? 0).filter(ply => ply.side === side);
   // A legacy record can omit a move's time. In that case, refund only time
   // we can infer from the removed move and the saved remaining main time.
   const hasElapsedTime = (ply: Ply): ply is Ply & { elapsedMs: number } =>

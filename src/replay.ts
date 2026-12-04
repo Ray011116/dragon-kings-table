@@ -1,6 +1,6 @@
 import { findLegalMove, type Game } from "./game";
 import type { ImportedRecord } from "./record-io";
-import { afterMove, makePly, readPosition, reverseColor, type Move, type Ply, type Position, type Result } from "./shogi";
+import { afterMove, makePly, matchResult, readPosition, reverseColor, type Move, type Ply, type Position, type Result } from "./shogi";
 
 export type FinishedGame = Game & { result: Result };
 
@@ -90,6 +90,10 @@ export class Replay {
   get movesThroughCurrent(): Ply[] {
     return [...this.record.moves.slice(0, this.first),
       ...this.frames.slice(1, this.index - this.first + 1).map(frame => frame.ply!)];
+  }
+
+  get canContinue(): boolean {
+    return !matchResult(this.record.initial, this.movesThroughCurrent, this.current.position);
   }
 
   seek(index: number) {
