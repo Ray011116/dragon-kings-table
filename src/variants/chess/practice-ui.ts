@@ -1,4 +1,4 @@
-import type { Move, Square } from "chess.js";
+import { Chess, type Move, type Square } from "chess.js";
 import { boardCells, moveBoardFocus, names, side } from "./board";
 import { exercises, Practice, solutions, type Exercise } from "./practice";
 import { ruleLessons } from "./rule-lessons";
@@ -53,34 +53,48 @@ function mountExercises(dialog: HTMLElement, title: string, collection: readonly
   let hint = false;
   let revealed = false;
   let blockedFeedback = "";
+  let demonstrationPly: number | null = null;
 
   function render(focus?: string) {
-    const { exercise, position, attempt } = practice;
+    const { exercise, attempt } = practice;
+    const demo = demonstrationPly !== null && exercise.goal === "king-pawn" ? exercise.demonstration : null;
+    const ply = demonstrationPly ?? 0;
+    const lastMove = demo ? practice.demonstration[ply - 1] : attempt?.move;
+    const position = demo ? new Chess(lastMove?.after ?? exercise.fen) : practice.position;
+    const demoFinished = ply === practice.demonstration.length;
+    const feedback = demo ? (lastMove ? `示范第 ${ply} 手 · ${lastMove.san}` : `示范起始局面 · ${side(position.turn())}先走`)
+      : attempt ? `${attempt.move.san} · ${attempt.feedback}`
+        : promotion.length ? "请选择升变棋子。" : blockedFeedback || `${side(position.turn())}行棋${position.isCheck() ? " · 被将军" : ""}`;
     dialog.innerHTML = `<header class="ch-heading">
       <h2 id="ch-practice-title">${title}</h2>
       <button type="button" data-practice="close">返回棋桌</button></header>
       <div class="ch-layout"><div>
         <div class="ch-board" role="group" aria-label="练习棋盘，白方在下，方向键移动焦点">
-          ${boardCells(position, selected, focusSquare, !attempt && !promotion.length, attempt?.move)}
+          ${boardCells(position, demo ? null : selected, focusSquare, !demo && !attempt && !promotion.length, lastMove)}
         </div>
-        ${promotion.length ? `<div class="ch-choices" role="group" aria-label="选择升变棋子">
+        ${!demo && promotion.length ? `<div class="ch-choices" role="group" aria-label="选择升变棋子">
           ${promotion.map(move => `<button type="button" data-promote="${move.lan}">${names[move.promotion!]}</button>`).join("")}
           <button type="button" data-practice="cancel-promotion">取消升变</button></div>` : ""}
       </div><section class="ch-panel">
         <label>${exercise.rule ? "选择课程" : "选择例题"}<select data-practice-exercise>${collection.map((item, i) =>
           `<option value="${i}" ${i === index ? "selected" : ""}>${item.title}</option>`).join("")}</select></label>
         ${exercise.rule ? `<p class="ch-lesson-rule">${exercise.rule}</p>` : ""}
-        <p>${exercise.instruction}</p>
-        <p data-practice-feedback role="status">${attempt ? `${attempt.move.san} · ${attempt.feedback}`
-          : promotion.length ? "请选择升变棋子。" : blockedFeedback ||
-            `${side(position.turn())}行棋${position.isCheck() ? " · 被将军" : ""}`}</p>
-        <div class="ch-choices">
+        <p>${demo ? "固定示范，双方都按选定的变化落子。" : exercise.instruction}</p>
+        <p data-practice-feedback role="status">${feedback}</p>
+        ${demo ? `<section data-practice-demonstration aria-label="固定示范">
+          <div class="ch-choices">
+            <button type="button" data-practice="demo-prev" ${ply === 0 ? "disabled" : ""}>上一步</button>
+            <button type="button" data-practice="demo-next" ${demoFinished ? "disabled" : ""}>下一步</button>
+            <button type="button" data-practice="demo-exit">返回答题</button></div>
+          <p aria-live="polite" ${demoFinished ? "data-practice-demo-conclusion" : ""}>${demoFinished ? demo.conclusion : demo.guide}</p>
+        </section>` : `<div class="ch-choices">
           <button type="button" data-practice="hint" ${hint ? "disabled" : ""}>提示</button>
           <button type="button" data-practice="solution" ${revealed ? "disabled" : ""}>查看答案</button>
-          <button type="button" data-practice="retry">重试</button></div>
+          <button type="button" data-practice="retry">重试</button>
+          ${exercise.goal === "king-pawn" ? '<button type="button" data-practice="demo">观看固定示范</button>' : ""}</div>
         ${hint ? `<p data-practice-hint>${exercise.hint}</p>` : ""}
         ${revealed || attempt?.solved ? `<div data-practice-answer>${revealed ? `<p>答案 ${solutions(exercise).join("、")}</p>` : ""}
-          <p>${exercise.explanation}</p></div>` : ""}
+          <p>${exercise.explanation}</p></div>` : ""}`}
       </section></div>`;
     if (focus) dialog.querySelector<HTMLElement>(focus)?.focus();
   }
@@ -92,6 +106,7 @@ function mountExercises(dialog: HTMLElement, title: string, collection: readonly
     hint = false;
     revealed = false;
     blockedFeedback = "";
+    demonstrationPly = null;
   }
 
   function play(move: Move) {
@@ -102,7 +117,7 @@ function mountExercises(dialog: HTMLElement, title: string, collection: readonly
   }
 
   function pick(square: Square) {
-    if (practice.attempt || promotion.length) return;
+    if (demonstrationPly !== null || practice.attempt || promotion.length) return;
     focusSquare = square;
     blockedFeedback = "";
     if (selected) {
@@ -133,6 +148,20 @@ function mountExercises(dialog: HTMLElement, title: string, collection: readonly
       return;
     }
     if (action === "close") return onExit();
+    if (action === "demo" && practice.demonstration.length) {
+      demonstrationPly = 0;
+      return render('[data-practice="demo-next"]');
+    }
+    if (action === "demo-exit") {
+      demonstrationPly = null;
+      return render('[data-practice="demo"]');
+    }
+    if (demonstrationPly !== null && (action === "demo-prev" || action === "demo-next")) {
+      demonstrationPly += action === "demo-prev" ? -1 : 1;
+      const focusAction = demonstrationPly === 0 ? "demo-next" :
+        demonstrationPly === practice.demonstration.length ? "demo-prev" : action;
+      return render(`[data-practice="${focusAction}"]`);
+    }
     if (action === "retry") {
       reset();
       return render(`[data-chess-square="${focusSquare}"]`);
