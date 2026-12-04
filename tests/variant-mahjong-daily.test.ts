@@ -152,9 +152,45 @@ test('daily training route shows its date, waits for a legal discard and can res
   assert.equal(daily.render(0, 'z7'), prompt);
   const result = daily.render(0, 'z2_');
   assert.match(result, /选中了并列首选/);
-  assert.match(result, /均为听牌、有效 3 张，按牌效并列/);
+  assert.match(result, /并列首选<\/dt><dd><b>东、南<\/b><span>听牌 · 有效 3 张/);
+  assert.match(result, /有效牌总数相同（相差 0 张）/);
   assert.match(result, /data-mj-practice="retry"/);
   date.setDate(7);
   assert.equal(daily.render(0), prompt);
   assert.notEqual(createDailyPractice(date).render(0), prompt);
+});
+
+test('daily result prioritizes shanten even when the discarded choice has more effective copies', () => {
+  const result = createDailyPractice(december(12)).render(0, 'p5');
+  assert.match(result, /我的弃牌<\/dt><dd><b>五筒<\/b><span>1 向听 · 有效 20 张/);
+  assert.match(result, /首选<\/dt><dd><b>发<\/b><span>听牌 · 有效 6 张/);
+  assert.match(result, /改打发，少 <strong>1 向听<\/strong>/);
+  assert.doesNotMatch(result, />增加 <span>|>减少 <span>/);
+});
+
+test('daily result shows the net copy gap and both directions of change at the same shanten', () => {
+  const result = createDailyPractice(december(20)).render(0, 'm1');
+  assert.match(result, /改打九筒，多 <strong>1 张有效牌<\/strong>/);
+  assert.match(result, /增加 <span>一万 ×3<\/span>/);
+  assert.match(result, /减少 <span>九筒 ×2<\/span>/);
+});
+
+test('equal best discards are accepted even when their effective tile kinds differ', () => {
+  const result = createDailyPractice(december(11)).render(0, 'p8');
+  assert.match(result, /选中了并列首选/);
+  assert.match(result, /并列首选<\/dt><dd><b>一筒、二筒、八筒、九筒<\/b>/);
+  assert.match(result, /改打一筒的有效牌总数相同（相差 0 张）/);
+  assert.match(result, /增加 <span>七筒 ×3<\/span>/);
+  assert.match(result, /减少 <span>三筒 ×3<\/span>/);
+});
+
+test('each of the twelve daily results puts compact feedback before the original question', () => {
+  for (const [day] of ruleChecks) {
+    const daily = createDailyPractice(december(day));
+    const result = daily.render(0, daily.choices()[0]!);
+    assert.ok(result.indexOf('mj-daily-comparison') < result.indexOf('mj-practice-visible'), `day ${day}`);
+    assert.match(result, /<details class="mj-daily-all"><summary>查看所有弃牌对照<\/summary>[\s\S]*?<table>/);
+    assert.ok(result.indexOf('mj-daily-difference') < result.indexOf('<details'), `day ${day}`);
+    assert.match(result, /出题时的手牌/);
+  }
 });

@@ -4,6 +4,8 @@
 
 - 从「国士之桌 → 练习 → 每日何切」或人机桌内打开。设备本地日期 2026-12-09 及以前沿用原六题映射，12-10 起按十二道原创题循环，先出六道新题，再出原六题。进入后保留题面直至退出，同一天重新打开仍是同一道。断网可答，可重做，答题进度仅保留在当前练习。
 - 点一张手牌弃出后，按向听数、可见有效张数排序。并列首选均被接受。展示进张牌和各牌未见张数，未见张数是按公开信息计算的上限。牌局中打开练习会暂停电脑，返回续弈。
+- 每日题答完先显示「我的弃牌」与首选，向听不同时先说明差几个向听。同向听时说明有效张数的净差及增加、减少的牌种。有并列时列出全部首选，差异说明指明用于比较的具体弃牌。「查看所有弃牌对照」展开原逐项表，题面仍可向下查看。
+- 此次反馈界面通过 TypeScript 静态检查和日麻专项 59 项。Windows 上用无头 Chrome 的 360 × 780 视口检查了 12 道题的全部 142 个合法弃牌选项，确认摘要在首屏、完整表可展开与收起，两种状态均无需横滚。此次原生复验待排窗。
 - 每题验证了门前十四张、合法弃牌全集和可见牌每种最多四张。对每种弃牌用 majiang-core 1.4.1 逐种尝试未见牌，核对向听、有效牌种和未见张数，并断言下表的全部首选。另验日期切换、跨年、夏令时及四张已见的牌不记入有效张。与麻将和备份相关的专项共 65 项通过；全仓 305 项通过、4 项按条件跳过，前端构建通过。
 - Windows x64 Tauri Debug 原生构建通过。360 像素断网 WebView2 用模拟本地日期复跑了旧日期 12-04 及 12-10 至 12-21 的整轮题目，验证两个入口、逐一接受全部并列首选、重做、同日重开题面一致、退出续弈与读取原有 SQLite 棋谱。日期模拟只作用于测试应用。此轮 Android 真机、macOS 和 Windows 安装包待测。
 
@@ -21,6 +23,22 @@
 | 12-19 | 复合搭子与可见进张 | 南 | 2 | 47 |
 | 12-20 | 牌河打破弃牌并列 | 九筒 | 2 | 49 |
 | 12-21 | 对子和顺子争用同一张牌，三种弃牌并列 | 三筒、六筒、七索 | 1 | 5 |
+
+```powershell
+pnpm exec tsc --noEmit
+pnpm exec tsx --test --test-concurrency=2 tests/variant-mahjong-daily.test.ts tests/variant-mahjong.test.ts
+pnpm exec tsx scripts/analysis/mahjong/browser-daily-feedback-smoke.ts 'C:/Program Files/Google/Chrome/Application/chrome.exe'
+```
+
+反馈界面的原生复验使用包含此次提交的 Windows Tauri Debug 可执行文件。脚本通过 `--p1-ui-check` 创建独立配置，使用本机 WebView2，并在各轮模拟指定日期及断网。12-11 覆盖四解并列，12-12 覆盖向听差优先，12-20 覆盖同向听的有效张数差。运行前确保工作树已安装锁定依赖；可将 `$exe` 指向本轮集成构建产物。
+
+```powershell
+$exe = 'src-tauri/target/debug/dragon-kings-table.exe'
+foreach ($date in '2026-12-11', '2026-12-12', '2026-12-20') {
+  pnpm exec tsx scripts/analysis/mahjong/windows-daily-practice-smoke.ts $exe $date
+  if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+}
+```
 
 ```powershell
 pnpm exec tsx --test tests/variant-mahjong-daily.test.ts tests/variant-mahjong.test.ts tests/variant-backup-format.test.ts

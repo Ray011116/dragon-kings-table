@@ -50,7 +50,11 @@ try {
   if (localDate) assert.equal(dateLabel, localDate);
   const legal = practiceDiscards(puzzle);
   const first = practiceAnswer(puzzle, legal[0]!)!;
-  const best = first.best.map(row => legal.find(discard => discard.slice(0, 2) === row.tile)!);
+  const actionFor = (tile: string) => legal.find(discard => discard.slice(0, 2) === tile)!;
+  const best = first.best.map(row => actionFor(row.tile));
+  const bestValue = first.best[0]!.value;
+  const lowerCopies = first.rows.find(({value}) => value.shanten === bestValue.shanten && value.effectiveCopies < bestValue.effectiveCopies);
+  const higherShanten = first.rows.find(({value}) => value.shanten > bestValue.shanten);
 
   assert.equal(await snapshot(), raw);
   await wait(async () => (await w.text('.mj-practice-heading h1')) === '每日何切', 'daily puzzle opens');
@@ -61,14 +65,25 @@ try {
   const visibleHand = () => w.evaluate<string[]>(`Array.from(document.querySelectorAll('.mj-rack .mj-tile'),
     button => button.getAttribute('data-mj-practice'))`);
   const hand = await visibleHand();
-  for (const discard of best) {
+  async function checkAnswer(discard: string, expected: RegExp) {
     await act('tile:' + discard);
-    assert.match(await result() ?? '', best.length > 1 ? /选中了并列首选/ : /选中了牌效首选/);
-    assert.ok(await w.evaluate('document.documentElement.scrollWidth <= 360'));
+    assert.match(await result() ?? '', expected);
+    assert.ok(await w.evaluate(`document.documentElement.scrollWidth <= 360 &&
+      document.querySelector('.mj-practice-answer').getBoundingClientRect().bottom <= innerHeight &&
+      !document.querySelector('.mj-daily-all').open`));
+    await w.click('.mj-daily-all summary');
+    assert.ok(await w.evaluate("document.querySelector('.mj-daily-all').open && document.documentElement.scrollWidth <= 360"));
     await act('retry');
     assert.equal(await result(), null);
     assert.equal(await w.text('.mj-practice-heading time'), dateLabel);
     assert.deepEqual(await visibleHand(), hand);
+  }
+  for (const discard of best) await checkAnswer(discard, best.length > 1 ? /选中了并列首选/ : /选中了牌效首选/);
+  if (lowerCopies) {
+    await checkAnswer(actionFor(lowerCopies.tile), new RegExp(`多 ${bestValue.effectiveCopies - lowerCopies.value.effectiveCopies} 张有效牌`));
+  }
+  if (higherShanten) {
+    await checkAnswer(actionFor(higherShanten.tile), new RegExp(`少 ${higherShanten.value.shanten - bestValue.shanten} 向听`));
   }
   await sleep(1000);
   assert.equal(await snapshot(), raw);

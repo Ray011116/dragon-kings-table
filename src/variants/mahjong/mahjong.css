@@ -153,6 +153,21 @@
 .mj-table .mj-practice-choice { outline: 2px solid var(--mj-gold); outline-offset: 1px; }
 .mj-table .mj-practice-answer th small { display: block; }
 .mj-table .mj-practice-answer th small:last-child { color: var(--mj-gold); }
+.mj-table .mj-daily-comparison {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 10px 0;
+}
+.mj-table .mj-daily-comparison > div { border: 1px solid var(--mj-line); border-radius: 6px; padding: 7px 8px; }
+.mj-table .mj-daily-comparison dt, .mj-table .mj-daily-comparison dd span { color: var(--mj-muted); font-size: 13px; }
+.mj-table .mj-daily-comparison dd { display: grid; gap: 2px; margin: 3px 0 0; overflow-wrap: anywhere; }
+.mj-table .mj-daily-comparison dd b { color: var(--mj-gold); }
+.mj-table .mj-daily-difference p { color: var(--mj-ink); margin: 4px 0; overflow-wrap: anywhere; }
+.mj-table .mj-daily-difference span { color: var(--mj-muted); }
+.mj-table .mj-daily-all { margin-top: 6px; }
+.mj-table .mj-daily-all summary { padding-block: 11px; }
+.mj-table .mj-daily-all table { table-layout: fixed; overflow-wrap: anywhere; }
+.mj-table .mj-daily-all th:first-child { width: 32%; min-width: 0; }
+.mj-table .mj-daily-all th { min-width: 0; }
+.mj-table .mj-practice-answer + .mj-practice-nav { margin-top: 12px; }
 .mj-table .mj-call-board { margin-top: 12px; }
 .mj-table .mj-beginner p { margin-top: 6px; color: var(--mj-muted); }
 .mj-table .mj-beginner .mj-button, .mj-table .mj-practice-heading .mj-button, .mj-table .mj-practice-nav .mj-button { min-height: 48px; }
