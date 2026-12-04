@@ -20,6 +20,22 @@ pnpm exec tsx scripts/shogi-game-analysis-android-smoke.ts <adb> <模拟器序�
 
 阶段 1 的逐手评分探针和第 2 批的桌面整局复盘都已在 Windows 上通过真实 YaneuraOu 验证。后续顺序见[总计划](README.md)。
 
+## 高美浓围入门
+
+从「练习 → 将棋教程 → 高美浓围入门」进入。先从标准开局可达的美浓围开始，按 4六步、4七金、3六步、3七桂走成带桂的高美浓。2八玉、3八银和 4九金留在原位，5八金前移，补住玉斜前方。前三次后手应答为固定的教学例着。最后换到原创局部例图，后手的 5五角和持驹桂形成直接威胁。若先走 5六步，后手打 3六桂王手后，3七步不能离开角线；先走 4六步便能挡住角线。若后手先用角吃 4六步，后续还可以用 4七金照应 3六。[菅井龙也的美浓斜角防守](https://book.mynavi.jp/shogi/detail/id=143567) · [带 3七桂的高美浓形态](https://book.mynavi.jp/bookstore-info_books_detail/id=50443)
+
+课程身份为 `opening-high-mino@1`，沿用现有离线进度、续练与重练。专项从标准开局重放原美浓与四步加固，核对形成前后的棋子位置，并验证延迟挡线、用步吃桂和用金吃桂三个变化。13 项并发受限的专项测试全部通过。
+
+Windows 11 x64 前端和 Tauri 生产构建通过。WebView2 以断网模式验证本课五步、5六步的错着反馈、重练及关窗重启后的完成徽标。同轮完成 14 门课的 41 步、30 道诘将棋和 5 道残局，SQLite v1 样本的旧未完局和旧棋谱均可打开，两条对局记录逐项一致。课程按本地规则判定；同轮残局用既有 YaneuraOu NNUE V9.00Git 64SSE42 TOURNAMENT 和 Suisho5 验证四次 CPU 应手，搜索预算按难度为 110／350／1500 毫秒，来源与校验值见本页引擎实测表。全仓测试沿用统筹窗口，Android、iOS 和 macOS 原生课程交互待验。
+
+```powershell
+pnpm exec tsx --test --test-concurrency=2 tests/p3-training.test.ts
+[Diagnostics.Process]::GetCurrentProcess().PriorityClass = 'BelowNormal'
+$env:CARGO_BUILD_JOBS = '2'
+pnpm tauri build --no-bundle
+node --import tsx scripts/p3-windows-smoke.ts <有引擎资源的EXE> <可选的旧版SQLite样本>
+```
+
 ## 将棋教程续练
 
 在「练习 → 将棋教程」打开课程后，列表顶部会显示「继续」按钮、课程名和下一步。答对一步即记录下一道待完成步骤，答错时保留当前步。过完最后一步后清除续练入口，课程完成徽标仍由既有 SQLite 进度管理。再次从课程卡打开可从头练。续练位置按课程 ID、版本和步号保存在本机 WebView。
