@@ -1,5 +1,29 @@
 # Android 验证交接
 
+## 正常应用 ID 的四引擎本机预览
+
+在独立工作树构建普通包和四引擎预览。YaneuraOu 使用 `scripts/build-android-engine.ps1` 生成的 V9.00 ARM64 程序和本机 Suisho5。Stockfish 与皮卡鱼传入已核对的官方归档。KataGo 使用 v1.18.1 Eigen ARM64 的构建产物目录。
+
+```powershell
+pnpm install --frozen-lockfile
+pnpm tauri android init --skip-targets-install
+pnpm tauri android build --debug --target aarch64 --apk
+$manifest = Get-Content "$candidate/manifest.json" -Raw | ConvertFrom-Json
+./scripts/package-android-engine.ps1 -Engine $yaneuraOuArm64 -Weights $suisho5 `
+    -StockfishArchive $stockfishArchive -PikafishArchive $pikafishArchive `
+    -KataGoEngine "$candidate/katago" -KataGoEngineSha256 $manifest.binarySha256 `
+    -KataGoWeights "$candidate/model.txt.gz" -KataGoLicense "$candidate/licenses"
+```
+
+普通包在 `src-tauri/gen/android/app/build/outputs/apk/universal/debug/app-universal-debug.apk`，四引擎预览在 `src-tauri/target/p7/Dragon-Kings-Table_Android_ARM64_YaneuraOu-Stockfish-Pikafish-KataGo-debug.apk`。两个包均使用 `com.ray011116.dragon_kings_table` 和本机 Debug 签名。许可缺口见 [公开分发资源核对](windows.md#资源来源及公开分发前的核对)。
+
+2026-12-04 使用 `2e1d4b2`、Windows 11 x64、SDK 37 与 NDK 30.0.16248370 生成以下 APK。两者验签通过，声明 ARM64 且使用正常应用 ID。普通包无四引擎资源，预览的四个可执行文件及独立权重 SHA-256 与输入一致，清单启用了安装时提取原生文件。该正常 ID 包的覆盖升级和运行由统筹验收，下节的独立 QA 包为另一组真机结果。
+
+| APK | 大小（字节） | SHA-256 |
+| --- | ---: | --- |
+| 普通 | 46,479,795 | `acbd96b694c5e2d229ee8572d5bd760a2f2dbc4f70dcfc858d592d5af9043948` |
+| 四引擎 | 190,289,986 | `3be097ae4a9da11cd3b00a1f89357e7b0614a0ed85fa33a32f00cccbfbf5ac78` |
+
 ## 五桌桌面功能真机对照
 
 2026-12-04，在 PNM-AN10（Android 17，ARM64，4 KiB 页）上验收 `f4a345c` 的标准和四引擎 Debug QA 包，实际竖屏为 360 × 806 CSS px。两个 QA 包分别使用独立应用 ID 后缀 `.fullstdqa` 与 `.fullqa`，原有应用和存档独立。标准包 SHA-256 为 `fe2a6cc978d1f1b4aa7eac3bd548536f1ce8a815565e3761a1c0496baceb7381`，四引擎包 SHA-256 为 `a64b49eed7aa1d330d42bdfcaf5eda2f39ff2187b25976466df828ed6ef7e88c`。

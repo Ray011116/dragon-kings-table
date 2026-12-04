@@ -1,5 +1,43 @@
 # Windows 验证交接
 
+## Windows x64 四引擎本机测试安装包
+
+用 `-FullEngineDirectory` 显式打包四个引擎。默认离线安装器内置 WebView2，`-Compact` 在缺少运行时时联网下载。四引擎安装器分别位于 `src-tauri/target/release/bundle/nsis/offline-four-engines/` 和 `compact-four-engines/`。复制时使用对应目录的 `*-setup.exe`，安装后的应用从同目录的 `engine/` 读取资源。 [打包脚本](../../scripts/package-windows.ps1) · [WebView2 安装方式](https://v2.tauri.app/distribute/windows-installer/#webview2-installation-options)
+
+```powershell
+# $engineRoot 为本机引擎目录，$notices 为所需许可 .txt/.md 文件目录
+./scripts/package-windows.ps1 -FullEngineDirectory $engineRoot -NoticesDirectory $notices
+./scripts/package-windows.ps1 -FullEngineDirectory $engineRoot -NoticesDirectory $notices -Qa
+./scripts/package-windows.ps1 -Engine "$engineRoot/shogi-engine.exe" -Weights "$engineRoot/eval/nn.bin"
+```
+
+- 根目录含 `shogi-engine.exe`、`eval/nn.bin`、`stockfish.exe`、`pikafish/pikafish.exe`、`pikafish/pikafish.nnue`、`katago/katago.exe` 和 `katago/model.txt.gz`。脚本也打包 `katago/` 同层的 DLL。本机可复用 `navigation-preview/debug/engine`。目录中的 `Stockfish-Copying.txt` 和显式传入的文本许可进入 `engine/notices/`。
+- `-Qa` 使用独立 Windows 应用标识 `com.ray011116.dragon-kings-table.engine-qa` 和名称后缀 `Engine QA`，输出目录另加 `-qa`。用隔离安装目录以及 WebView2／SQLite 档案运行 `pnpm exec tsx scripts/four-engines-windows-smoke.ts <已安装的应用EXE>`。常规包保留应用标识，旧的 `-Engine`／`-Weights` 单将棋引擎构建继续写到原目录。 [本机冒烟脚本](../../scripts/four-engines-windows-smoke.ts)
+- 本机 Windows 资源中的 YaneuraOu 构建使用 SSE4.2，KataGo Eigen 版使用 AVX2/FMA。引擎是否能运行取决于目标 CPU 和所用二进制。 [将棋引擎](roadmap/shogi.md) · [围棋引擎](roadmap/go.md)
+
+### 资源来源及公开分发前的核对
+
+本批制品供本机个人测试。表中分别列出已核实的许可及仍需的材料。脚本只收录调用时提供的许可文本。
+
+| 本批资源 | 许可和待确认事项 |
+| --- | --- |
+| YaneuraOu Windows `shogi-engine.exe`、Android ARM64 ELF | 引擎源码按 GPLv3。分发各二进制需提供对应源码、修改与构建资料。Android 使用固定的 V9.00 源码和 NDK 构建脚本。Windows 本机 `V9.00Git 64SSE42 TOURNAMENT` 的精确对应构建来源仍需锁定。 [YaneuraOu 源码及许可](https://github.com/yaneurao/YaneuraOu) |
+| Suisho5 `eval/nn.bin`／Android `nn.bin` | 两平台使用相同本机文件，SHA-256 为 `768068f0d534a0603a5d38bcd143de6bbca820d5f1c95a14d40863e5b7892d76`。尚缺适用于这个文件的明确再分发授权。 [Suisho5 上游发布入口](https://github.com/yaneurao/YaneuraOu/releases/tag/suisho5) |
+| Stockfish 19 Windows／Android（内置 NNUE） | 已对照固定的官方文件。按 GPLv3 随分发提供许可、完整对应源码和构建资料。 [Stockfish 19](https://github.com/official-stockfish/Stockfish/releases/tag/sf_19) |
+| 皮卡鱼 2026-09-06 Windows／Android、`pikafish.nnue` | 引擎按 GPLv3 或更新版本，分发需提供对应源码。独立权重许可限合法用途，商业使用需授权。公开分享前需核对确切权重的再分发范围及目标用途。 [官方版本](https://github.com/official-pikafish/Pikafish/releases/tag/Pikafish-2026-09-06) · [权重许可](https://github.com/official-pikafish/Networks#nnue-license) |
+| KataGo v1.18.1 Windows／Android、`model.txt.gz`、Windows DLL | KataGo 主程序按 MIT，g170 b6c96 权重按 CC0。Android 候选提供 Eigen、NDK 和其它编译依赖通知。Windows 本机 DLL 字节与官方 ZIP 一致，公开包仍需随包提供 bz2、OpenSSL、zlib、libzip 的相应通知，并核对所带 MSVC 运行时的再分发条件。 [KataGo 发布](https://github.com/lightvector/KataGo/releases/tag/v1.18.1) · [模型许可](https://katagotraining.org/network_license/) · [MSVC 再分发条款](https://learn.microsoft.com/en-us/cpp/windows/redistributing-visual-cpp-files) |
+
+二进制、权重与安装器保存在本机。Git 交付脚本、复跑说明和校验值。 [Android 正常应用 ID 的预览](android.md#正常应用-id-的四引擎本机预览)
+
+### 本机安装验收
+
+2026-12-04，Windows 11 x64，应用源码基线 `2e1d4b2`。四引擎 QA NSIS 静默安装到临时目录，独立安装项存在，原 Windows 安装项保持一致。安装后的 20 个引擎、权重和 DLL 与输入文件逐项核对 SHA-256，五份许可文件也已在包内检查。WebView2 开启离线模拟，以新档案打开五桌，使用安装目录中的真实引擎取得将棋 USI 评分和应手、Stockfish 黑方一步杀、皮卡鱼评分与应手、KataGo 九路 A9 限定搜索。生产前端构建通过，TypeScript 测试 293 项通过、3 项条件跳过，Rust 测试 26 项通过。普通 Windows 标识的四引擎包与单引擎包只做构建检查，以避免覆盖本机现有安装。未装 WebView2 的干净 Windows 环境仍待离线安装验证。
+
+| 本轮 Windows NSIS 包 | SHA-256 |
+| --- | --- |
+| 四引擎离线包 | `c073731fef05f5171ea750349a103523807dd3477403b2f79fe9d9f8efa31048` |
+| 四引擎 QA 离线包 | `98e0cd113ade8a665d50ef8b9d72a50ca72b39c4257f6c0cf1766ccf0a5843bf` |
+
 ## 基础对弈与棋谱回归
 
 2026-12-04，Windows 11 x64，`26348f5` 的 Tauri Debug 构建。指定本机 Stockfish 后，TypeScript 290 项通过、1 项条件跳过，Rust 26 项通过。用隔离的 WebView2 档案断网实测将棋的续弈规则历史、围棋三种尺寸的 KataGo 应手和形势、国际象棋的 Stockfish 选档和棋谱试走、中国象棋的皮卡鱼选档、试走及实战推荐。日麻的三个赛制、比赛续局、排名与每日何切均有原生回归。引擎版本、资源和复跑命令见[各桌验收](roadmap/README.md)。
