@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { chooseBasicMove, playBasic, selectGoCpu } from "../src/variants/go/basic-cpu";
-import { advanceCpuMatch, createCpuOpponent, createKataGoPlayer, goCpuStorageKey, hasUnfinishedCpu, isCpuTurn, newCpuMatch, restoreCpuMatch, saveCpuMatch, type CpuMatch } from "../src/variants/go/cpu";
+import { advanceCpuMatch, createCpuOpponent, createKataGoPlayer, goCpuStorageKey, hasUnfinishedCpu, isCpuTurn, newCpuMatch, restoreCpuMatch, saveCpuMatch, undoCpuMatch, type CpuMatch } from "../src/variants/go/cpu";
 import { applyAction, black, saveGame, score, sizes, white, type Action } from "../src/variants/go/rules";
 
 const frame = (match: CpuMatch, moves: string[]) => ({
@@ -131,6 +131,62 @@ test("Go CPU cancels an old session and refuses an asynchronous answer for anoth
   assert.equal(commits, 0);
   assert.deepEqual(cancelled, ["go-cpu-1"]);
   assert.equal(match.game.board[1], black);
+});
+
+test("Go CPU undo removes one turn, cancels a pending reply, and persists pause after undoing a CPU turn", async () => {
+  let match = advanceCpuMatch(newCpuMatch(black, 19, "beginner"), { type: "play", point: 360 });
+  const original = match;
+  const queue: ((result: unknown) => void)[] = [];
+  const cancelled: string[] = [];
+  let id = 0;
+  const ai = createCpuOpponent({
+    match: () => match,
+    player: createKataGoPlayer({
+      search: () => new Promise(resolve => queue.push(resolve)),
+      cancel: async requestId => { cancelled.push(requestId); },
+    }),
+    commit: next => { match = next; },
+    changed: () => {},
+    nextId: () => "undo-" + ++id,
+  });
+  const late = ai.play();
+  match = undoCpuMatch(match)!;
+  ai.reset();
+  queue[0]!(frame(original, ["A19"]));
+  await late;
+  assert.deepEqual(cancelled, ["undo-1"]);
+  assert.equal(match.game.moves, 0);
+  assert.equal(match.paused, false);
+
+  match = undoCpuMatch(advanceCpuMatch(original, { type: "play", point: 0 }))!;
+  assert.equal(match.paused, true);
+  assert.deepEqual(match.game, original.game);
+  match = restoreCpuMatch(saveCpuMatch(match))!;
+  assert.equal(match.paused, true);
+  assert.equal(match.id, original.id);
+  assert.equal(match.difficulty, original.difficulty);
+  await ai.play();
+  assert.equal(queue.length, 1);
+  match = { ...match, paused: false };
+  const resumed = ai.play();
+  queue[1]!(frame(match, ["B19"]));
+  await resumed;
+  assert.equal(match.game.moves, 2);
+  assert.equal(match.game.board[1], white);
+});
+
+test("Go CPU pause is optional for old v2 saves and only valid on a CPU turn", () => {
+  const match = newCpuMatch(black, 13);
+  const withoutPause = JSON.parse(saveCpuMatch(match));
+  delete withoutPause.paused;
+  assert.deepEqual(restoreCpuMatch(JSON.stringify(withoutPause)), match);
+  assert.equal(restoreCpuMatch(JSON.stringify({ ...withoutPause, paused: true })), null);
+  assert.equal(restoreCpuMatch(JSON.stringify({ ...withoutPause, paused: "true" })), null);
+  const scored = advanceCpuMatch(match, { type: "pass" }, { type: "pass" },
+    { type: "confirm", color: black }, { type: "confirm", color: white });
+  const undone = undoCpuMatch(scored)!;
+  assert.equal(undone.game.passes, 1);
+  assert.equal(undone.paused, true);
 });
 
 test("Go CPU error waits for retry, then a second pass reaches local scoring", async () => {

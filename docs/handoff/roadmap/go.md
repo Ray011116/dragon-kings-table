@@ -213,3 +213,25 @@ pnpm exec tsx tests/variant-go-cpu.ui.ts src-tauri/target/debug/dragon-kings-tab
 Windows x64 Tauri Debug、360 像素宽 WebView2 断网实测通过。使用官方 KataGo v1.18.1 Eigen AVX2 与 g170 b6c96 小权重，来源和 SHA-256 见本文第一节。三份隔离档案分别验证 9／13／19 路首次执黑开局与白方电脑应手，取消覆盖、改为下一尺寸并执白、黑方电脑先下，以及通过首页继续入口重启并再次应手。验证了两档设置、贴目显示、键盘移动和同屏存档内容。将用户代理设为 Android 后，基础电脑通过同一矩阵。原人机专项交互另验缺引擎后重试、人机归档、旧 v1 九路待数子存档重开并在确认数子时保存成 v2，以及基础电脑实际两次停着。
 
 围棋人机与规则专项 27 项通过，全仓 245 项通过、2 项跳过。前端与 Windows 原生调试构建通过。Android 真机、macOS、发行包及长局性能待测。
+
+## 同屏与人机单步悔棋
+
+在「围棋 → 同屏对弈」或「围棋 → 人机对弈」点「悔棋一手」。每次撤回最近一次落子、停着或认输。若撤回第二次停着，之后的死子标记、确认与争议续弈操作也随之撤回，回到只有一方停着的盘面。若撤回认输，回到认输前的同一手番。悔棋按原桌规重放保留的动作来恢复提子、劫历史、手番和连续停着，三种尺寸继续按黑贴 3¾ 子计数。续局更新为回退后的状态，已归档的终局棋谱仍可打开。
+
+在人机棋桌，待处理的 KataGo 应手或基础电脑应手会取消。退回电脑回合时，对局会保持暂停，切桌或重启后仍需点「继续对弈」。原同屏 v1 棋谱和人机 v1／v2 存档可直接打开，人机 v2 中缺少暂停字段的旧档按未暂停处理。
+
+```powershell
+pnpm exec tsx --test tests/variant-go.test.ts tests/variant-go-cpu.test.ts
+pnpm test
+pnpm build
+pnpm exec tauri build --debug --no-bundle
+pnpm exec tsx tests/variant-go-undo.ui.ts src-tauri/target/debug/dragon-kings-table.exe
+$stage = Join-Path $env:TEMP 'dragon-table-katago-v1.18.1'
+$engineDir = Join-Path $stage 'engine'
+$weights = Join-Path $stage 'kata1-b6c96-s175395328-d26788732.txt.gz'
+pnpm exec tsx tests/variant-go-undo.ui.ts src-tauri/target/debug/dragon-kings-table.exe $engineDir $weights
+pnpm exec tsx tests/variant-go-cpu.ui.ts src-tauri/target/debug/dragon-kings-table.exe $engineDir $weights
+pnpm exec tsx tests/variant-go-basic-cpu.ui.ts src-tauri/target/debug/dragon-kings-table.exe
+```
+
+围棋规则与人机专项 34 项通过，全仓 252 项通过、2 项跳过。前端与 Windows x64 原生调试构建通过。断网 WebView2 在 360 像素宽度下验证三种尺寸的提子、劫、数子终局撤回、SQLite 终局棋谱保留、同屏续局和人机暂停续局。实测使用 KataGo v1.18.1 Eigen AVX2 与 g170 b6c96 小权重，来源和 SHA-256 见本文第一节。原生预算为 128 visits，黑方视角。测试记录原生搜索和取消请求使用相同 ID，原生返回「引擎计算已取消」，迟到响应未写入。搜索成功后结果晚到的情况由专项测试覆盖。基础电脑使用 Windows WebView2 模拟 Android 用户代理复跑。Android 真机、macOS 和发行包待验证。

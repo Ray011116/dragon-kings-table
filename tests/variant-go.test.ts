@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  applyAction, black, createGame, restoreGame, saveGame, score, sizes, white,
+  applyAction, black, canUndoTurn, createGame, restoreGame, saveGame, score, sizes, undoLastTurn, white,
   type Action, type Game,
 } from "../src/variants/go/rules";
 
@@ -29,6 +29,57 @@ function fromMoves(...points: number[]) {
 function ko() {
   return fromMoves(19, 20, 11, 28, 21, 30, 80, 38, 29);
 }
+
+for (const size of sizes) {
+  test(`go: ${size}-line undo rebuilds capture, superko and the saved prefix`, () => {
+    const game = createGame(size);
+    const points = [19, 20, 11, 28, 21, 30, 80, 38, 29].map(point =>
+      point === 80 ? size ** 2 - 1 : Math.floor(point / 9) * size + point % 9);
+    assert.equal(canUndoTurn(game), false);
+    assert.equal(undoLastTurn(game), null);
+    act(game, ...points.slice(0, -1).map(move));
+    const before = structuredClone(game);
+    const capture = move(points[8]!);
+    const recapture = move(points[1]!);
+    act(game, capture);
+    assert.equal(game.captured[black], 1);
+    reject(game, recapture, /劫/);
+    const captured = saveGame(game);
+    const previous = undoLastTurn(restoreGame(captured)!)!;
+    assert.deepEqual(previous, before);
+    assert.equal(saveGame(game), captured);
+    act(previous, capture);
+    assert.equal(saveGame(previous), captured);
+    reject(previous, recapture, /劫/);
+  });
+}
+
+test("go: undo one pass removes its dead marks and confirmations, and restores earlier review history after resumption", () => {
+  const game = fromMoves(0, 80);
+  const beforePasses = structuredClone(game);
+  act(game, pass);
+  const beforeReview = structuredClone(game);
+  act(game, pass, mark(0), agree(black));
+  assert.deepEqual(undoLastTurn(game), beforeReview);
+  act(game, agree(white));
+  assert.equal(game.phase, "scored");
+  const restored = undoLastTurn(game)!;
+  assert.deepEqual(restored, beforeReview);
+  assert.deepEqual(undoLastTurn(restored), beforePasses);
+  act(restored, pass, mark(0), agree(white), resume);
+  const resumed = structuredClone(restored);
+  assert.deepEqual(undoLastTurn(resumed), beforeReview);
+  act(restored, move(1));
+  assert.deepEqual(undoLastTurn(restored), resumed);
+  assert.deepEqual(score(restoreGame(saveGame(resumed))!), score(resumed));
+});
+
+test("go: undo resignation reopens the same turn, even without a placement", () => {
+  const game = createGame(19);
+  act(game, { type: "resign" });
+  assert.equal(canUndoTurn(game), true);
+  assert.deepEqual(undoLastTurn(game), createGame(19));
+});
 
 for (const size of sizes) {
   test(`go: ${size} lines, black first, all four corners playable and saved`, () => {

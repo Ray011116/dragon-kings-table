@@ -204,10 +204,27 @@ export function restoreGame(raw: string): Game | null {
   let data;
   try { data = JSON.parse(raw); } catch { return null; }
   if (!data || data.version !== 1 || !sizes.includes(data.size) || !Array.isArray(data.actions)) return null;
-  const game = createGame(data.size);
-  for (const value of data.actions) {
+  return rebuildGame(data.size, data.actions);
+}
+
+function rebuildGame(size: Size, actions: readonly unknown[]): Game | null {
+  const game = createGame(size);
+  for (const value of actions) {
     const action = decodeAction(value);
     if (!action || applyAction(game, action)) return null;
   }
   return game;
+}
+
+export const canUndoTurn = (game: Game) => game.moves > 0 || game.phase === "resigned";
+
+/** Rewind a placement, pass, or resignation together with any review operations after it. */
+export function undoLastTurn(game: Game): Game | null {
+  for (let i = game.actions.length - 1; i >= 0; i--) {
+    const type = game.actions[i]?.type;
+    if (type === "play" || type === "pass" || type === "resign") {
+      return rebuildGame(game.size, game.actions.slice(0, i));
+    }
+  }
+  return null;
 }
