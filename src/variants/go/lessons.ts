@@ -1,4 +1,4 @@
-import { applyAction, black, createGame, libertiesAt, white, type Color, type Game } from "./rules";
+import { applyAction, black, createGame, libertiesAt, sameChain, white, type Color, type Game } from "./rules";
 
 function position(blackPoints: number[], whitePoints: number[], player: Color = black) {
   const game = createGame(9);
@@ -126,10 +126,73 @@ const passLesson = {
   ],
 } as const satisfies GuidedLesson;
 
-export const lessons = [...pointLessons, koLesson, passLesson] as const;
-export type Lesson = typeof lessons[number];
+const tacticalLessons = [
+  {
+    title: "连接斜邻的棋子",
+    explanation: "斜着相邻的同色棋子仍是两串。接上能同时碰到它们的空点，就能合为一串。",
+    prompt: "你执黑。下一手，把 D6 和 E5 两颗黑子接成一串。",
+    success: "接上了。两颗黑子现在共用气。斜邻的另一侧也能接上。",
+    retry: "这手没把两颗黑子接起来。找一个上下左右同时紧邻两颗黑子的空点。",
+    setup: () => position([30, 40], [20, 50]),
+    objective: "connect",
+  },
+  {
+    title: "切断斜邻的棋子",
+    explanation: "对手的两颗斜邻棋子若还能一手接上，就可以共用气。占住最后一个连接点，它们就得分开照顾。",
+    prompt: "你执黑。D5 已被黑棋占住，再下一手，让 D6 和 E5 的白子无法一手接上。",
+    success: "切断了。两个连接点都在黑棋手里，两颗白子现在仍是两串。",
+    retry: "白棋还可以一手接上。找出两颗白子共用的那个空点。",
+    setup: () => position([39], [30, 40]),
+    objective: "cut",
+  },
+  {
+    title: "边上做活",
+    explanation: "两个分开的眼可以是一大一小。对手若进两点眼，可以填另一点把它提掉。",
+    prompt: "你执黑。上边一串黑棋只剩 B9 到 E9 四口气。下一手把眼位隔成两块，让黑棋做活。",
+    success: "黑棋做活了。白棋进单点眼会自杀，进两点眼则会被黑棋在另一个空点提掉。",
+    retry: "黑棋还没有两个分开的眼。试着把四个相连的空点从中间隔开。",
+    setup: () => position([9, 10, 11, 12, 13, 14, 0, 5], [18, 19, 20, 21, 22, 23, 24, 15, 6]),
+    objective: "corner-life",
+  },
+  {
+    title: "提掉角上的一眼棋",
+    explanation: "三颗黑子虽然连成一串并围住角上一眼，但这一眼也是它们唯一的气。",
+    prompt: "你执白。下一手，提掉左上角连在一起的三颗黑子。",
+    success: "整串被提掉了。白棋进眼时先提去无气黑子，提子后白棋自己有气。",
+    retry: "这串黑棋仍在。找出三颗棋子共用的最后一口气，再试一次。",
+    setup: () => position([1, 9, 10], [2, 11, 18, 19], white),
+    objective: "corner-capture",
+  },
+] as const;
 
-export function answerLesson(lesson: typeof pointLessons[number], game: Game, point: number) {
+export const lessons = [...pointLessons, koLesson, passLesson, ...tacticalLessons] as const;
+export type Lesson = typeof lessons[number];
+type PointLesson = typeof pointLessons[number] | typeof tacticalLessons[number];
+
+function canConnectInOne(game: Game, first: number, second: number): boolean {
+  const otherLiberties = libertiesAt(game, second);
+  return [...libertiesAt(game, first)].some(point => {
+    if (!otherLiberties.has(point)) return false;
+    const next = structuredClone(game);
+    return !applyAction(next, { type: "play", point }) && sameChain(next, first, second);
+  });
+}
+
+function protectedEye(game: Game, eye: readonly number[]): boolean {
+  return eye.length > 0 && eye.every(point => {
+    const attack = structuredClone(game);
+    const error = applyAction(attack, { type: "play", point });
+    if (error) return error.includes("禁止自杀");
+    return eye.some(reply => {
+      if (reply === point) return false;
+      const defense = structuredClone(attack);
+      return !applyAction(defense, { type: "play", point: reply }) && defense.board[point] === 0 &&
+        sameChain(defense, 0, 5);
+    });
+  });
+}
+
+export function answerLesson(lesson: PointLesson, game: Game, point: number) {
   function answer(correct: boolean, board = game, feedback: string = correct ? lesson.success : lesson.retry) {
     return { correct, board: correct ? board : game, feedback };
   }
@@ -148,6 +211,20 @@ export function answerLesson(lesson: typeof pointLessons[number], game: Game, po
     }
     case "false-eye":
       return answer(point === 0 && next.board[1] === 0 && next.captured[white] > game.captured[white], next);
+    case "connect":
+      return answer(sameChain(next, 30, 40), next);
+    case "cut":
+      return answer(next.board[30] === white && next.board[40] === white && libertiesAt(next, point).size >= 2 &&
+        !sameChain(next, 30, 40) && !canConnectInOne(next, 30, 40), next);
+    case "corner-life": {
+      const spaces = [1, 2, 3, 4];
+      return answer(spaces.includes(point) && sameChain(next, 0, 5) &&
+        protectedEye(next, spaces.filter(eye => eye < point)) &&
+        protectedEye(next, spaces.filter(eye => eye > point)), next);
+    }
+    case "corner-capture":
+      return answer([1, 9, 10].every(stone => next.board[stone] === 0) &&
+        next.captured[white] === game.captured[white] + 3, next);
   }
 }
 

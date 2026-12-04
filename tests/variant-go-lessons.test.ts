@@ -1,21 +1,79 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { answerGuidedLesson, answerLesson, lessons } from "../src/variants/go/lessons";
-import { applyAction, black, libertiesAt, white } from "../src/variants/go/rules";
+import { applyAction, black, libertiesAt, sameChain, white } from "../src/variants/go/rules";
 
-test("each original nine-line exercise has exactly one accepted answer and attempts leave its starting position intact", () => {
-  const expected = [49, 50, 31, 0];
+test("nine-line point exercises accept all and only their equivalent legal answers", () => {
+  const expected = [[49], [50], [31], [0], null, null, [31, 39], [31], [2, 3], [0]];
   for (const [index, lesson] of lessons.entries()) {
     if ("steps" in lesson) continue;
     const game = lesson.setup();
     const original = structuredClone(game);
     const answers = game.board.flatMap((_, point) => answerLesson(lesson, game, point).correct ? [point] : []);
-    assert.deepEqual(answers, [expected[index]], lesson.title);
+    assert.deepEqual(answers, expected[index], lesson.title);
     assert.equal(game.size, 9);
     assert.equal(game.phase, "play");
     assert.deepEqual(game, original);
     assert.deepEqual(lesson.setup(), original);
   }
+});
+
+test("both connections join the specified black stones, and cutting the remaining bridge leaves White split", () => {
+  const connect = lessons[6];
+  const start = connect.setup();
+  assert.equal(sameChain(start, 30, 40), false);
+  for (const bridge of [31, 39]) {
+    const joined = answerLesson(connect, start, bridge);
+    assert.equal(joined.correct, true);
+    assert.equal(sameChain(joined.board, 30, 40), true);
+  }
+  const cut = lessons[7];
+  const cutStart = cut.setup();
+  const miss = answerLesson(cut, cutStart, 0);
+  assert.equal(miss.correct, false);
+  assert.equal(miss.board, cutStart);
+  assert.match(miss.feedback, /一手接上/);
+  const separated = answerLesson(cut, cutStart, 31);
+  assert.ok(separated.correct);
+  assert.equal(separated.board.board[30], white);
+  assert.equal(separated.board.board[40], white);
+  assert.equal(separated.board.board[31], black);
+  assert.equal(sameChain(separated.board, 30, 40), false);
+  assert.match(applyAction(structuredClone(separated.board), { type: "play", point: 31 }) ?? "", /已有棋子/);
+});
+
+test("both life answers protect the single eye and allow a legal capture on either invasion of the two-point eye", () => {
+  const lesson = lessons[8];
+  const game = lesson.setup();
+  assert.deepEqual(libertiesAt(game, 0), new Set([1, 2, 3, 4]));
+  const miss = answerLesson(lesson, game, 1);
+  assert.equal(miss.correct, false);
+  assert.equal(miss.board, game);
+  for (const [answer, single, left, right] of [[2, 1, 3, 4], [3, 4, 1, 2]] as const) {
+    const alive = answerLesson(lesson, lesson.setup(), answer);
+    assert.ok(alive.correct);
+    assert.match(applyAction(structuredClone(alive.board), { type: "play", point: single }) ?? "", /禁止自杀/);
+    for (const [invasion, reply] of [[left, right], [right, left]] as const) {
+      const trial = structuredClone(alive.board);
+      assert.equal(applyAction(trial, { type: "play", point: invasion }), null);
+      assert.equal(applyAction(trial, { type: "play", point: reply }), null);
+      assert.equal(trial.board[invasion], 0);
+      assert.equal(trial.captured[black], alive.board.captured[black] + 1);
+      assert.equal(sameChain(trial, 0, 5), true);
+    }
+  }
+});
+
+test("filling a connected black chain's only eye legally captures all three stones", () => {
+  const lesson = lessons[9];
+  const game = lesson.setup();
+  assert.equal(sameChain(game, 1, 9), true);
+  assert.deepEqual(libertiesAt(game, 1), new Set([0]));
+  const capture = answerLesson(lesson, game, 0);
+  assert.ok(capture.correct);
+  assert.equal(capture.board.captured[white], game.captured[white] + 3);
+  assert.equal(capture.board.board[0], white);
+  assert.deepEqual(libertiesAt(capture.board, 0), new Set([1, 9]));
 });
 
 test("liberty selection uses orthogonal adjacency and capture removes both connected stones", () => {
