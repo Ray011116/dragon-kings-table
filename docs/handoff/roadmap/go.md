@@ -284,3 +284,31 @@ pnpm exec tsx tests/variant-go-compare.ui.ts src-tauri/target/debug/dragon-kings
 ```
 
 规则与复盘专项 51 项通过，全仓 259 项通过、2 项跳过。前端和 Windows x64 原生调试版构建通过。360 像素宽断网 WebView2 实测三种尺寸、双方手动、两种执色、电脑先下、撤回暂停与续走、切回同一原谱位置、SQLite 棋谱与两份续局存档逐字一致。Windows 验证缺引擎时在当前分支改用基础电脑，并使用官方 KataGo v1.18.1 Eigen AVX2 和 g170 b6c96 权重实测，来源及 SHA-256 见本文第一节。每手上限 128 visits，分析保持黑方视角。实测向原生发送同一请求 ID 的取消，释放被测试脚本延迟交付的成功应手后，已撤回的分支仍停在分叉点。既有原生棋谱分析、试走和逐手对照回归均通过。Android 基础电脑用 Windows 用户代理模拟，Android 真机、macOS 和发行包待验。
+
+## Android ARM64 KataGo 构建候选
+
+Windows x64 使用官方 KataGo v1.18.1 源码 `92ee95c0a4b25fec214da00951ab69e97e207729`，以 Android NDK r30 的 Clang 21.0.0 交叉构建 `arm64-v8a`／API 24 的 Eigen CPU Release PIE。构建用 `-include endian.h` 为 SHA-2、NumPy 和模型读取的上游检查提供 Bionic 字节序宏。libc++ 与 zlib 静态链接，ELF 运行时只依赖 Android 系统的 `libc.so`、`libm.so`、`libdl.so`。依赖包和权重均以 SHA-256 固定。 [KataGo 固定源码](https://github.com/lightvector/KataGo/tree/92ee95c0a4b25fec214da00951ab69e97e207729) · [Android NDK r30](https://github.com/android/ndk/releases/tag/r30)
+
+| 输入 | 版本和许可 |
+| --- | --- |
+| KataGo 源码 | v1.18.1，MIT 与各文件所附许可。此后端用到的内附组件包括 nlohmann/json 3.8.0、ghc::filesystem 1.5.8、half 2.2.0、TCLAP 1.2.5 的 MIT 许可，以及 SHA-2 的 BSD 三条款许可。编译关闭分布式训练，沿用上游缺省的无 libzip 分析构建。 [上游许可](https://github.com/lightvector/KataGo/blob/v1.18.1/LICENSE) |
+| Eigen | 3.4.0，以 `EIGEN_MPL2_ONLY` 编译，附上游许可文本。 [Eigen 3.4.0](https://gitlab.com/libeigen/eigen/-/tree/3.4.0) |
+| 目标系统工具链 | NDK `30.0.16248370`，Clang 21.0.0 `r574158c`，静态 libc++ 与 compiler-rt 随 NDK 提供，LLVM 项目采用 Apache-2.0 with LLVM exception，保留该 NDK 两份 NOTICE。静态 zlib 为工具链内 `1.3.2.1-motley`，zlib 许可。 [LLVM 许可](https://llvm.org/LICENSE.txt) · [NDK 下载](https://developer.android.com/ndk/downloads) |
+| 主机构建工具 | Android SDK 分发包中的 CMake 3.31.6 与 Ninja 1.12.1，分别采用 BSD 三条款许可与 Apache-2.0。 [CMake 许可](https://gitlab.kitware.com/cmake/cmake/-/blob/v3.31.6/Copyright.txt) · [Ninja 许可](https://github.com/ninja-build/ninja/blob/v1.12.1/COPYING) |
+| 模型 | g170 b6c96 `kata1-b6c96-s175395328-d26788732.txt.gz`，CC0，详见本文第一节。 |
+
+用 PowerShell 7 从仓库根目录执行。脚本在仓库外缓存校验过的压缩包，每次从新解包的源码构建。输出目录包含 `katago`、`model.txt.gz`、原有 `analysis.cfg`、`manifest.json`、`elf.txt` 和许可文本。已缓存时可离线构建。 [构建脚本](../../../scripts/analysis/go/android/build-arm64.ps1)
+
+```powershell
+$stage = Join-Path $env:TEMP 'dkt-katago-android-arm64-r30'
+$ndk = Join-Path $env:LOCALAPPDATA 'Android/Sdk/ndk/30.0.16248370'
+$out = & ./scripts/analysis/go/android/build-arm64.ps1 -Stage $stage -Ndk $ndk -Jobs 8
+Get-Content (Join-Path $out 'manifest.json')
+pnpm exec tsx scripts/analysis/go/android/protocol-probe.ts requests > (Join-Path $out 'analysis-requests.ndjson')
+```
+
+`katago` 为 7,412,320 字节，SHA-256 为 `d7f961e45ef079428d365c367fbc1df1863d21df732d1a734400d50136f32d3d`。权重为 4,967,720 字节，SHA-256 为 `48d6754de3c4754f95bf6a5ca40957a49e5e915aaaeede133a17b9ccf8fa5fcb`。构建固定源码归档的 UTC 时间，编译阶段关闭调试数据，在两个不同路径独立重建得到相同 ELF 和模型 SHA-256。三条 `PT_LOAD` 的对齐均为 `0x4000`，文件偏移与虚拟地址同余，`GNU_RELRO` 末地址为 `0x718000`。PIE 解释器为 `/system/bin/linker64`，Android ELF note 为 API 24。APK 的 ZIP 内页对齐随打包另验。 [Android 16 KiB 检查方法](https://developer.android.com/guide/practices/page-sizes)
+
+目标机启动命令为 `katago analysis -config analysis.cfg -model model.txt.gz`，stdin 输入 `analysis-requests.ndjson`，stdout 保留 JSON Lines，stderr 单独记录。可在主机用 `pnpm exec tsx scripts/analysis/go/android/protocol-probe.ts check <stdout 文件>` 核对九个响应的手番、候选合法性和访问预算。样例覆盖三个尺寸、两种手番和含一次停着的历史，沿用情境超级劫、中国数子、白贴 7.5 目、黑方评分及 128 visits。 [上游 JSON analysis 协议](https://github.com/lightvector/KataGo/blob/v1.18.1/docs/Analysis_Engine.md)
+
+同版官方 Windows Eigen AVX2 与相同权重实跑九个请求，各根均为 128 visits，均返回有访问数的合法候选。围棋协议与规则测试 26 项通过，全仓 259 项通过、2 项跳过。Android 候选已完成交叉构建和 ELF 静态核验。Android 启动、打包后 16 KiB 设备实跑、延迟、内存、耗电与长局稳定性待统筹验证。
