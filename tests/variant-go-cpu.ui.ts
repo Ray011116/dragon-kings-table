@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { copyFile, cp, mkdir, mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { advanceCpuMatch, goCpuStorageKey, newCpuMatch, restoreCpuMatch, saveCpuMatch } from "../src/variants/go/cpu";
+import { advanceCpuMatch, goCpuStorageKey, newCpuMatch, restoreCpuMatch } from "../src/variants/go/cpu";
+import { saveGame } from "../src/variants/go/rules";
 import { closeWindow, connectToApp, openPort, spawnPreview, wait } from "../scripts/windows-app-test";
 
 const [exe, engineDir, weights] = process.argv.slice(2);
@@ -36,7 +37,9 @@ const sameScreen = (w: Client) => w.evaluate<string>('localStorage.getItem("drag
 const pending = async (w: Client) =>
   restoreCpuMatch(await w.evaluate<string>(`localStorage.getItem(${JSON.stringify(goCpuStorageKey)})`))!;
 const go = async (w: Client) => {
-  await w.click("main .card[data-route=go]");
+  await w.click(".mobile-desk");
+  await w.click('.desk-picker[open] [data-desk="go"]');
+  await w.click('main [data-action="navigate"][data-route="variant-play"]');
   await wait(() => w.count("[data-table-root][data-ready]"), "Go table");
 };
 let liveRaw = "";
@@ -82,7 +85,7 @@ await launch(async w => {
 
   await cmd(w, "new-cpu");
   await w.evaluate(`(() => {
-    document.querySelector(".go-cpu dialog select").value="2";
+    document.querySelector(".go-cpu dialog [data-go-cpu-seat]").value="2";
     document.querySelector('.go-cpu [data-go-cmd="accept-new"]').click();
     document.querySelector('.go-cpu [data-go-cmd="leave-cpu"]').click();
   })()`);
@@ -109,21 +112,25 @@ await launch(async w => {
   await cmd(w, "pass-cpu");
   const passed = await pending(w);
   assert.equal(passed.game.actions[1]?.type, "pass");
-  await w.click('nav [data-route="home"]');
+  await w.click('.desk-bottom [data-route="home"]');
   await wait(async () => await w.count(".go-cpu") === 0, "left CPU table");
   assert.equal(await sameScreen(w), liveRaw);
   await go(w);
   assert.equal(await sameScreen(w), liveRaw);
   assert.equal((await pending(w)).id, whiteId);
 
-  // Open a legal persisted two-pass position to exercise native scoring UI.
+  // Use the format from the original nine-line release for this local review.
   const scoring = advanceCpuMatch(newCpuMatch(1), { type: "play", point: 40 }, { type: "pass" }, { type: "pass" });
-  await w.evaluate(`localStorage.setItem(${JSON.stringify(goCpuStorageKey)}, ${JSON.stringify(saveCpuMatch(scoring))})`);
+  const legacy = JSON.stringify({ version: 1, id: scoring.id, human: scoring.human, game: saveGame(scoring.game) });
+  const slot = JSON.stringify(goCpuStorageKey);
+  await w.evaluate(`localStorage.setItem(${slot}, ${JSON.stringify(legacy)})`);
   await cmd(w, "open-cpu");
   assert.equal(await w.text(".go-cpu .go-status h2"), "确认死子");
+  assert.equal(await w.text("[data-go-cpu-summary]"), "9 路 · 本机 KataGo · 标准");
   await cmd(w, "score-cpu");
   assert.equal((await pending(w)).game.phase, "scored");
+  assert.equal(await w.evaluate(`JSON.parse(localStorage.getItem(${slot})).version`), 2);
   assert.equal(await w.text(".go-cpu .go-count caption"), "数子结果");
   assert.equal(await sameScreen(w), liveRaw);
 });
-console.log("Native offline Go CPU: both seats, missing-engine retry, archive, cancellation, restart and scoring passed.");
+console.log("Native offline Go CPU: both seats, missing-engine retry, archive, cancellation, restart and legacy scoring migration passed.");

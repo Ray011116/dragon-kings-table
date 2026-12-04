@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { chooseBasicMove, playBasic, selectGoCpu } from "../src/variants/go/basic-cpu";
 import { advanceCpuMatch, createCpuOpponent, createKataGoPlayer, goCpuStorageKey, hasUnfinishedCpu, isCpuTurn, newCpuMatch, restoreCpuMatch, saveCpuMatch, type CpuMatch } from "../src/variants/go/cpu";
-import { applyAction, black, white, type Action } from "../src/variants/go/rules";
+import { applyAction, black, saveGame, score, sizes, white, type Action } from "../src/variants/go/rules";
 
 const frame = (match: CpuMatch, moves: string[]) => ({
   isDuringSearch: false, turnNumber: match.game.moves,
@@ -19,6 +19,60 @@ test("Go CPU snapshots preserve seat, session, nine-line history and the pending
   assert.equal(isCpuTurn(newCpuMatch(white)), true);
   assert.equal(restoreCpuMatch(saveCpuMatch(next).replace('"human":1', '"human":0')), null);
   assert.equal(restoreCpuMatch("{"), null);
+});
+
+test("Go CPU migrates v1, round-trips all setup options, and rejects invalid settings", () => {
+  const old = advanceCpuMatch(newCpuMatch(white), { type: "play", point: 80 });
+  const v1 = (match: CpuMatch) => JSON.stringify({
+    version: 1, id: match.id, human: match.human, game: saveGame(match.game),
+  });
+  assert.deepEqual(restoreCpuMatch(v1(old)), old);
+  assert.equal(restoreCpuMatch(v1(newCpuMatch(white, 13))), null);
+  for (const size of sizes) {
+    for (const human of [black, white] as const) {
+      for (const difficulty of ["beginner", "standard"] as const) {
+        const match = advanceCpuMatch(newCpuMatch(human, size, difficulty), { type: "play", point: size ** 2 - 1 });
+        assert.deepEqual(restoreCpuMatch(saveCpuMatch(match)), match);
+        assert.equal(isCpuTurn(match), human === black);
+        const finish = advanceCpuMatch(match, { type: "pass" }, { type: "pass" },
+          { type: "confirm", color: black }, { type: "confirm", color: white });
+        assert.equal(score(finish.game).blackTotal, size ** 2 - 3.75);
+        assert.equal(score(finish.game).whiteTotal, 3.75);
+      }
+    }
+  }
+  assert.equal(restoreCpuMatch(saveCpuMatch(old).replace('"standard"', '"unknown"')), null);
+});
+
+test("Go CPU difficulty selects after legality filtering and never substitutes a lower-ranked pass", async () => {
+  for (const [size, edge] of [[9, "J1"], [13, "N1"], [19, "T1"]] as const) {
+    const match = advanceCpuMatch(newCpuMatch(black, size, "beginner"), { type: "play", point: 0 });
+    const controller = new AbortController();
+    const player = createKataGoPlayer({
+      search: async input => {
+        assert.deepEqual(input, { requestId: "difficulty", size, moves: ["A" + size] });
+        return frame(match, ["A" + size, "pass", edge, "B1", "C1"]);
+      },
+      cancel: async () => {},
+    });
+    // An engine-recommended pass still takes priority at either difficulty.
+    assert.deepEqual(await player(match.game, "difficulty", controller.signal, "beginner"), { type: "pass" });
+    let current = match;
+    const opponent = createCpuOpponent({
+      match: () => current,
+      player: createKataGoPlayer({
+        search: async () => frame(match, ["A" + size, edge, "pass", "B1", "C1"]),
+        cancel: async () => {},
+      }),
+      commit: next => { current = next; },
+      changed: () => {},
+    });
+    await opponent.play();
+    assert.equal(current.game.board[size * (size - 1) + 2], white);
+    assert.equal(current.game.passes, 0);
+    assert.notDeepEqual(chooseBasicMove(match.game, "standard"), chooseBasicMove(match.game, "beginner"));
+    assert.equal(advanceCpuMatch(match, chooseBasicMove(match.game, "beginner")).game.moves, 2);
+  }
 });
 
 test("Go CPU uses one in-flight request and the first locally legal visited candidate", async () => {

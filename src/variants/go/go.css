@@ -59,6 +59,8 @@
 .go-table .go-board-head .go-btn { padding: 4px 9px; font-size: 12px; }
 .go-table [data-go-cmd="new"] { margin-top: 10px; }
 .go-table .go-select { display: flex; align-items: center; gap: 9px; font-size: 13px; color: #cfc1ad; }
+.go-cpu .go-cpu-setup { display: grid; gap: 8px; margin-block: 10px; }
+.go-cpu .go-cpu-setup label { display: grid; grid-template-columns: 2em minmax(0, 1fr); }
 .go-table .go-agreed { color: #bed0a5; }
 .go-table .go-count { border-collapse: collapse; width: 100%; margin-top: 8px; text-align: right; font-variant-numeric: tabular-nums; }
 .go-table .go-count caption { text-align: left; font-weight: 650; margin-bottom: 5px; }
