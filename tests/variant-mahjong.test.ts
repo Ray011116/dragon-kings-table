@@ -207,6 +207,84 @@ function resume(r: Round) {
 }
 const readyEast = 'm123456p789s34z55';
 
+test('starting seat sets the dealer ID in all formats, and CPU draws first for non-East seats', () => {
+  const layout = wall();
+  for (const mode of ['east-one','east','south'] as const) {
+    for (const initialSeat of seats) {
+      const round = new Round(layout, mode, initialSeat);
+      assert.equal(round.humanSeat, initialSeat);
+      assert.equal(round.board.lunban, 0);
+      assert.deepEqual(round.board.player_id, seats.map(wind => (wind + 4 - initialSeat) % 4));
+      assert.ok(round.moves(0).some(move => move.startsWith('discard:')));
+      const raw = round.serialize();
+      const saved = JSON.parse(raw);
+      assert.equal(saved.version, initialSeat ? 3 : mode === 'east-one' ? 1 : 2);
+      assert.equal(saved.initialSeat, initialSeat || undefined);
+      const restored = Round.restore(raw)!;
+      assert.equal(restored.initialSeat, initialSeat);
+      assert.equal(restored.serialize(), raw);
+      if (!initialSeat) continue;
+      assert.deepEqual(restored.moves(initialSeat), ['pass']);
+      assert.equal(concealed(restored.board.shoupai[initialSeat]!).length, 13);
+      restored.step(seats.map(seat => seat === initialSeat ? 'pass' : cpuMove(restored, seat)));
+      assert.equal(restored.board.he[0]!._pai.length, 1);
+      assert.equal(restored.humanDecisions, 0);
+      const afterCpu = Round.restore(restored.serialize())!;
+      assert.equal(afterCpu.initialSeat, initialSeat);
+      assert.equal(Round.replayFromSave(afterCpu.serialize())!.last.playerSeat, initialSeat);
+    }
+  }
+});
+
+test('starting seat is retained in completed single-hand archives and player-perspective replay', () => {
+  const round = new Round(wall(['',readyEast], 'z7s2'), 'east-one', 1);
+  discardDrawn(round);
+  act(round);
+  assert.equal(round.board.lunban, 1);
+  assert.ok(round.moves(1).includes('win'));
+  act(round, {1:'win'});
+  assert.equal(round.finished, true);
+  const raw = round.serialize();
+  const restored = Round.restore(raw)!;
+  assert.equal(restored.serialize(), raw);
+  assert.equal(restored.settlement!.playerSeat, 1);
+  assert.equal(restored.result!.hule!.l, 1);
+  assert.equal(describeRecord(raw).finished, true);
+  const replay = Round.replayFromSave(raw)!;
+  assert.equal(replay.decisions.at(-1)!.before.seat, 1);
+  assert.equal(replay.decisions.at(-1)!.actual, 'win');
+  assert.match(replayHtml(replay, {index:0, revealed:false}), /南家视角/);
+  assert.match(replayHtml(replay, {index:replay.decisions.length, revealed:false}), /南家 · 你/);
+  assert.equal(Round.restore(JSON.stringify({...JSON.parse(raw), finished:false})), null);
+});
+
+test('starting seat snapshot validates the version, seat value, and single-hand boundary', () => {
+  const single = JSON.parse(new Round(wall(), 'east-one', 3).serialize());
+  for (const initialSeat of [undefined, -1, 0, 4, 1.5, '1', null]) {
+    assert.equal(Round.restore(JSON.stringify({...single, initialSeat})), null);
+  }
+  assert.equal(Round.restore(JSON.stringify({...single, hands:[...single.hands, ...single.hands]})), null);
+  assert.equal(Round.restore(JSON.stringify({...single, finished:true})), null);
+  assert.equal(Round.restore(JSON.stringify({...single, version:4})), null);
+  for (const mode of ['east-one','south'] as const) {
+    const old = new Round(wall(), mode).serialize();
+    assert.equal(Round.restore(old)?.humanSeat, 0);
+    assert.equal(Round.restore(JSON.stringify({...JSON.parse(old), initialSeat:3})), null);
+  }
+});
+
+test('starting seat stays put when the CPU dealer retains East', () => {
+  const round = new Round(wall([readyEast], 's2'), 'east', 2);
+  assert.ok(round.moves(0).includes('win'));
+  act(round, {0:'win'});
+  round.advanceHand(wall());
+  const restored = resume(round);
+  assert.equal(restored.board.lunban, 0);
+  assert.equal(restored.humanSeat, 2);
+  assert.equal(restored.handLabel, '东一局 · 1 本场');
+  assert.equal(restored.initialSeat, 2);
+});
+
 test('136 tiles, dead wall, hidden hands and untouched invalid moves', () => {
   const r = new Round(wall());
   assert.deepEqual(r.board.shoupai.map(h => concealed(h).length), [14,13,13,13]);
@@ -419,6 +497,29 @@ function exhaustHand(r: Round) {
     else discardDrawn(r);
   }
 }
+
+test('starting seat rotates from West across East Four and South One and survives final settlement', () => {
+  const layout = wall();
+  let round = new Round(layout, 'south', 2);
+  for (let hand = 0; hand < 8; hand++) {
+    const seat = (2 - hand + 8) % 4;
+    assert.equal(round.initialSeat, 2);
+    assert.equal(round.humanSeat, seat);
+    assert.equal(round.board.player_id[seat], 0);
+    assert.match(round.handLabel, new RegExp('^' + (hand < 4 ? '东' : '南') + '一二三四'[hand % 4] + '局'));
+    exhaustHand(round);
+    assert.equal(round.scores.reduce((sum, score) => sum + score, round.pot), 100000);
+    round = resume(round);
+    assert.equal(round.settlement?.playerSeat, seat);
+    round.advanceHand(layout);
+  }
+  assert.equal(round.finished, true);
+  const reopened = resume(round);
+  assert.equal(reopened.initialSeat, 2);
+  assert.deepEqual(reopened.ranking, round.ranking);
+  const replay = Round.replayFromSave(round.serialize())!;
+  assert.equal(replay.decisions.find(({before}) => before.handLabel?.startsWith('南一局'))?.before.seat, 2);
+});
 
 test('east and south matches rotate the human seat across hands and stop at their scheduled wind', () => {
   const layout = wall();

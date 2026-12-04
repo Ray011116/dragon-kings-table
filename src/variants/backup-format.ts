@@ -57,6 +57,7 @@ const liveFields: Record<TableId, readonly string[]> = {
 };
 const importedChessFields = ["version", "initialFen", "moves", "result", "tags"];
 const mahjongMatchFields = ["version", "mode", "hands", "finished"];
+const mahjongSeatedFields = [...mahjongMatchFields, "initialSeat"];
 
 function object(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -138,8 +139,9 @@ function validateSnapshot(row: BackupSlot, reader: SnapshotReader, slot: boolean
     if (!object(value)) throw new Error("存档应为 JSON 对象");
     const importedChess = row.variant === "chess" && value.version === 2;
     if (slot && importedChess) throw new Error("国际象棋续局需要 v1 存档");
-    const mahjongMatch = row.variant === "mahjong" && value.version === 2;
-    const fields = importedChess ? importedChessFields : mahjongMatch ? mahjongMatchFields : liveFields[row.variant];
+    const mahjongMatch = row.variant === "mahjong" && (value.version === 2 || value.version === 3);
+    const matchFields = value.version === 3 ? mahjongSeatedFields : mahjongMatchFields;
+    const fields = importedChess ? importedChessFields : mahjongMatch ? matchFields : liveFields[row.variant];
     if (!hasExactFields(value, fields) || (value.version !== 1 && !importedChess && !mahjongMatch)) {
       throw new Error("棋桌存档格式或版本无效");
     }

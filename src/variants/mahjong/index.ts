@@ -2,7 +2,8 @@ import './mahjong.css';
 import { isTauri } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import libraryLicense from './vendor/LICENSE.txt?raw';
-import { Round, concealed, cpuMove, isMatchMode, matchModes, seats, waits, type MatchMode, type Move } from './round';
+import { Round, concealed, cpuMove, isMatchMode, isSeat, matchModes, seats, waits, type MatchMode, type Move } from './round';
+import type { Seat } from './decision-view';
 import { meldName, meldText, tileFace, tileName } from './tiles';
 import { boardPanel, names, rankingPanel, resultPanel, resumeSummary } from './table-view';
 import { practiceDiscards, practiceHtml, practicePuzzles } from './practice';
@@ -33,7 +34,7 @@ function startPractice(kind: TrainingKind) {
 
 function rules() {
   return `<details class="mj-rules"><summary>玩法与桌规</summary><div>
-    <p>你从东家开始，对手为三家电脑。每局依东、南、西、北顺序行动。点一张手牌打出。轮到你响应时，选吃、碰、杠、荣和或跳过。只有下家可以吃。荣和优先，其次是碰或杠。</p>
+    <p>起始座位可选，默认东家。对手为三家电脑。每局依东、南、西、北顺序行动。点一张手牌打出。轮到你响应时，选吃、碰、杠、荣和或跳过。只有下家可以吃。荣和优先，其次是碰或杠。</p>
     <p>通常以四组顺子或刻子加一对将牌和牌，七对子和国士无双也可和。至少需要一个役，宝牌只增加番数。门前听牌可付 1,000 点立直，选定宣告牌后通常只能摸切。振听期间只能自摸和牌。</p>
     <p>四家各 25,000 点。无赤牌，允许食断，有一发、里宝牌、杠宝牌及杠里宝牌，开杠即时翻指示牌。禁止食替。立直要求余牌至少四张、手持至少 1,000 点。立直后暗杠须保持和牌拆解。仅可抢加杠。</p>
     <p>多人荣和采用头跳。支持九种九牌、四风连打、四家立直、四杠散了与流局满贯。荒牌自动查听，听牌与未听者分摊 3,000 点。</p>
@@ -93,6 +94,7 @@ export function mount(root: HTMLElement, slot: Slot, exercise?: { kind: Training
   let timer: ReturnType<typeof setTimeout> | undefined;
   let awaitingResume = false, chooseFormat = false, riichi = false, disposed = false;
   let pendingMode: MatchMode | undefined, startError = '';
+  let initialSeat: Seat = 0;
   let practice = exercise ? startPractice(exercise.kind) : null;
   let showRules = false;
   let focused = true;
@@ -120,7 +122,7 @@ export function mount(root: HTMLElement, slot: Slot, exercise?: { kind: Training
     paint();
   }
   function startMatch(mode: MatchMode) {
-    const next = new Round(undefined, mode);
+    const next = new Round(undefined, mode, initialSeat);
     try { slot.write(next.serialize()); }
     catch { startError = '新局未保存。请重试开局。'; return; }
     round = next;
@@ -163,7 +165,7 @@ export function mount(root: HTMLElement, slot: Slot, exercise?: { kind: Training
     if (pendingMode) {
       host.innerHTML = header + `<section class="mj-confirm" aria-labelledby="mj-overwrite-heading">
         <h2 id="mj-overwrite-heading">覆盖存档并开新局？</h2>
-        <p>新赛制为${matchModes[pendingMode].label}。确认后会替换当前续局存档。</p>${newError}
+        <p>新赛制为${matchModes[pendingMode].label}，起始座位为${names[initialSeat]}。确认后会替换当前续局存档。</p>${newError}
         <div class="mj-controls">${round ? button('cancel','保留本局',true) : ''}
           ${button('back-format','返回选赛制',!round)}${button('confirm-start','确认覆盖并开局')}</div></section>`;
       host.querySelector<HTMLElement>(round ? '[data-mj="cancel"]' : '[data-mj="back-format"]')?.focus();
@@ -173,6 +175,9 @@ export function mount(root: HTMLElement, slot: Slot, exercise?: { kind: Training
       const message = invalidSave ? '<p role="alert">无法恢复当前存档。开新局前会请你确认是否覆盖。</p>'
         : chooseFormat ? '<p>选好赛制后，再确认是否覆盖当前续局存档。</p>' : '';
       host.innerHTML = header + `<section class="mj-confirm"><h2>${round || invalidSave ? '选择新赛制' : '选择赛制并开局'}</h2>${message}${newError}
+      <label class="mj-start-seat">起始座位 <select data-mj-initial-seat>
+        ${seats.map(seat => `<option value="${seat}"${seat === initialSeat ? ' selected' : ''}>${names[seat]}</option>`).join('')}
+      </select></label>
       <div class="mj-controls">${Object.entries(matchModes).map(([mode, format]) => button('start:' + mode, format.label)).join('')}
       ${round ? button('cancel','保留本局',true) : ''}</div></section>`;
       host.querySelector<HTMLButtonElement>('[data-mj="cancel"]')?.focus();
@@ -233,7 +238,7 @@ export function mount(root: HTMLElement, slot: Slot, exercise?: { kind: Training
       return;
     }
     if (id === 'resume') awaitingResume = false;
-    else if (id === 'new') chooseFormat = true;
+    else if (id === 'new') { chooseFormat = true; initialSeat = 0; }
     else if (id === 'cancel' || id === 'back-format') {
       pendingMode = undefined;
       startError = '';
@@ -241,7 +246,9 @@ export function mount(root: HTMLElement, slot: Slot, exercise?: { kind: Training
     }
     else if (id.startsWith('start:') && !readError && !pendingMode && (chooseFormat || !round)) {
       const mode = id.slice(6);
-      if (!isMatchMode(mode)) return;
+      const seat = Number(host.querySelector<HTMLSelectElement>('[data-mj-initial-seat]')?.value);
+      if (!isMatchMode(mode) || !isSeat(seat)) return;
+      initialSeat = seat;
       if (round || invalidSave) pendingMode = mode;
       else startMatch(mode);
     }

@@ -105,7 +105,8 @@ export function replayHtml(replay: Replay, position: ReplayPosition) {
   const step = replay.decisions[index];
   const endLabel = replay.ranking ? '终场排名' : replay.settlement ? '结算' : '存档停点';
   const titleText = matchModes[replay.mode].label;
-  const header = `<header class="mj-header"><div><h1>${titleText}复盘</h1><p>${replay.mode === 'east-one' ? '东家' : '玩家'}视角 · 只读</p></div></header>
+  const perspective = replay.mode === 'east-one' ? names[replay.last.playerSeat ?? 0] : '玩家';
+  const header = `<header class="mj-header"><div><h1>${titleText}复盘</h1><p>${perspective}视角 · 只读</p></div></header>
     <nav class="mj-replay-nav" aria-label="回放导航">
       <label>跳转至 <select data-mj-replay="jump">
         ${replay.decisions.map(({before},i) => `<option value="${i}"${index === i ? ' selected' : ''}>${before.handLabel ? before.handLabel + ' · ' : ''}第 ${i + 1} 个决策</option>`).join('')}

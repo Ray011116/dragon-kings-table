@@ -83,7 +83,7 @@ function checkLayout(label: string) {
   for (const cell of root.querySelectorAll<HTMLElement>('.mj-balances > div')) {
     if (cell.scrollWidth > cell.clientWidth) throw new Error(label + ' overlapping scores: ' + cell.textContent?.trim());
   }
-  const buttons = [...root.querySelectorAll<HTMLElement>('.mj-button, .mj-daily-all summary')];
+  const buttons = [...root.querySelectorAll<HTMLElement>('.mj-button, .mj-start-seat select, .mj-daily-all summary')];
   const controls = buttons.map(button => button.getBoundingClientRect());
   const tiles = [...root.querySelectorAll<HTMLElement>('.mj-rack .mj-tile')].map(tile => tile.getBoundingClientRect());
   const status = root.querySelector('.mj-hand-head [role="status"]')?.getBoundingClientRect();
@@ -136,14 +136,30 @@ try {
   expectText('.mj-resume-summary', '南一局');
   checkLayout('resume');
   click(action('new'));
+  const seatChoice = () => at('[data-mj-initial-seat]') as HTMLSelectElement;
+  if (seatChoice().value !== '0') throw new Error('Initial seat does not default to East');
+  seatChoice().value = '3';
   checkLayout('format choices');
   click(action('start:east'));
+  expectText('.mj-confirm', '起始座位为北家');
   checkLayout('confirm replacement');
+  click(action('back-format'));
+  if (seatChoice().value !== '3') throw new Error('Returning to formats lost the selected seat');
+  click(action('start:east'));
   click(action('cancel'));
   if (raw !== saves.south || writes) throw new Error('Cancel changed the saved match');
   checkLayout('resume after cancel');
   click(action('resume'));
   checkLayout('resumed South One');
+
+  open(null);
+  seatChoice().value = '2';
+  click(action('start:east-one'));
+  if (writes !== 1 || JSON.parse(raw!).initialSeat !== 2) throw new Error('Starting seat was not saved');
+  expectText('.mj-seat-0 .mj-seat-head', '西家你');
+  expectText('.mj-hand-head [role="status"]', '东家正在选牌');
+  if (document.querySelectorAll('.mj-hand .mj-rack .mj-tile').length !== 13) throw new Error('Human drew before the dealer');
+  checkLayout('West seat opening');
 
   const practice = {desk:'mahjong', route:'practice', preferences:defaultPreferences} as const;
   document.body.innerHTML = shellHTML(practice, overviewHTML(practice, {}, undefined));

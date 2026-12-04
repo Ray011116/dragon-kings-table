@@ -112,6 +112,17 @@ test("a mahjong match snapshot is valid in both the library and the backup slot"
   assert.equal(records.find(row => row.snapshot === snapshot)?.info.title, "南风局（半庄）");
 });
 
+test("a mahjong v3 starting seat survives backup validation in records and live slots", async () => {
+  const snapshot = new Round(undefined, "south", 3).serialize();
+  const { archive, records } = await prepareTableBackup(encode({
+    records: [{ variant: "mahjong", snapshot, savedAt: 42 }],
+    slots: [{ variant: "mahjong", snapshot }],
+  }));
+  assert.equal(archive.slots[0]?.snapshot, snapshot);
+  assert.equal(records[0]?.snapshot, snapshot);
+  assert.equal(Round.restore(archive.slots[0]!.snapshot)!.humanSeat, 3);
+});
+
 test("checks the shape and legality of both lists and reports the corrupt table and index", async () => {
   const sample = samples();
   const broken: Record<TableId, string> = {

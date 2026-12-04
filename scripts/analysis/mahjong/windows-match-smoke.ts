@@ -247,4 +247,47 @@ await launch(async w => {
   assert.equal(await w.count('.mj-board'), 1);
 });
 
-console.log('PASS Mahjong three formats, guarded replacement, v1/v2 restart, background pause, South One, ranking and SQLite replay');
+let westSnapshot: string | null = null;
+await launch(async w => {
+  await open(w);
+  await click(w, 'new');
+  const original = await saved(w);
+  const pickWest = () => w.evaluate("document.querySelector('[data-mj-initial-seat]').value = '2'");
+  assert.equal(await w.evaluate("document.querySelector('[data-mj-initial-seat]').value"), '0');
+  await pickWest();
+  await click(w, 'start:east-one');
+  assert.match(await w.text('.mj-confirm') ?? '', /起始座位为西家/);
+  await click(w, 'cancel');
+  assert.equal(await saved(w), original);
+  await click(w, 'new');
+  await pickWest();
+  await click(w, 'start:east-one');
+  await w.evaluate(`(() => {
+    const original = Math.random;
+    let state = 219;
+    Math.random = () => {
+      state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+      return state / 2**32;
+    };
+    document.querySelector('[data-mj="confirm-start"]').click();
+    Math.random = original;
+  })()`);
+  await wait(async () => {
+    const raw = await saved(w);
+    const data = raw ? JSON.parse(raw) : null;
+    return data?.version === 3 && data.initialSeat === 2 && data.hands[0].turns.length > 0;
+  }, 'dealer CPU moves in a West-seat game');
+  await w.click('.mobile-deskbar .desk-back');
+  await wait(() => w.count('.shell[data-page="home"]'), 'West-seat game closed to overview');
+  westSnapshot = await saved(w);
+});
+
+await launch(async w => {
+  await open(w);
+  await wait(async () => (await w.text('.mj-resume-summary'))?.includes('西家 · 你'), 'v3 restart as West');
+  assert.equal(await saved(w), westSnapshot);
+  await click(w, 'resume');
+  assert.match(await w.text('.mj-seat-0 .mj-seat-head') ?? '', /西家你/);
+});
+
+console.log('PASS Mahjong three formats, starting seat, guarded replacement, v1/v2/v3 restart, background pause, South One, ranking and SQLite replay');

@@ -135,11 +135,23 @@ foreach ($day in 10..21) { pnpm exec tsx $smoke $exe "2026-12-$day" }
 
 ## 东一局、东风局与半庄
 
+### 起始座位专项
+
+Windows TypeScript 静态检查、座位／备份／旧档专项与 Chrome 六组竖屏检查通过。覆盖三个赛制四种座位、CPU 东家先行、东家旧档、v3 续局／归档复盘／备份校验、西家半庄的连庄换庄与跨南场、返回赛制后保留座位及取消不写原档。原生 Windows 冒烟已增加西家开局和重启，使用集成后的 Windows Tauri Debug 可执行文件和 WebView2 运行本节的 `windows-match-smoke.ts`。Windows 原生与 Android 真机待统筹。
+
+```powershell
+pnpm exec tsc --noEmit
+pnpm exec tsx --test --test-concurrency=2 --test-name-pattern='starting seat|mahjong match snapshot|rotate the human seat|legacy scores|daily answer' tests/variant-mahjong.test.ts tests/variant-backup-format.test.ts tests/variant-mahjong-daily.test.ts
+pnpm exec tsx scripts/analysis/mahjong/browser-portrait-smoke.ts 'C:/Program Files/Google/Chrome/Application/chrome.exe'
+```
+
+### 赛制、续局与历史验证
+
 - 在「国士之桌 → 人机对弈」打开未完局时，先显示赛制、局次、本场、四家分数和当前座风。有立直供托时显示金额。若本局已经结算，点击「继续本局」后可以回到结算画面，再继续比赛。续局摘要与桌内练习期间暂停电脑。
 - 首次开局或选择「另开一局」「重新开局」后，可选东一局、东风局或南风局（半庄）。已有存档时还需点击「确认覆盖并开局」，返回选赛制、保留本局或退出棋桌都保留原档。新局保存成功后才切换到新牌桌。窗口失去焦点或隐藏时暂停等待中的电脑动作，回到前台后恢复。
-- 玩家从东家开始，之后随庄家轮换座风，玩家的牌河保持在自己一侧。
+- 三个赛制开局区都可选起始座位东／南／西／北，默认东家。替换存档前会同时显示新赛制与起始座位，返回赛制选择时保留本次选择。南、西、北家开局由 CPU 东家先摸。majiang-core 1.4.1 的 `kaiju` 参数 `qijia` 是首任庄家的固定玩家编号，按 `(4 - initialSeat) % 4` 换算。后续依规则库的轮庄、连庄与场风更新当前座风，玩家的牌河保持在自己一侧。
 - 东一局维持单局结算。东风局打东场，半庄打东、南两场。每局显示结算后点击「继续比赛」，进入下一局或终场排名。沿用 majiang-core 1.4.1 的点数、连庄、飞负提前结束和末局止连规则。禁加场，终场供托归首位。各家从 25,000 点开始。[规则库](https://github.com/kobalab/majiang-core/tree/v1.4.1)
-- 原东一局 v1 档可继续使用。东风和半庄使用 v2 保存每局牌山和动作，重放恢复轮庄、座风、本场和供托。完成比赛后归档到 SQLite，可在玩家视角跳到任一已记录的决策。四桌备份同时接受两种麻将档。
+- 无座位字段的历史东一局 v1、东风／半庄 v2 一律按起始东家重放，默认东家新局也使用对应原格式。从南、西、北起手的三种赛制写入带 `initialSeat` 的 v3。续局、玩家视角复盘和备份共用规则重放，按原牌山和动作恢复轮庄、座风、本场及供托。SQLite 沿用原棋谱结构保存整份载荷。旧程序不认识 v3，应先更新程序再读取。
 - Windows x64 Tauri Debug 与前端构建通过。麻将与备份专项通过 67 项，全仓通过 316 项、按条件跳过 4 项。固定牌山规则用例覆盖东风四局、半庄八局、连庄、供托、点数守恒与 128 局电脑压力回归。
 - 360 像素断网 WebView2 验证了 v1/v2 续局摘要、正常重启、返回或取消不改旧档、确认保存失败后重试、东四局跨入南一局且重启后仍可出牌、东风局终场排名与真实 SQLite 牌谱。后台测试用 Windows 原生最小化，恢复窗口后用 WebView2 调试协议归还焦点，核对 CPU 复动及中断测试进程后仍能读取原进度。每日何切以 12-11 的四解并列题验证桌内与练习入口、作答、重做和恢复原局。此轮 Android 真机、macOS 与 Windows 安装包待测。
 

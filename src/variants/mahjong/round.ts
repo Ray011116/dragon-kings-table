@@ -3,6 +3,7 @@ import { decisionRules, matchDecisionRules, type DecisionRecord, type DecisionVi
 export type { Move } from './decision-view';
 
 export const seats = [0, 1, 2, 3] as const;
+export const isSeat = (value: unknown): value is Seat => seats.some(seat => seat === value);
 export const matchModes = {
   'east-one': {label:'东一局', winds:0},
   'east': {label:'东风局', winds:1},
@@ -118,11 +119,13 @@ export class Round {
   private humanDecisionCount = 0;
   private finalHandSettlement?: Settlement;
 
-  constructor(initialWall?: string[], readonly mode: MatchMode = 'east-one') {
+  constructor(initialWall?: string[], readonly mode: MatchMode = 'east-one', readonly initialSeat: Seat = 0) {
     if (initialWall !== undefined && !validWall(initialWall)) throw new Error('无效的牌山');
+    if (!isSeat(initialSeat)) throw new Error('无效的起始座位');
     this.engine = new MatchGame(tableRules(mode), matchModes[mode].label);
     this.engine._sync = true;
-    this.engine.kaiju(0);
+    // The engine takes the starting dealer's player ID, while the human is player 0.
+    this.engine.kaiju((4 - initialSeat) % 4);
     this.engine.nextWall = initialWall;
     this.engine.qipai();
     this.startHand();
@@ -167,7 +170,7 @@ export class Round {
     if (this.finalHandSettlement) return this.finalHandSettlement;
     const result = this.result;
     if (result) return {result, scores: this.scores, deposit: this.pot,
-      ...(this.mode === 'east-one' ? {} : {
+      ...(this.mode === 'east-one' && this.initialSeat === 0 ? {} : {
         startScores: [...this.deal.defen], playerSeat: this.humanSeat, handLabel: this.handLabel,
       }),
     };
@@ -180,6 +183,9 @@ export class Round {
   furiten(seat: number) { return !this.engine._neng_rong[seat] }
   moves(seat: number): readonly Move[] { return this.options[seat] ?? [] }
   serialize() {
+    if (this.initialSeat !== 0) {
+      return JSON.stringify({version:3, mode:this.mode, initialSeat:this.initialSeat, hands:this.hands, finished:this.finished});
+    }
     return JSON.stringify(this.mode === 'east-one'
       ? {version:1, ...this.hand}
       : {version:2, mode:this.mode, hands:this.hands, finished:this.finished});
@@ -194,7 +200,7 @@ export class Round {
       deposit: stage === 'current' ? this.pot : this.board.lizhibang * 1000,
       ownHand, doraIndicators: [...this.board.shan.baopai],
       rivers: this.board.he.map(h => [...h._pai]), melds: this.board.shoupai.map(h => [...h._fulou]),
-      ...(this.mode === 'east-one' ? {} : {playerSeat:this.humanSeat, handLabel:this.handLabel}),
+      ...(this.mode === 'east-one' && this.initialSeat === 0 ? {} : {playerSeat:this.humanSeat, handLabel:this.handLabel}),
     };
   }
 
@@ -309,13 +315,18 @@ export class Round {
     if (value.length > 4 * 1024 * 1024) return null;
     try {
       const data = JSON.parse(value);
-      const legacy = data?.version === 1;
-      if (!legacy && (data?.version !== 2 || !isMatchMode(data.mode) || data.mode === 'east-one' ||
-        !Array.isArray(data.hands) || typeof data.finished !== 'boolean')) return null;
+      const version = data?.version;
+      if (version !== 1 && version !== 2 && version !== 3) return null;
+      const legacy = version === 1;
+      const mode = legacy ? 'east-one' : data.mode;
+      if (!isMatchMode(mode) || (version === 2 && mode === 'east-one')) return null;
+      const initialSeat = version === 3 ? data.initialSeat : 0;
+      if (!isSeat(initialSeat) || (version === 3 ? initialSeat === 0 : Object.hasOwn(data, 'initialSeat'))) return null;
+      if (!legacy && (!Array.isArray(data.hands) || typeof data.finished !== 'boolean')) return null;
       const hands = legacy ? [data] : data.hands;
-      if (!hands.length || !hands.every((hand: SavedHand) =>
+      if (!hands.length || (mode === 'east-one' && hands.length !== 1) || !hands.every((hand: SavedHand) =>
         hand && validWall(hand.wall) && Array.isArray(hand.turns) && hand.turns.length <= 256)) return null;
-      const round = new Round(hands[0]!.wall, legacy ? 'east-one' : data.mode);
+      const round = new Round(hands[0]!.wall, mode, initialSeat);
       for (const [index, hand] of (hands as SavedHand[]).entries()) {
         if (index > 0) {
           round.advanceHand(hand.wall);
@@ -328,10 +339,11 @@ export class Round {
           after?.();
         }
       }
-      if (!legacy && data.finished) {
+      if (mode !== 'east-one' && data.finished) {
         round.advanceHand();
         if (!round.finished) return null;
       }
+      if (version === 3 && mode === 'east-one' && data.finished !== round.finished) return null;
       return round;
     } catch { return null }
   }

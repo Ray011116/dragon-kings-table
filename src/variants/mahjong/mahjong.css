@@ -106,6 +106,12 @@
 .mj-table .mj-result p, .mj-table .mj-confirm p, .mj-table .mj-rules p { color: #d5d4c5; margin: 7px 0; font-size: 14px; }
 .mj-table .mj-resume-position { display: flex; gap: 6px 16px; flex-wrap: wrap; }
 .mj-table .mj-resume-position strong { color: var(--mj-gold); }
+.mj-table .mj-start-seat { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 10px; }
+.mj-table .mj-start-seat select {
+  min-height: 44px; padding: 6px 10px; max-width: 100%; border: 1px solid #716953; border-radius: 6px;
+  color: var(--mj-ink); background: #373b32; font: inherit;
+}
+.mj-table .mj-start-seat select:focus-visible { outline: 3px solid #ffd481; outline-offset: 2px; }
 .mj-table .mj-result .mj-indicators { justify-content: flex-start; }
 .mj-table .mj-balances { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 6px; margin-top: 12px; }
 .mj-table .mj-balances div { display: grid; color: #d0d0c0; border-top: 1px solid #656752; padding-top: 6px; font-size: 12px; }
