@@ -6,7 +6,7 @@ import tanukiLicense from "./licenses/tanuki-tsume-shogi.txt?raw";
 import { button, heading } from "./match-ui";
 import { afterMove, enteringKing, moveLabel, sideName, type Move } from "./shogi";
 import {
-  endgames, lessons, puzzles, rules, trainingTitles, type Content, type TrainingRoute,
+  endgames, lessonTopics, lessons, puzzles, rules, trainingTitles, type Content, type TrainingRoute,
 } from "./training-content";
 import type { Training } from "./training";
 
@@ -85,9 +85,17 @@ function listHTML(training: Training, route: TrainingRoute): string {
       }).join("");
   } else if (route === "endgame") {
     body = '<div class="cards">' + endgames.map(item => card(training, item, sideName(item.human) + " · " + item.objective)).join("") + '</div>';
+  } else if (route === "rules") {
+    body = '<div class="cards">' + rules.map(item => card(training, item, item.intro)).join("") + '</div>';
   } else {
-    body = '<div class="cards">' + (route === "rules" ? rules : lessons).map(item => card(training, item, item.intro)).join("") + '</div>';
-    const saved = route === "lessons" ? training.resumableLesson : undefined;
+    body = Object.entries({ ...lessonTopics, other: "其他课程" }).map(([topic, title]) => {
+      const items = lessons.filter(item => (item.topic ?? "other") === topic);
+      if (!items.length) return "";
+      const complete = items.filter(item => training.completed(item)).length;
+      return `<section><h2 class="section-title">${title} <span>${complete} / ${items.length}</span></h2>
+        <div class="cards">${items.map(item => card(training, item, item.intro)).join("")}</div></section>`;
+    }).join("");
+    const saved = training.resumableLesson;
     if (saved) {
       const caption = "继续 " + escapeHTML(saved.content.title) + " · 第 " + (saved.index + 1) + " 步";
       body = '<div class="actions">' + button("training-resume", caption, { primary: true }) + '</div>' + body;

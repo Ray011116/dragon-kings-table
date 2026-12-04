@@ -131,6 +131,13 @@ try {
     await nav(route);
     await wait(async () => await visible(".training-card") === collection.length, route + " curriculum");
     assert.equal(await visible(resumeButton), 0);
+    if (route === "lessons") {
+      for (const [id, topic] of [["tactic-fork", "手筋"], ["opening-mino", "围玉"], ["opening-against-fourth-file", "序盘"]] as const) {
+        const group = await client.evaluate<string>(`document.querySelector('[data-id="${id}"]')
+          ?.closest('section')?.querySelector('h2')?.textContent`);
+        assert(group?.trim().startsWith(topic));
+      }
+    }
     for (const lesson of collection) {
       await choose(lesson.id);
       for (const [index, step] of lesson.steps.entries()) {

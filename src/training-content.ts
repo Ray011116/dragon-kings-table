@@ -39,9 +39,18 @@ export interface LessonStep {
   mistake?: { usi: string; explanation: string };
 }
 
+export const lessonTopics = {
+  tactics: "手筋",
+  castle: "围玉",
+  opening: "序盘",
+  middlegame: "中盘",
+  endgame: "终盘",
+} as const;
+
 export interface Lesson extends Content {
   intro: string;
   steps: readonly LessonStep[];
+  topic?: keyof typeof lessonTopics;
 }
 
 const puzzle = (id: string, plies: Tsume["plies"], title: string, theme: string, initial: string): Tsume =>
@@ -144,6 +153,8 @@ const step = (initial: string, goal: string, accepted: string | readonly string[
   ({ initial, goal, accepted: typeof accepted === "string" ? [accepted] : accepted, explanation, reply });
 const lesson = (id: string, title: string, intro: string, steps: LessonStep[]): Lesson =>
   ({ id, version: contentVersion, title, intro, steps });
+const course = (topic: NonNullable<Lesson["topic"]>, ...details: Parameters<typeof lesson>): Lesson =>
+  ({ ...lesson(...details), topic });
 
 export const rules: readonly Lesson[] = [
   lesson("rule-move", "八种棋子的走法", "棋子的尖端指向前方。轮到你时，点选一枚棋子即可查看可走的格子。", [
@@ -174,24 +185,24 @@ export const rules: readonly Lesson[] = [
 ];
 
 export const lessons: readonly Lesson[] = [
-  lesson("tactic-fork", "両取り · 双攻", "同一手棋同时攻击两枚棋子。先找两条攻击线的交点。", [
+  course("tactics", "tactic-fork", "両取り · 双攻", "同一手棋同时攻击两枚棋子。先找两条攻击线的交点。", [
     step(setup({ "2d": "r", "6d": "s" }, "B"),
       "在两枚敌驹下方打角，让角同时瞄着 2四的飞和 6四的银。", "B*4f",
       "四筋上的角沿两条对角线瞄准了飞与银。如果对方只移走其中一枚，另一枚就可能被吃。"),
   ]),
-  lesson("tactic-skewer", "田楽刺し · 串刺", "当敌玉和一枚大棋子排在同一筋上，可以用香从正面将军。", [
+  course("tactics", "tactic-skewer", "田楽刺し · 串刺", "当敌玉和一枚大棋子排在同一筋上，可以用香从正面将军。", [
     step(diagram({ "9i": "K", "5b": "k", "5a": "r" }, "L"),
       "把香打在五筋上，并与敌玉至少隔一格。", ["L*5d", "L*5e", "L*5f", "L*5g", "L*5h", "L*5i"],
       "敌玉离开五筋后，后面的飞车会暴露在香的攻击线上。"),
   ]),
-  lesson("tactic-pawn", "垂れ歩 · 垂步", "在敌阵前打步，使它下一手推进、升变，并从近距离攻击守备。", [
+  course("tactics", "tactic-pawn", "垂れ歩 · 垂步", "在敌阵前打步，使它下一手推进、升变，并从近距离攻击守备。", [
     step(setup({ "4b": "g" }, "P"), "在四筋打步，让它下一手可以进入敌阵。", "P*4d",
       "4四的步先埋下威胁。例图里，对方这手移开了玉。", "1a2a"),
     step(diagram({ "9i": "K", "2a": "k", "4b": "g", "4d": "P" }),
       "把刚打入的步推进到 4三并升变。", "4d4c+",
       "「と」按金将走法行动，向前威胁 4二的金。实际对局中也要先确认对方能否提前吃掉步。"),
   ]),
-  lesson("tactic-tataki-pawn", "叩步入门", "把持驹里的步打在守备子正前方。先看对方得应付什么，再想它应手之后，你能得到什么。", [
+  course("tactics", "tactic-tataki-pawn", "叩步入门", "把持驹里的步打在守备子正前方。先看对方得应付什么，再想它应手之后，你能得到什么。", [
     {
       ...step(diagram({ "9i": "K", "1a": "k", "5c": "g", "4c": "n", "1f": "B" }, "P"),
         "1六的角能吃 4三桂，但 5三金守着桂。用持驹里的步，直接威胁这枚金。", "P*5d",
@@ -202,7 +213,7 @@ export const lessons: readonly Lesson[] = [
       "金已移到 5四。现在用 1六的角吃掉 4三的桂，进敌阵时也可以选择升变。", ["1f4c+", "1f4c"],
       "桂已到手。5四金不能斜向后走到 4三吃角。这一手叩步用掉了一枚步，换来了吃桂的机会。"),
   ]),
-  lesson("tactic-pawn-renda", "连打步入门",
+  course("tactics", "tactic-pawn-renda", "连打步入门",
     "手里有两枚步，二筋也没有自己的未升变步。先用一枚步逼飞车应手，再用第二枚截住飞车，争取时间救另一边受攻的银。", [
     {
       ...step(setup({ "2a": "r", "7d": "b", "4e": "B", "5f": "+p", "4g": "S", "2h": "G" }, "2P"),
@@ -217,7 +228,7 @@ export const lessons: readonly Lesson[] = [
       "二筋的金脱离了飞车的攻击。用争取到的一手，把 4七银移到后手棋子打不到的格子。", ["4g3h", "4g3f", "4g5h"],
       "银也脱险了。实战先数清持驹的步，并确认第一枚被取掉后，第二枚能合法打入且有子力保护。对手一旦换了应法，要按新局面重新判断。"),
   ]),
-  lesson("tactic-interpose", "合驹解王手", "先看王手是沿直线打来，还是由桂马跳过来的。两种王手的解法不同。", [
+  course("tactics", "tactic-interpose", "合驹解王手", "先看王手是沿直线打来，还是由桂马跳过来的。两种王手的解法不同。", [
     step(diagram({ "5i": "K", "5c": "r", "1a": "k" }, "G"),
       "对方飞车沿五筋王手。从持驹打入一枚金，挡在飞车和玉之间。",
       ["G*5d", "G*5e", "G*5f", "G*5g", "G*5h"],
@@ -227,7 +238,7 @@ export const lessons: readonly Lesson[] = [
       "4h4g",
       "桂马能越过中间的格子，打入持驹挡不住它。吃掉正在攻击的桂马，就能在玉留在原位的情况下解围。"),
   ]),
-  lesson("opening-mino", "美浓围入门", "先手飞车已移到六筋。接着把玉安置在右侧，用金银围出基本美浓。", [
+  course("castle", "opening-mino", "美浓围入门", "先手飞车已移到六筋。接着把玉安置在右侧，用金银围出基本美浓。", [
     step("lns2gsnl/1r2gk1b1/p1pppp1pp/6p2/1p7/2PP5/PP2PPPPP/1B1R2K2/LNSG1GSNL b - 1",
       "把 3八的玉向右移到 2八。", "3h2h",
       "玉从中央移到右侧，飞车留在左侧。3八也腾给了守备的银。", "4b3b"),
@@ -238,7 +249,7 @@ export const lessons: readonly Lesson[] = [
       "让 6九的金斜向前走到 5八，保留 4九的金。", "6i5h",
       "5八的金补住靠中央的一侧。记住基本形：2八玉、3八银、4九金、5八金。实战遭遇急攻时，应先处理眼前的威胁。"),
   ]),
-  lesson("opening-high-mino", "高美浓围入门",
+  course("castle", "opening-high-mino", "高美浓围入门",
     "从已经成形的美浓围开始。先练局面平稳时怎样把守备向上加厚，再换到一个需要先挡攻势的例图。", [
     step("lns2gsnl/1r2g1kb1/p2p1p1pp/2p1p1p2/1p7/2PP5/PP2PPPPP/1B1RG1SK1/LNS2G1NL b - 1",
       "2八玉、3八银、4九金和 5八金已组成美浓围。把 4七的步向前走，给金腾出一格。", "4g4f",
@@ -260,7 +271,7 @@ export const lessons: readonly Lesson[] = [
       mistake: { usi: "5g5f", explanation: "5六步可以走，但没有挡住 5五角。后手打 3六桂就是王手，3七步若去吃桂，角线会直通自己的玉。" },
     },
   ]),
-  lesson("opening-against-fourth-file", "对四间飞车的序盘入门",
+  course("opening", "opening-against-fourth-file", "对四间飞车的序盘入门",
     "你执先手，飞车留在 2八。后手已把飞车从 8二移到 4二，这是后手四间飞车。跟着一条教学路线布阵，再比较急战和持久战的选择。", [
     step("lnsgkgsnl/5r1b1/ppppp2pp/5pp2/9/2P4P1/PP1PPPP1P/1B3S1R1/LNSGKG1NL b - 1",
       "把 5九的玉向左前方移到 6八。", "5i6h",
@@ -275,7 +286,7 @@ export const lessons: readonly Lesson[] = [
       "这一例先加固守备。把 8八的角移到 7七，给玉让出 8八。", "8h7g",
       "7七角是继续围玉的一种走法。若先走 4六步，也可准备 4五步急战。后手可走 8二玉继续布阵，也可先推 4五步打开 3三角的斜线。遇到后一种应手，先确认角交换的后果。"),
   ]),
-  lesson("opening-boat", "舟围入门",
+  course("castle", "opening-boat", "舟围入门",
     "先执居飞车对后手三间飞车，三步搭好舟围。最后换执后手，亲自试一手从玉头附近打进来的攻法。", [
     step("lns1kgsnl/4g1rb1/ppppp2pp/5pp2/9/2P1P2P1/PP1P1PP1P/1B3S1R1/LNSGKG1NL b - 1",
       "后手飞车已移到 3二。你把 5九的玉移到 6八，飞车留在 2八。", "5i6h",
