@@ -29,13 +29,14 @@ function databaseSnapshot(path: string) {
 
 const original = archive ? databaseSnapshot(dbFile) : undefined;
 if (original) assert.equal(original.version, 1);
-const port = await openPort();
+let port = await openPort();
 const start = () => spawnPreview(executable, evidence, port);
 let app = start();
 let client: Awaited<ReturnType<typeof connectToApp>>;
 const action = (name: string) => client.click(`[data-action="${name}"]`);
 const nav = (route: string) => client.click(`nav [data-route="${route}"]`);
 const choose = (id: string) => client.click(`[data-action="training-open"][data-id="${id}"]`);
+const resumeButton = '[data-action="training-resume"]';
 const visible = (selector: string) => Boolean(client) && client.count(selector);
 const completed = () => client.evaluate<string[]>('window.__TAURI_INTERNALS__.invoke("practice_progress")');
 const hasProgress = (item: Content) => wait(async () => (await completed()).includes(item.id + "@" + item.version), item.id + " progress");
@@ -57,7 +58,7 @@ async function screenshot(name: string) {
 const watchdog = setTimeout(() => {
   app.kill();
   throw new Error("P3 Windows smoke test exceeded time limit");
-}, 120_000);
+}, 180_000);
 
 try {
   client = await connectToApp(port);
@@ -129,6 +130,7 @@ try {
   for (const [route, collection] of [["rules", rules], ["lessons", lessons]] as const) {
     await nav(route);
     await wait(async () => await visible(".training-card") === collection.length, route + " curriculum");
+    assert.equal(await visible(resumeButton), 0);
     for (const lesson of collection) {
       await choose(lesson.id);
       for (const [index, step] of lesson.steps.entries()) {
@@ -216,10 +218,32 @@ try {
     }
     await action("training-back");
   }
+  const continuingLesson = lessons.find(lesson => lesson.id === "opening-mino")!;
+  await nav("lessons");
+  await choose(continuingLesson.id);
+  const opening = continuingLesson.steps[0]!;
+  await play(findLegalMove(readPosition(opening.initial), "3h4h")!);
+  await notice("这一步可以走");
+  await action("training-back");
+  await wait(async () => (await client.text(resumeButton))?.includes("第 1 步"), "wrong move keeps the first checkpoint");
+  await action("training-resume");
+  await play(findLegalMove(readPosition(opening.initial), opening.accepted[0]!)!);
+  await notice(opening.explanation);
+  await action("training-back");
+  await wait(async () => (await client.text(resumeButton))?.includes("第 2 步"), "first correct move saves the next checkpoint");
   await nav("daily");
   await wait(() => client.count('[data-action="daily-start"]:enabled, [data-action="daily-load"]'), "daily puzzle entry");
   await closeWindow(app);
   client.ws.close();
+  await wait(async () => {
+    try {
+      await fetch("http://127.0.0.1:" + port + "/json/list");
+      return false;
+    } catch {
+      return true;
+    }
+  }, "first WebView2 debugger closes");
+  port = await openPort();
   app = start();
   client = await connectToApp(port);
   await client.call("Emulation.setFocusEmulationEnabled", { enabled: true });
@@ -229,6 +253,18 @@ try {
     await nav(route);
     await wait(async () => await client.count(".training-card .card-meta") === count, route + " badges after restart");
   }
+  await nav("lessons");
+  await wait(async () => (await client.text(resumeButton))?.includes(continuingLesson.title), "checkpoint survives restart");
+  await action("training-resume");
+  await wait(async () => (await client.text(".training-detail h2"))?.includes("第 2 / 3 步"), "resume at second step");
+  for (const [index, step] of continuingLesson.steps.entries()) {
+    if (index === 0) continue;
+    await play(findLegalMove(readPosition(step.initial), step.accepted[0]!)!);
+    await notice(step.explanation);
+    if (index + 1 < continuingLesson.steps.length) await action("training-step");
+  }
+  await action("training-back");
+  assert.equal(await visible(resumeButton), 0);
   const oldGames = original?.games.map(raw => JSON.parse(String(raw)) as Game) ?? [];
   const ongoing = oldGames.find(game => !game.result);
   if (ongoing) {

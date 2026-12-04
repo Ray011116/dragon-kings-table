@@ -87,6 +87,11 @@ function listHTML(training: Training, route: TrainingRoute): string {
     body = '<div class="cards">' + endgames.map(item => card(training, item, sideName(item.human) + " · " + item.objective)).join("") + '</div>';
   } else {
     body = '<div class="cards">' + (route === "rules" ? rules : lessons).map(item => card(training, item, item.intro)).join("") + '</div>';
+    const saved = route === "lessons" ? training.resumableLesson : undefined;
+    if (saved) {
+      const caption = "继续 " + escapeHTML(saved.content.title) + " · 第 " + (saved.index + 1) + " 步";
+      body = '<div class="actions">' + button("training-resume", caption, { primary: true }) + '</div>' + body;
+    }
   }
   const error = training.progressError ? `<div class="notice" role="alert">${escapeHTML(training.progressError)}
     ${button("training-load", "重新读取")}</div>` : "";

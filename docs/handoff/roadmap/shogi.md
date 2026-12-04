@@ -20,6 +20,17 @@ pnpm exec tsx scripts/shogi-game-analysis-android-smoke.ts <adb> <模拟器序�
 
 阶段 1 的逐手评分探针和第 2 批的桌面整局复盘都已在 Windows 上通过真实 YaneuraOu 验证。后续顺序见[总计划](README.md)。
 
+## 将棋教程续练
+
+在「练习 → 将棋教程」打开课程后，列表顶部会显示「继续」按钮、课程名和下一步。答对一步即记录下一道待完成步骤，答错时保留当前步。过完最后一步后清除续练入口，课程完成徽标仍由既有 SQLite 进度管理。再次从课程卡打开可从头练。续练位置按课程 ID、版本和步号保存在本机 WebView。
+
+Windows 11 x64 调试 EXE 的 WebView2 断网回归验证了美浓围答错后仍在第一步、答对后退出、彻底关窗与重启后继续第二步、完成后清除续练入口。回归也走完内置 12 门课的 33 步、30 道诘将棋和 5 道残局，43 条完成记录在重启后可读。全仓 322 项测试通过。Android 和 macOS 原生续练待验。
+
+```powershell
+pnpm tauri build --debug --no-bundle
+pnpm exec tsx scripts/p3-windows-smoke.ts <有引擎资源的EXE>
+```
+
 ## 叩步入门
 
 从「练习 → 将棋教程 → 叩步入门」进入。在原创局部例图里，先用持驹的步打 5四，直接威胁守桂的 5三金。本课固定示范后手用金吃步，玩家接着用 1六角吃 4三桂，可自行选择升变。若把步打在 5五，会停在原步并解释 4三桂为何能先跳过来吃步。讲解也给出后手改走 3五桂时，先手可用步吃金的变化。[中仓彰子的叩步讲解](https://www.i-tsu-tsu.co.jp/blog/mochigoma/) · [日本将棋联盟对局规则](https://www.shogi.or.jp/match/taikyoku_rules/)

@@ -1384,6 +1384,12 @@ root.addEventListener("click", event => {
       replay?.flip();
       draw();
       break;
+    case "training-resume":
+      if (route === "lessons") {
+        clearSelection();
+        training.resumeLesson();
+      }
+      break;
     case "training-open":
     case "training-retry": {
       if (route === "tsume" && action === "training-retry" && training.reviewingMistakes) {

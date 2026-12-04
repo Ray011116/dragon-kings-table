@@ -67,6 +67,24 @@ interface EndgameSession extends Practice {
 export type TrainingSession = PuzzleSession | LessonSession | EndgameSession;
 const key = (content: Content) => content.id + "@" + content.version;
 const entries = { tsume: puzzles, endgame: endgames, rules, lessons };
+const lessonCheckpointKey = "dkt.shogi.lesson-checkpoint.v1";
+
+interface LessonCheckpoint {
+  content: Lesson;
+  index: number;
+}
+
+function readLessonCheckpoint(): LessonCheckpoint | undefined {
+  try {
+    const saved = JSON.parse(localStorage.getItem(lessonCheckpointKey) ?? "null");
+    const content = lessons.find(item => item.id === saved?.id && item.version === saved.version);
+    if (content && Number.isInteger(saved.index) && saved.index >= 0 && saved.index < content.steps.length) {
+      return { content, index: saved.index };
+    }
+  } catch {
+    // A storage error should not prevent opening a lesson.
+  }
+}
 
 export class Training {
   session?: TrainingSession;
@@ -78,6 +96,7 @@ export class Training {
   private hintPending = false;
   private puzzlePreview?: Frame;
   private finishMotion?: () => void;
+  private checkpoint = readLessonCheckpoint();
   private readonly progress = new Set<string>();
   private readonly pending = new Map<string, Content>();
   private writing?: Promise<boolean>;
@@ -115,6 +134,7 @@ export class Training {
   }
 
   completed(content: Content): boolean { return this.progress.has(key(content)); }
+  get resumableLesson(): LessonCheckpoint | undefined { return this.checkpoint; }
 
   async loadProgress() {
     this.progressError = "";
@@ -161,14 +181,41 @@ export class Training {
       this.session = { kind: "tsume", content, position: readPosition(content.initial),
         bottom: BLACK, used: 0, complete: false, message: "" };
     } else if ("steps" in content) {
-      this.session = { kind: "lesson", content, index: 0, passed: false,
-        position: readPosition(content.steps[0]!.initial), bottom: BLACK, message: "" };
+      this.startLesson(content, 0);
+      if (route === "lessons") this.saveLessonCheckpoint({ content, index: 0 });
     } else {
       const game = createGame({ mode: "cpu", human: content.human, level: content.level, timed: false }, content.initial);
       this.session = { kind: "endgame", content, game, position: positionOf(game), bottom: content.human, message: "" };
       void this.playCpu();
     }
     this.changed();
+  }
+
+  resumeLesson() {
+    const checkpoint = this.checkpoint;
+    if (!checkpoint) return;
+    this.leave();
+    this.startLesson(checkpoint.content, checkpoint.index);
+    this.changed();
+  }
+
+  private startLesson(content: Lesson, index: number) {
+    this.session = { kind: "lesson", content, index, passed: false,
+      position: readPosition(content.steps[index]!.initial), bottom: BLACK, message: "" };
+  }
+
+  private saveLessonCheckpoint(checkpoint?: LessonCheckpoint) {
+    this.checkpoint = checkpoint;
+    try {
+      if (checkpoint) {
+        const { content, index } = checkpoint;
+        localStorage.setItem(lessonCheckpointKey, JSON.stringify({ id: content.id, version: content.version, index }));
+      } else {
+        localStorage.removeItem(lessonCheckpointKey);
+      }
+    } catch {
+      // The in-memory checkpoint remains available until the app closes.
+    }
   }
 
   openDaily(daily: DailyChallenge) {
@@ -291,7 +338,12 @@ export class Training {
         current.position = afterMove(current.position, reply);
         current.last = reply;
       }
-      if (current.index + 1 === current.content.steps.length) this.complete(current.content);
+      const nextIndex = current.index + 1;
+      const finished = nextIndex === current.content.steps.length;
+      if (lessons.includes(current.content)) {
+        this.saveLessonCheckpoint(finished ? undefined : { content: current.content, index: nextIndex });
+      }
+      if (finished) this.complete(current.content);
     }
     this.changed();
   }
