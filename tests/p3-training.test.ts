@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { countNotExistingPieces } from "tsshogi";
 import { commitMove, createGame, findLegalMove, positionOf } from "../src/game";
-import { BLACK, WHITE, InitialPositionSFEN, Square, afterMove, handTypes, legalMoves, readPosition, type Position } from "../src/shogi";
+import { BLACK, WHITE, InitialPositionSFEN, Square, afterMove, handTypes, legalMoves, movesFrom, readPosition, type Position } from "../src/shogi";
 import { endgames, lessons, puzzles, rules } from "../src/training-content";
 import { analyzeMate, analyzePuzzleReply } from "../src/tsume";
 
@@ -187,6 +187,53 @@ test("tataki pawn draws the gold away from the knight and a distant drop loses t
   const retreatingKnight = play(challenge, "4c3e");
   const gainedGold = play(retreatingKnight, "5d5c+");
   assert.equal(gainedGold.hand(BLACK).count("gold"), 1);
+});
+
+test("consecutive pawn drops divert the rook and preserve a turn to save the silver", () => {
+  const lesson = lessons.find(item => item.id === "tactic-pawn-renda")!;
+  const [first, second, escape] = lesson.steps;
+  assert.equal(lesson.steps.length, 3);
+  assert(first?.reply && first.mistake && second?.reply && escape);
+  const play = (position: Position, usi: string) => {
+    const move = findLegalMove(position, usi);
+    assert(move, usi);
+    return afterMove(position, move);
+  };
+  const original = readPosition(first.initial);
+  const gold = new Square(2, 8);
+  const silver = new Square(4, 7);
+  assert.equal(original.hand(BLACK).count("pawn"), 2);
+  assert(original.board.hasPower(gold, WHITE));
+  assert(original.board.hasPower(silver, WHITE));
+  const tooEarly = play(original, first.mistake.usi);
+  assert.equal(findLegalMove(tooEarly, "5f4g")?.capturedPieceType, "silver");
+
+  const strike = play(original, first.accepted[0]!);
+  const ignoresPawn = play(strike, "5f4g");
+  assert.equal(findLegalMove(ignoresPawn, "2b2a+")?.capturedPieceType, "rook");
+  assert.equal(findLegalMove(ignoresPawn, "2b2a"), undefined);
+  const sidestep = play(strike, "2a3a");
+  assert.equal(sidestep.hand(BLACK).count("pawn"), 1);
+  assert.equal(findLegalMove(sidestep, second.accepted[0]!), undefined, "the first pawn still on the file makes a second drop illegal");
+  const firstReply = play(strike, first.reply);
+  assert.equal(firstReply.sfen, second.initial);
+  assert.equal(firstReply.hand(BLACK).count("pawn"), 1);
+  assert(firstReply.board.hasPower(gold, WHITE));
+
+  const block = play(firstReply, second.accepted[0]!);
+  assert.equal(block.hand(BLACK).count("pawn"), 0);
+  assert(!block.board.hasPower(gold, WHITE));
+  const rookTakesAgain = play(block, "2b2c");
+  for (const usi of ["4e2c", "4e2c+"]) {
+    assert.equal(play(rookTakesAgain, usi).hand(BLACK).count("rook"), 1);
+  }
+  const rookLeaves = play(block, second.reply);
+  assert.equal(rookLeaves.sfen, escape.initial);
+  assert(rookLeaves.board.hasPower(silver, WHITE));
+  const safe = movesFrom(rookLeaves, silver)
+    .filter(move => !afterMove(rookLeaves, move).board.hasPower(move.to, WHITE))
+    .map(move => move.usi).sort();
+  assert.deepEqual(safe, [...escape.accepted].sort());
 });
 
 test("mate search limit is distinguishable from a wrong move", () => {
