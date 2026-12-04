@@ -1,5 +1,13 @@
 # Android 验证交接
 
+## 基础对弈模拟器回归
+
+2026-12-04，基线 `9ce7c5f`。Android 17、x86_64 模拟器通过系统 ARM64 转译运行调试 APK，WebView 411 × 914 CSS px。标准包 SHA-256 为 `78c7d5d20fe1addf6d41e563c1feb6961d8ee50a05fb8d71e51c52ac40d0f93d`，大小 234,678,658 字节。通过只读模拟器会话安装并模拟 WebView 离线。
+
+- 围棋验证 13 路人机、悔棋后暂停、显式继续和 SQLite 棋谱。国际象棋、中国象棋、将棋也验证人机撤回一手后显式继续。
+- 日麻验证三种赛制的选择入口、半庄开局和每日何切作答。手机真机、正式升级与原生棋类引擎性能仍待单独复验。
+- [回归脚本](../../scripts/five-table-android-smoke.ts)使用独立测试档案，自清空的调试应用或独立 QA 包启动。命令参数依次为 adb 路径、设备序列号、包名和可选 Activity。
+
 ## 五棋桌真机验收
 
 2026-12-04，PNM-AN10、ARM64，竖屏 WebView 为 360 × 806 CSS px，应用提交 `1b3ef83`，独立 Debug QA 包 `com.ray011116.dragon_kings_table.qa`。使用 USB 串行验收，WebView 模拟离线。

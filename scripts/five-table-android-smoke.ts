@@ -153,11 +153,22 @@ try {
   back();
   await page("home", "go");
   await openMode("go", "variant-cpu");
+  await web!.evaluate(`(() => {
+    const size = document.querySelector('[data-go-cpu-size]');
+    size.value = '13';
+    size.dispatchEvent(new Event('change', {bubbles: true}));
+  })()`);
   await tap('[data-go-cmd="start-cpu"]');
-  await tap('.go-cpu [data-go-point="40"]');
+  assert.equal(await web!.count('.go-cpu [data-go-point]'), 169);
+  await tap('.go-cpu [data-go-point="84"]');
   await wait(async () => await web!.count(".go-cpu .go-stone") === 2, "Go computer places a stone");
   await matchText(".go-cpu .go-status", /轮到你/, "Go computer reply");
   await matchText(".go-cpu", /基础电脑/, "Android Go opponent");
+  await tap('[data-go-cmd="undo-cpu"]');
+  await wait(async () => await web!.count(".go-cpu .go-stone") === 1, "Go undo removes one move");
+  await matchText(".go-cpu .go-status", /电脑落子已暂停/, "Go undo pauses the computer");
+  await tap('[data-go-cmd="continue-cpu"]');
+  await wait(async () => await web!.count(".go-cpu .go-stone") === 2, "Go computer resumes after undo");
   await tap('[data-go-cmd="save-cpu"]');
   await matchText("[data-go-cpu-feedback]", /已保存/, "Go computer match archived");
   await tap('[data-record-tool="library"]');
@@ -184,6 +195,11 @@ try {
   await tap('.ch-cpu [data-chess-square="e4"]');
   await wait(() => visible('[data-chess-cpu-action="seek-2"]'), "chess computer reply");
   await matchText(".ch-cpu", /基础电脑/, "Android chess opponent");
+  await tap('[data-chess-cpu-action="undo"]');
+  await matchText("[data-chess-cpu-status]", /已暂停/, "chess undo pauses the computer");
+  assert.equal(await web!.count('[data-chess-cpu-action="seek-2"]'), 0);
+  await tap('[data-chess-cpu-action="pause"]');
+  await wait(() => visible('[data-chess-cpu-action="seek-2"]'), "chess computer resumes after undo");
   console.log("Android chess lesson, local move and offline computer passed.");
 
   await switchDesk("xiangqi");
@@ -200,19 +216,34 @@ try {
   await tap('.xq-cpu [data-xq-point="45"]');
   await matchText(".xq-cpu .xq-round", /2 手/, "Xiangqi computer reply");
   await matchText("[data-xq-cpu-source]", /基础电脑/, "Android Xiangqi opponent");
+  await tap('[data-xq-cpu="undo"]');
+  await matchText(".xq-cpu .xq-round", /1 手/, "Xiangqi undo removes one move");
+  await tap('[data-xq-cpu="continue"]');
+  await matchText(".xq-cpu .xq-round", /2 手/, "Xiangqi computer resumes after undo");
   console.log("Android Xiangqi lesson, local move and offline computer passed.");
 
   await switchDesk("mahjong");
   assert.equal(await web!.count('main .desk-cards [data-action="navigate"]'), 1);
   assert.equal(await web!.text('main .desk-cards [data-route="variant-play"] strong'), "人机对弈");
   await openRules("mahjong", ".mj-practice-heading");
+  await tap('.desk-bottom [data-route="practice"]');
+  await tap('main [data-route="variant-daily-discard"]');
+  await matchText(".mj-practice-heading h1", /每日何切/, "Android daily discard");
+  await tap('[data-mj-practice^="tile:"]');
+  await wait(() => visible(".mj-practice-answer"), "daily discard answer");
+  await tap('[data-mj-practice="back"]');
+  await page("practice", "mahjong");
+  await tap('.desk-bottom [data-route="home"]');
   await openMode("mahjong", "variant-play");
   const mahjongSnapshot = () => web!.evaluate<string | null>('localStorage.getItem("dragon-kings-table.variant.mahjong")');
-  if (await mahjongSnapshot() === null) await tap('[data-mj="start:east-one"]');
+  if (await mahjongSnapshot() !== null) await tap('[data-mj="new"]');
+  await wait(async () => await web!.count('[data-mj^="start:"]') === 3, "three Mahjong formats");
+  await tap('[data-mj="start:south"]');
   const deal = await wait(mahjongSnapshot, "initial Mahjong deal saved");
+  assert.equal(JSON.parse(deal).mode, "south");
   await tap('button[data-mj^="discard:"]:enabled');
   await wait(async () => await mahjongSnapshot() !== deal, "Mahjong discard saved");
-  console.log("Android riichi lesson and CPU hand passed.");
+  console.log("Android riichi lesson, daily discard, three formats and CPU half-game deal passed.");
 
   await switchDesk("shogi");
   await tap('main [data-route="cpu"]');
@@ -220,6 +251,10 @@ try {
   await tap(`[data-action="square"][data-index="${new Square(7, 7).index}"]`);
   await tap(`[data-action="square"][data-index="${new Square(7, 6).index}"]`);
   await matchText(".score", /2 手/, "shogi computer reply");
+  await tap('[data-action="match-undo"]');
+  await matchText(".score", /1 手/, "shogi undo removes one move");
+  await tap('[data-action="resume"]');
+  await matchText(".score", /2 手/, "shogi computer resumes after undo");
   back();
   await page("home", "shogi");
   await tap('.desk-bottom [data-route="practice"]');
