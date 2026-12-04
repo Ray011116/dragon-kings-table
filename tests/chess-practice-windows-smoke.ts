@@ -98,6 +98,23 @@ try {
   assert.match((await text(practice + " [data-practice-answer]"))!, /Rae1、Rhe1.*会暴露黑王/s);
 
   await choose(5);
+  await move("a1", "a5", practice);
+  assert.match((await text(feedback))!, /Ra5\+.*Kd6.*吃不到后/);
+  await action("retry");
+  await move("a1", "e1", practice);
+  assert.match((await text(feedback))!, /Re1\+.*达成/);
+  await action("demo");
+  await action("demo-next");
+  assert.match((await text(feedback))!, /Re1\+/);
+  await action("demo-next");
+  assert.match(await cellLabel("d6"), /黑方王/);
+  await action("demo-next");
+  assert.match((await text(demoConclusion))!, /Rxe8.*吃掉黑后/);
+  assert.match(await cellLabel("e8"), /白方车/);
+  await action("demo-exit");
+  assert.match((await text(feedback))!, /Re1\+.*达成/);
+
+  await choose(6);
   await move("e5", "d5", practice);
   assert.match((await text(feedback))!, /Kd5.*Kd7.*对王/);
   await action("retry");
@@ -120,7 +137,7 @@ try {
   await action("demo-exit");
   assert.match((await text(feedback))!, /Kd6.*达成/);
 
-  await choose(6);
+  await choose(7);
   assert.match((await text(feedback))!, /黑方行棋/);
   await move("e8", "d7", practice);
   assert.match((await text(feedback))!, /Kd7.*Kf6.*关键格/);
@@ -150,7 +167,7 @@ try {
   await click('[data-chess-cmd="branch"]');
   await move("c7", "c5");
   await open();
-  await choose(6);
+  await choose(7);
   await action("demo");
   await action("demo-next");
   await action("close");
@@ -160,7 +177,7 @@ try {
   assert.match((await text(".ch-status"))!, /第 2 手/);
   assert.equal(await evaluate(slot), current);
   await closeWindow(app);
-  console.log("PASS: seven offline exercises, king-and-pawn mistakes, opposition, promotion and stalemate, 360px viewport, live and archived state isolation");
+  console.log("PASS: eight offline exercises, skewer and king-and-pawn demonstrations, 360px viewport, live and archived state isolation");
 } finally {
   browser?.ws.close();
   if (app.exitCode === null) app.kill();

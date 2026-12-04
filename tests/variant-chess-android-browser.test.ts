@@ -386,6 +386,32 @@ void (async () => { try {
   flip();
   eq(get(".ch-analysis-result"), trialAnalysis, "completed trial result survives the flip");
   eq(searches.length, trialSearch + 1, "trial flips do not restart analysis");
+  cmd("practice");
+  const practice = "dialog.ch-practice[open] ";
+  const exercises = get(practice + "[data-practice-exercise]");
+  const skewer = [...exercises.options].find(option => option.textContent.includes("串击"));
+  eq(exercises.options[skewer.index - 1].textContent.includes("牵制"), true, "skewer follows the pin");
+  exercises.value = skewer.value;
+  exercises.dispatchEvent(new Event("change", { bubbles: true }));
+  const exerciseAction = action => click(practice + '[data-practice="' + action + '"]');
+  const exerciseMove = (from, to) => [from, to].forEach(square => click(practice + '[data-chess-square="' + square + '"]'));
+  const exerciseFeedback = () => get(practice + "[data-practice-feedback]").textContent;
+  exerciseMove("a1", "a5");
+  eq(exerciseFeedback().includes("Kd6 后，白车下一手吃不到后"), true, "sideways check gives a refutation");
+  exerciseAction("retry");
+  exerciseMove("a1", "e1");
+  eq(exerciseFeedback().includes("Re1+ · 达成目标"), true, "skewer counts as a solution");
+  exerciseAction("demo");
+  for (let ply = 0; ply < 3; ply++) exerciseAction("demo-next");
+  eq(get(practice + "[data-practice-demo-conclusion]").textContent.includes("Rxe8"), true, "demonstration takes the queen");
+  exerciseAction("demo-exit");
+  eq(exerciseFeedback().includes("Re1+ · 达成目标"), true, "leaving the demonstration restores the answer");
+  exerciseAction("close");
+  await until(() => !get("dialog.ch-practice"), "return from the exercise");
+  eq(cell("g1").ariaPressed, "true", "skewer exercise leaves trial selection intact");
+  eq(currentPly(), "2", "skewer exercise leaves the archive cursor intact");
+  eq(saved, activeBeforeCopy, "skewer exercise leaves the active match intact");
+  eq(searches.length, trialSearch + 1, "skewer exercise uses no engine");
   unmount();
   output.dataset.result = "pass";
 } catch (error) {
@@ -394,7 +420,7 @@ void (async () => { try {
 } })();
 `;
 
-test("chess replay board flip, keyboard shortcuts and PGN, with controlled Android Stockfish IPC", { skip: !browser, timeout: 25000 }, async () => {
+test("chess replay, PGN and offline skewer exercise with controlled Android Stockfish IPC", { skip: !browser, timeout: 25000 }, async () => {
   const entry = "virtual:chess-android-smoke";
   const result = await build({
     configFile: false, logLevel: "silent",

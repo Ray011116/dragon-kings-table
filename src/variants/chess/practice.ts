@@ -11,12 +11,17 @@ interface ExerciseText {
   misses?: Readonly<Partial<Record<string, string>>>;
 }
 
+interface Demonstration {
+  moves: readonly string[];
+  guide: string;
+  conclusion: string;
+}
+
 export type Exercise = ExerciseText & (
   { goal: "mate" | "promote" | "castle" | "en-passant" | "promotion" } |
   { goal: "fork" | "pin"; target: Square } |
-  { goal: "king-pawn"; answers: readonly string[]; demonstration: {
-    moves: readonly string[]; guide: string; conclusion: string;
-  } }
+  { goal: "skewer"; target: Square; demonstration: Demonstration } |
+  { goal: "king-pawn"; answers: readonly string[]; demonstration: Demonstration }
 );
 
 const kingPawnLayout = "4k3/8/8/4K3/4P3/8/8/8";
@@ -67,6 +72,21 @@ export const exercises: readonly Exercise[] = [
     misses: { a1a7: "白车在 a7 攻击黑马，但黑王在 e8。车、马、王没有排成一线，黑马可以跳到 c6。" },
   },
   {
+    title: "战术 · 车串击黑王与黑后",
+    fen: "4q3/8/8/4k3/8/8/8/R5K1 w - - 0 1",
+    goal: "skewer",
+    target: "e8",
+    instruction: "白方先走。用车沿同一条线将军，赶开 e5 黑王，再吃它身后的 e8 黑后。请试第一手。",
+    hint: "从第 1 横线找一个车着，让白车、e5 黑王和 e8 黑后依次排成一线。",
+    explanation: "Re1+ 把白车、黑王和黑后串在 e 线上。牵制时王在后面，前面的棋子不能离开攻击线。这里是串击，白车直接将军，处在前面的黑王只能让开，白车下一手就能吃后。",
+    misses: { a1a5: "Ra5+ 也能将军，但黑后在 e8，和车、王不在同一条线上。黑王走 Kd6 后，白车下一手吃不到后。" },
+    demonstration: {
+      moves: ["a1e1", "e5d6", "e1e8"],
+      guide: "先用 Re1+ 将军。这里选 Kd6 示范黑王应将，其余合法应将也都挡不住白车吃后。",
+      conclusion: "黑王离开 e 线后，白车走 Rxe8 吃掉黑后。",
+    },
+  },
+  {
     title: "残局 · 王兵对王（白先例胜）",
     fen: kingPawnLayout + " w - - 0 1",
     goal: "king-pawn",
@@ -98,15 +118,31 @@ export const exercises: readonly Exercise[] = [
   },
 ];
 
+function forcesQueenCapture(position: Chess, from: Square, target: Square): boolean {
+  const replies = position.moves({ verbose: true });
+  return replies.length > 0 && replies.every(reply => new Chess(reply.after).moves({ square: from, verbose: true })
+    .some(capture => capture.to === target && capture.captured === "q"));
+}
+
 function winsQueenWithFork(position: Chess, move: Move, target: Square): boolean {
   const opponent = position.turn();
   const queen = position.get(target);
   if (move.piece !== "n" || queen?.type !== "q" || queen.color !== opponent) return false;
   const king = position.findPiece({ type: "k", color: opponent })[0]!;
   if (!position.attackers(king, move.color).includes(move.to) || !position.attackers(target, move.color).includes(move.to)) return false;
-  const replies = position.moves({ verbose: true });
-  return replies.length > 0 && replies.every(reply => new Chess(reply.after).moves({ square: move.to, verbose: true })
-    .some(capture => capture.to === target && capture.captured === "q"));
+  return forcesQueenCapture(position, move.to, target);
+}
+
+function winsQueenWithSkewer(position: Chess, move: Move, target: Square): boolean {
+  const opponent = position.turn();
+  const queen = position.get(target);
+  if (move.piece !== "r" || queen?.type !== "q" || queen.color !== opponent) return false;
+  const king = position.findPiece({ type: "k", color: opponent })[0]!;
+  if (!position.attackers(king, move.color).includes(move.to) ||
+      position.attackers(target, move.color).includes(move.to)) return false;
+  const opened = new Chess(move.after);
+  opened.remove(king);
+  return opened.attackers(target, move.color).includes(move.to) && forcesQueenCapture(position, move.to, target);
 }
 
 function pinsKnightToKing(position: Chess, move: Move, target: Square): boolean {
@@ -127,6 +163,7 @@ function meetsGoal(exercise: Exercise, move: Move, position: Chess): boolean {
   if (exercise.goal === "promotion") return move.isPromotion();
   if (exercise.goal === "fork") return winsQueenWithFork(position, move, exercise.target);
   if (exercise.goal === "pin") return pinsKnightToKing(position, move, exercise.target);
+  if (exercise.goal === "skewer") return winsQueenWithSkewer(position, move, exercise.target);
   if (exercise.goal === "king-pawn") return exercise.answers.includes(move.lan);
   return (move.promotion === "q" || move.promotion === "r") && position.moves().length > 0;
 }
@@ -143,7 +180,7 @@ export class Practice {
 
   constructor(readonly exercise: Exercise) {
     this.position = new Chess(exercise.fen);
-    if (exercise.goal === "king-pawn") {
+    if ("demonstration" in exercise) {
       const demo = new Chess(exercise.fen);
       this.demonstration = exercise.demonstration.moves.map(move => demo.move(move));
     } else this.demonstration = [];

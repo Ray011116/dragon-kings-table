@@ -57,7 +57,7 @@ function mountExercises(dialog: HTMLElement, title: string, collection: readonly
 
   function render(focus?: string) {
     const { exercise, attempt } = practice;
-    const demo = demonstrationPly !== null && exercise.goal === "king-pawn" ? exercise.demonstration : null;
+    const demo = demonstrationPly !== null && "demonstration" in exercise ? exercise.demonstration : null;
     const ply = demonstrationPly ?? 0;
     const lastMove = demo ? practice.demonstration[ply - 1] : attempt?.move;
     const position = demo ? new Chess(lastMove?.after ?? exercise.fen) : practice.position;
@@ -91,7 +91,7 @@ function mountExercises(dialog: HTMLElement, title: string, collection: readonly
           <button type="button" data-practice="hint" ${hint ? "disabled" : ""}>提示</button>
           <button type="button" data-practice="solution" ${revealed ? "disabled" : ""}>查看答案</button>
           <button type="button" data-practice="retry">重试</button>
-          ${exercise.goal === "king-pawn" ? '<button type="button" data-practice="demo">观看固定示范</button>' : ""}</div>
+          ${practice.demonstration.length ? '<button type="button" data-practice="demo">观看固定示范</button>' : ""}</div>
         ${hint ? `<p data-practice-hint>${exercise.hint}</p>` : ""}
         ${revealed || attempt?.solved ? `<div data-practice-answer>${revealed ? `<p>答案 ${solutions(exercise).join("、")}</p>` : ""}
           <p>${exercise.explanation}</p></div>` : ""}`}

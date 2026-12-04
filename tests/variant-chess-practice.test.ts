@@ -101,9 +101,41 @@ test("either rook can pin the knight to the king, while attacking sideways leave
   }
 });
 
+test("the rook skewer forces the king off the file and wins the queen after every legal reply", () => {
+  const exercise = exercises[5]!;
+  assert.equal(exercise.goal, "skewer");
+  assert.deepEqual(solutions(exercise), ["Re1+"]);
+  const session = new Practice(exercise);
+  move(session, "a1a5");
+  assert.equal(session.position.isCheck(), true);
+  const escapingKing = new Chess(session.position.fen());
+  escapingKing.move("Kd6");
+  assert.equal(escapingKing.moves({ square: "a5", verbose: true }).some(next => next.to === "e8"), false);
+  assert.equal(session.attempt?.solved, false);
+  assert.match(session.attempt!.feedback, /Kd6.*吃不到后/);
+
+  session.retry();
+  move(session, "a1e1");
+  assert.equal(session.attempt?.solved, true);
+  const replies = session.position.moves({ verbose: true });
+  assert.deepEqual(replies.map(reply => reply.san).sort(), ["Kd4", "Kd5", "Kd6", "Kf4", "Kf5", "Kf6"]);
+  for (const reply of replies) {
+    const board = new Chess(reply.after);
+    assert.equal(board.move("Rxe8").captured, "q", reply.san);
+    assert.equal(board.moves({ verbose: true }).some(next => next.to === "e8"), false, reply.san);
+  }
+  assert.deepEqual(session.demonstration.map(step => step.san), ["Re1+", "Kd6", "Rxe8"]);
+  assert.equal(new Chess(session.demonstration.at(-1)!.after).get("e8")?.color, "w");
+
+  const blocked = new Practice({ ...exercise, fen: "4q3/8/8/4k3/8/2n5/8/R5K1 w - - 0 1" });
+  move(blocked, "a1e1");
+  assert.ok(blocked.position.moves({ verbose: true }).some(reply => reply.lan === "c3e2"));
+  assert.equal(blocked.attempt?.solved, false);
+});
+
 test("the paired king and pawn puzzles change only who moves first, with all first-move answers accepted", () => {
-  const win = new Practice(exercises[5]!);
-  const draw = new Practice(exercises[6]!);
+  const win = new Practice(exercises[6]!);
+  const draw = new Practice(exercises[7]!);
   assert.deepEqual(win.position.board(), draw.position.board());
   assert.equal(win.position.turn(), "w");
   assert.equal(draw.position.turn(), "b");
@@ -129,7 +161,7 @@ test("the paired king and pawn puzzles change only who moves first, with all fir
 });
 
 test("the fixed king and pawn lines legally reach a safe promotion and an actual stalemate", () => {
-  for (const entry of [exercises[5]!, exercises[6]!]) {
+  for (const entry of exercises.filter(entry => entry.goal === "king-pawn")) {
     assert.ok(entry.goal === "king-pawn");
     const session = new Practice(entry);
     const board = new Chess(entry.fen);
