@@ -1,8 +1,8 @@
 import { discardPracticeHtml, practiceDiscards, type DiscardPuzzle } from './practice';
 
 // Original closed hands, clockwise rivers from East, and one visible indicator.
-// Pool order defines the local-date rotation. No wall or opponents' hands are stored.
-const puzzles: readonly DiscardPuzzle[] = [
+// Preserve this order for dates before the expanded rotation.
+const originalPuzzles: readonly DiscardPuzzle[] = [
   {
     ownHand:'m123456p789s23z11p1',
     indicator:'p7',
@@ -35,7 +35,44 @@ const puzzles: readonly DiscardPuzzle[] = [
   },
 ];
 
+// New positions start the expanded cycle, followed by the six original positions.
+// Only the player's hand and public tiles are represented.
+const expandedPuzzles: readonly DiscardPuzzle[] = [
+  { // A two-sided block and an edge block whose completing tile is fully visible.
+    ownHand:'m12367p45689s111z1',
+    indicator:'p7',
+    rivers:[['z6','p7'],['s3','m9'],['p7','z2'],['m2','p7']],
+  },
+  { // A five-tile connected block and two edge blocks, with four equal first choices.
+    ownHand:'m234p1289s45678z44',
+    indicator:'s6',
+    rivers:[['m9','s9'],['p7','z1'],['p3','z3'],['m1','s3']],
+  },
+  { // A concealed triplet and two-sided tenpai.
+    ownHand:'m234p11156s345z336',
+    indicator:'p4',
+    rivers:[['z6','s8'],['p7','m9'],['z1','p2'],['s2','m6']],
+  },
+  { // A five-tile block whose two completing kinds have unequal visible counts.
+    ownHand:'m12345p55s334455z2',
+    indicator:'m6',
+    rivers:[['z5','m6'],['m3','p1'],['s1','z7'],['p2','m6']],
+  },
+  { // Five pairs; public tiles distinguish which singleton is best to discard.
+    ownHand:'m1155p2277s449z356',
+    indicator:'z5',
+    rivers:[['s9','m2'],['p8','z1'],['m6','z5'],['s6','p9']],
+  },
+  { // Single-wait thirteen orphans with one copy of the missing honor visible.
+    ownHand:'m19p119s19z123456s4',
+    indicator:'z7',
+    rivers:[['s7','m5'],['p2','s3'],['z1','m6'],['p4','s9']],
+  },
+  ...originalPuzzles,
+];
+
 const firstDay = Date.UTC(2026, 11, 4);
+const expansionDay = Date.UTC(2026, 11, 10);
 const dayMs = 86_400_000;
 
 export function dailyDiscardPuzzle(date = new Date()) {
@@ -43,8 +80,11 @@ export function dailyDiscardPuzzle(date = new Date()) {
   // Compare local calendar dates as UTC midnights to avoid DST-length days.
   const calendarDay = new Date(0);
   calendarDay.setUTCFullYear(year, month, day);
-  const elapsed = (calendarDay.getTime() - firstDay) / dayMs;
-  if (!Number.isFinite(elapsed)) throw new RangeError('无效的每日题日期');
+  const timestamp = calendarDay.getTime();
+  if (!Number.isFinite(timestamp)) throw new RangeError('无效的每日题日期');
+  const expanded = timestamp >= expansionDay;
+  const puzzles = expanded ? expandedPuzzles : originalPuzzles;
+  const elapsed = (timestamp - (expanded ? expansionDay : firstDay)) / dayMs;
   const index = ((elapsed % puzzles.length) + puzzles.length) % puzzles.length;
   const dateLabel = [String(year).padStart(4, '0'), String(month + 1).padStart(2, '0'), String(day).padStart(2, '0')].join('-');
   return {puzzle:puzzles[index]!, dateLabel};
