@@ -1,5 +1,18 @@
 # 日本麻将开发交接
 
+## 320／360 像素竖屏与大字
+
+- 基线 `c59aa40`。Windows 无头 Chrome 在 320 × 640、360 × 640 两种视口下跑了常规字号、125% 和 150% 六组。浏览器夹具挂载真实麻将模块与应用外壳，放大计算后的界面文字字号，牌面尺寸保持原样。
+- 修复前，荣和结算的四列比分在 320 像素、125% 和 360 像素、150% 时发生列间溢出。320 像素、150% 时还撑开了桌面横向宽度。桌面容器不超过 360 像素时，结算比分改为两列，采用同桌续局摘要的排列。
+- 修复后六组均通过。固定牌山验证了同一弃牌同时可吃、碰、明杠的操作区及吃后弃牌、荣和和自摸提示与结算、半庄续局及取消覆盖、每日何切答题与展开／收起、重做、返回。检查了按钮与手牌／提示的重叠、控制项滚到可视区后的命中，以及结算分数是否超出格子。TypeScript 静态检查和筛选专项 22 项通过。
+- Android 真机待核对系统大字如何映射到 WebView 字号。分别在 320、360 像素等效宽度检查系统导航或安全区是否挡住鸣牌、和牌与何切按钮，验证滚到控制项后可直接点按、手牌可回看，并检查从后台恢复半庄。Windows 原生可用后文的两个现有冒烟核对常规字号下的相同流程。
+
+```powershell
+pnpm exec tsc --noEmit
+pnpm exec tsx --test --test-concurrency=2 --test-name-pattern='daily|resume summary|head bump|chi forces' tests/variant-mahjong.test.ts tests/variant-mahjong-daily.test.ts
+pnpm exec tsx scripts/analysis/mahjong/browser-portrait-smoke.ts 'C:/Program Files/Google/Chrome/Application/chrome.exe'
+```
+
 ## CPU 短样本与竖屏回归
 
 - 基线 `680a908`。沿用 128 局回归的固定牌山生成方式，取种子 1、7、19、37，每局最多执行 48 个规则步骤，合计 176 步。东家用同一策略生成可复现输入，单独计时的是另外三家的选择。四个片段均验证分数与供托守恒，保存后还原的字节一致。本轮抽样独立于 128 局压力测试。
