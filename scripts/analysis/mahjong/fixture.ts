@@ -43,3 +43,21 @@ export function fixtureSave(layout = fixtureWall()) {
   round.step(['discard:p1', 'pass', 'pass', 'pass']);
   return round.serialize();
 }
+
+export function southOneCheckpoint() {
+  const layout = wall();
+  const round = new Round(layout, 'south');
+  let replaySteps = 0;
+  for (let hand = 0; hand < 4; hand++) {
+    while (!round.ended && replaySteps < 600) {
+      const seat = round.board.lunban;
+      round.step(seats.map(s => round.phase !== 'dapai' && s === seat
+        ? `discard:${round.board.shoupai[s]!._zimo}_` : 'pass'));
+      replaySteps++;
+    }
+    assert.ok(round.ended);
+    round.advanceHand(layout);
+  }
+  assert.match(round.handLabel, /^南一局/);
+  return {round, replaySteps};
+}

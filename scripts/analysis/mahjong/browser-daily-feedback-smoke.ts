@@ -7,25 +7,44 @@ import { pathToFileURL } from 'node:url';
 import { shellHTML } from '../../../src/table-shell';
 import { defaultPreferences } from '../../../src/table-preferences';
 import { createDailyPractice } from '../../../src/variants/mahjong/daily-practice';
+import { Round } from '../../../src/variants/mahjong/round';
+import { boardPanel, resumeSummary } from '../../../src/variants/mahjong/table-view';
+import { fixtureSave, southOneCheckpoint } from './fixture';
 
 const executable = process.argv[2];
 assert(executable, 'Pass a Chrome or Edge executable');
+const short = process.argv.includes('--short');
 const read = (file: string) => readFileSync(new URL(file, import.meta.url), 'utf8');
 const styles = read('../../../src/style.css') + read('../../../src/variants/mahjong/mahjong.css');
 const shell = shellHTML({desk:'mahjong', route:'variant-daily-discard', preferences:defaultPreferences},
   '<div id="feedback" class="mj-table"></div>');
 const framePage = `<!doctype html><html lang="zh-CN"><meta charset="utf-8"><style>${styles}</style><body>${shell}</body></html>`;
-const cases = Array.from({length:12}, (_, offset) => {
+const shortAnswers = [[11, 'p8'], [12, 'p5'], [20, 'm1']] as const;
+const cases = short ? shortAnswers.map(([day, discard]) => {
+  const daily = createDailyPractice(new Date(2026, 11, day, 12));
+  return {name:`12-${day} ${discard}`, html:daily.render(0, discard)};
+}) : Array.from({length:12}, (_, offset) => {
   const day = 10 + offset;
   const daily = createDailyPractice(new Date(2026, 11, day, 12));
   return daily.choices().map(discard => ({name:`12-${day} ${discard}`, html:daily.render(0, discard)}));
 }).flat();
+const boardCases: {name: string; html: string}[] = [];
+if (short) {
+  const live = Round.restore(fixtureSave())!;
+  const {round:south} = southOneCheckpoint();
+  boardCases.push(
+    {name:'East One rivers after a call', html:boardPanel(live.tableView(live.humanSeat), live.board.lunban, true)},
+    {name:'South One resume summary', html:`<section class="mj-confirm">${resumeSummary(south)}</section>`},
+  );
+}
+const expected = `PASS ${cases.length} daily answers${short ? ` and ${boardCases.length} table layouts` : ''} at 360 × 780`;
 
 const testPage = `<!doctype html><meta charset="utf-8">
 <iframe id="mobile" style="width:360px;height:780px;border:0;display:block"></iframe>
 <pre id="result">Pending</pre>
 <script>
   const cases = ${JSON.stringify(cases)};
+  const boards = ${JSON.stringify(boardCases)};
   const frame = document.getElementById('mobile');
   const result = document.getElementById('result');
   frame.addEventListener('load', () => {
@@ -59,7 +78,14 @@ const testPage = `<!doctype html><meta charset="utf-8">
           throw new Error(name + ' result table did not close');
         }
       }
-      result.textContent = 'PASS ' + cases.length + ' daily answers at 360 × 780';
+      doc.querySelector('.shell').dataset.page = 'variant-play';
+      for (const {name, html} of boards) {
+        root.innerHTML = html;
+        if (!fits() || root.getBoundingClientRect().bottom > frame.contentWindow.innerHeight) {
+          throw new Error(name + ' needs scrolling (' + widths() + ')');
+        }
+      }
+      result.textContent = ${JSON.stringify(expected)};
     } catch (error) {
       result.textContent = error.message;
     }
@@ -78,7 +104,7 @@ try {
     `--user-data-dir=${join(profile, 'chromium')}`, '--dump-dom', pathToFileURL(html).href,
   ], {encoding:'utf8', timeout:30_000, windowsHide:true});
   const result = output.match(/<pre id="result">([^<]+)<\/pre>/)?.[1];
-  assert.equal(result, `PASS ${cases.length} daily answers at 360 × 780`);
+  assert.equal(result, expected);
   console.log(result);
 } finally {
   assert.equal(dirname(realpathSync(profile)), temporary);

@@ -1,5 +1,38 @@
 # 日本麻将开发交接
 
+## CPU 短样本与竖屏回归
+
+- 基线 `680a908`。沿用 128 局回归的固定牌山生成方式，取种子 1、7、19、37，每局最多执行 48 个规则步骤，合计 176 步。东家用同一策略生成可复现输入，单独计时的是另外三家的选择。四个片段均验证分数与供托守恒，保存后还原的字节一致。本轮抽样独立于 128 局压力测试。
+- Windows x64、Ryzen 7 9800X3D、Node 24.22.3 单进程数据如下。三家选择与规则推进分开。恢复使用旧 v2 格式的未完半庄样例，东场四局后停在南一局，共 560 条步骤、22,321 字节。何切取 12-11 并列、12-12 向听差和 12-20 有效张数差。HTML 项含牌效计算，两个何切指标各自计时。
+
+| 计时范围 | 样本数 | 中位数（毫秒） | 最大值（毫秒） |
+| --- | ---: | ---: | ---: |
+| 三家 CPU，至少一家有多个合法动作 | 88 | 0.049 | 0.444 |
+| 三家 CPU，均只有一个合法动作 | 88 | 0.001 | 0.016 |
+| 规则推进与刷新合法动作 | 176 | 0.050 | 2.231 |
+| 半庄存档解析与重放 | 5 | 8.054 | 12.169 |
+| 何切牌效与首选比较 | 12 | 0.565 | 1.730 |
+| 何切完整答题 HTML | 12 | 0.753 | 2.338 |
+
+- CPU 弃牌菜单共 711 个候选，其中 16 个是同牌面的摸切／手切重复；同类重复也见于一题何切。此桌面样本的绝对耗时很小，保留原选择、排序、绘制和存档逻辑。Node 表中的时间不含桌内 270／460 毫秒节奏、存档写入、浏览器解析 DOM 或绘制。
+- Windows 无头 Chrome 的 360 × 780 固定视口检查了东一局鸣牌后的牌河、南一局续局摘要和三种何切反馈。两种牌桌画面均在视口内，何切摘要在首屏，逐项表展开／收起均无需横滚。TypeScript 静态检查与按名称筛选的恢复、每日题测试 20 项通过。
+- 原生待测项为 Windows 集成包和 Android 实机。Android 竖屏上分别记录玩家弃牌或过牌至下一可交互画面的总耗时、三家 CPU 同步计算与界面绘制、冷启加载同一个南一局存档，以及点牌到何切反馈可见的耗时。区分节奏等待、存档和恢复解析，观察切后台再回来、窄屏展开详情和实际掉帧。探针可复现固定局面，桌面 Node 数字不作为 Android 指标。
+
+```powershell
+pnpm exec tsc --noEmit
+pnpm exec tsx --test --test-concurrency=2 --test-name-pattern='daily|resume summary' tests/variant-mahjong.test.ts tests/variant-mahjong-daily.test.ts
+pnpm exec tsx scripts/analysis/mahjong/cpu-timing-probe.ts
+pnpm exec tsx scripts/analysis/mahjong/browser-daily-feedback-smoke.ts 'C:/Program Files/Google/Chrome/Application/chrome.exe' --short
+```
+
+Windows 原生复验使用包含此提交的 Tauri Debug 可执行文件、本机 WebView2 及已锁定的前端依赖。脚本在独立配置中模拟 360 像素和断网。
+
+```powershell
+$exe = 'src-tauri/target/debug/dragon-kings-table.exe'
+pnpm exec tsx scripts/analysis/mahjong/windows-match-smoke.ts $exe
+pnpm exec tsx scripts/analysis/mahjong/windows-daily-practice-smoke.ts $exe 2026-12-11
+```
+
 ## 每日何切
 
 - 从「国士之桌 → 练习 → 每日何切」或人机桌内打开。设备本地日期 2026-12-09 及以前沿用原六题映射，12-10 起按十二道原创题循环，先出六道新题，再出原六题。进入后保留题面直至退出，同一天重新打开仍是同一道。断网可答，可重做，答题进度仅保留在当前练习。
