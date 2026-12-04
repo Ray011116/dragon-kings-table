@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -30,6 +31,12 @@ try {
   });
   assert.match(shogi.at(-1) ?? "", /^bestmove [1-9][a-i][1-9][a-i]\b/);
   assert.ok(shogi.some(line => line.includes(" score ")));
+  assert.ok(app.pid);
+  const priority = execFileSync("powershell.exe", ["-NoProfile", "-Command",
+    `$child = Get-CimInstance Win32_Process -Filter "ParentProcessId=${app.pid} AND Name='shogi-engine.exe'"
+if (!$child) { throw 'The native Shogi engine process is missing.' }
+(Get-Process -Id $child.ProcessId).PriorityClass`], { encoding: "utf8", windowsHide: true }).trim();
+  assert.equal(priority, "BelowNormal");
 
   await switchTable(web, "chess");
   assert.equal(await invoke("chess_stockfish_available"), true);
@@ -57,7 +64,7 @@ try {
 
   await switchTable(web, "mahjong");
   await closeWindow(app);
-  console.log("Installed package passed: five desks and four bundled engines with WebView2 offline.");
+  console.log("Windows smoke passed: five desks, four bundled engines offline, and below-normal Shogi engine priority.");
 } finally {
   browser?.ws.close();
   if (app.exitCode === null) app.kill();

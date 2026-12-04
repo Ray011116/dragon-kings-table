@@ -1,5 +1,20 @@
 # Windows 验证交接
 
+## 本机 CPU 负载
+
+四个原生引擎在 Windows 以 `BelowNormal` 优先级启动。前台对弈、WebView2 和其他应用沿用自身的进程优先级。USI、UCI 引擎使用单搜索线程，KataGo 配置一条分析线程和一条搜索线程。优先级用于 CPU 争用时调度，局面搜索量由时间和访问数预算限制。 [Windows 进程调度](https://learn.microsoft.com/en-us/windows/win32/procthread/scheduling-priorities)
+
+Windows 原生冒烟启动真实将棋引擎后读取了子进程的优先级，并在 WebView2 断网时核对四个引擎应手和五桌入口。将棋、国际象棋、中国象棋和围棋走同一套引擎启动代码。
+
+需要边开发边使用本机时，让各桌分别完成编辑和专项测试，原生打包与全仓回归逐个排队。以下设置仅作用于运行命令的 PowerShell 及其子进程。
+
+```powershell
+[Diagnostics.Process]::GetCurrentProcess().PriorityClass = 'BelowNormal'
+$env:CARGO_BUILD_JOBS = '2'
+pnpm tauri build --debug --no-bundle
+pnpm exec tsx --test --test-concurrency=2 tests/*.test.ts
+```
+
 ## 当前五桌安装器
 
 2026-12-04 的四引擎离线安装器采用功能基线 `14675de`，位于 `src-tauri/target/release/bundle/nsis/offline-four-engines/`。使用正常应用 ID，内置 WebView2。只需复制目录里的 `*-setup.exe`。该包为未签名的本机测试制品，大小为 476,009,838 字节，SHA-256 为 `bb09aaadc47797e4fc412609e7b06d0d345c8c677ba8154c7c7a70903b5cca42`。
