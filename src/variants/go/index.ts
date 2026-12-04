@@ -385,7 +385,7 @@ export function mountReplay(root: HTMLElement, raw: string): () => void {
     updateTrialEngines();
     render();
   });
-  const wholeGame = mountWholeGameScan(get("[data-go-whole-game]"), scanPlan(replay), {
+  const wholeGame = mountWholeGameScan(get("[data-go-whole-game]"), scanPlan(replay), raw, {
     position: () => step,
     seek,
     unavailable: () => trial || variation ? "返回正谱后可扫描整局。" :

@@ -3,7 +3,9 @@ import { test } from "node:test";
 import { replayRecord } from "../src/variants/go/record";
 import { readReviewRoot } from "../src/variants/go/review-analysis";
 import { applyAction, black, createGame, saveGame, type Size } from "../src/variants/go/rules";
-import { createWholeGameScan, keySwings, scanMetricValue, scanPlan, scanVisits, type ScanFrame } from "../src/variants/go/whole-game";
+import {
+  createScanReportCache, createWholeGameScan, keySwings, scanMetricValue, scanPlan, scanReportKey, scanVisits, type ScanFrame,
+} from "../src/variants/go/whole-game";
 
 function record(size: Size, count: number) {
   const game = createGame(size);
@@ -74,7 +76,7 @@ test("whole Go scan is progressive and serial, resumes the cancelled range and l
     search: ({ requestId, size, moves, scanTurns, scanMore }) => new Promise(resolve =>
       batches.push({ requestId, size, moves, turns: scanTurns!, more: scanMore!, succeed: resolve })),
     cancel: async id => { cancelled.push(id); },
-  }, async () => true, () => {});
+  }, async () => "model-a", () => {});
   const run = controller.start();
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(batches.length, 1);
@@ -128,7 +130,7 @@ test("whole Go scan can cancel the parked engine between batches and retry an en
       return scanMore ? firstBatch : lastBatch;
     },
     cancel: async id => { cancelled.push(id); },
-  }, async () => true, () => {
+  }, async () => "model-a", () => {
     if (scan.status === "running" && scan.progress.done === 6 && !cancelled.length) scan.stop();
   });
   await scan.start();
@@ -148,19 +150,102 @@ test("whole Go scan can cancel the parked engine between batches and retry an en
 
 test("whole Go scan can stop while checking capabilities, and unavailable engines do not dispatch", async () => {
   const plan = scanPlan(replayRecord(saveGame(record(9, 1))));
-  let resolveAvailability!: (available: boolean) => void;
+  let resolveAvailability!: (key: string | null) => void;
   const scan = createWholeGameScan(plan, {
     search: async () => { assert.fail("no search should be sent"); },
     cancel: async () => { assert.fail("no request existed"); },
   }, () => new Promise(resolve => { resolveAvailability = resolve; }), () => {});
   const first = scan.start();
   scan.stop();
-  resolveAvailability(true);
+  resolveAvailability("model-a");
   await first;
   assert.equal(scan.status, "paused");
   const second = scan.start();
-  resolveAvailability(false);
+  resolveAvailability(null);
   await second;
   assert.equal(scan.status, "unavailable");
   assert.equal(scan.progress.done, 0);
+});
+
+test("Go reports use exact snapshots and keep only the four most recently used entries", async () => {
+  const source = record(9, 2);
+  const raw = saveGame(source);
+  const other = structuredClone(source);
+  assert.equal(applyAction(other, { type: "pass" }), null);
+  const key = await scanReportKey(raw);
+  assert.equal(await scanReportKey(raw), key);
+  assert.notEqual(await scanReportKey(saveGame(other)), key);
+  assert.notEqual(await scanReportKey(saveGame(record(19, 2))), key);
+  const cache = createScanReportCache();
+  const report = { engineKey: "model-a", scores: [null], failures: 1, error: "unavailable" };
+  for (const id of [key, "a", "b", "c"]) cache.save(id, report, "winrate");
+  assert.equal(cache.read(key)?.metric, "winrate");
+  cache.save("d", report, "scoreLead");
+  assert.equal(cache.size, 4);
+  assert.equal(cache.read("a"), undefined);
+  assert.equal(cache.read(key)?.report, report);
+});
+
+test("Go reports restore completed batches without searching and resume from the same prefix", async () => {
+  const plan = scanPlan(replayRecord(saveGame(record(9, 8))));
+  const calls: { requestId: string; turns: number[]; key: string; finish(raw: unknown): void }[] = [];
+  const cancellations: string[] = [];
+  const transport = {
+    search: ({ requestId, scanTurns, scanEngineKey }: { requestId: string; scanTurns?: number[]; scanEngineKey?: string }) =>
+      new Promise(resolve => calls.push({ requestId, turns: scanTurns!, key: scanEngineKey!, finish: resolve })),
+    cancel: async (id: string) => { cancellations.push(id); },
+  };
+  const flush = () => new Promise(resolve => setImmediate(resolve));
+  const first = createWholeGameScan(plan, transport, async () => "model-a", () => {});
+  const pending = first.start();
+  await flush();
+  calls[0]!.finish(plan.frames.slice(0, 6).map((frame, i) => root(frame, 2 - i * 2, 0.4)));
+  await flush();
+  first.stop();
+  const partial = first.snapshot();
+  assert(partial && partial.scores.length === 6);
+  assert.deepEqual(cancellations, [calls[1]!.requestId]);
+
+  const reopened = createWholeGameScan(plan, transport, async () => "model-a", () => {});
+  assert.equal(reopened.restore(partial), true);
+  assert.equal(reopened.status, "paused");
+  assert.equal(calls.length, 2);
+  calls[1]!.finish(plan.frames.slice(6).map(frame => root(frame, 77, 0.9)));
+  await pending;
+  assert.equal(reopened.scores[8], undefined);
+  const resuming = reopened.start();
+  await flush();
+  assert.deepEqual([calls[2]!.turns, calls[2]!.key], [[6, 7, 8], "model-a"]);
+  assert.notEqual(calls[2]!.requestId, calls[1]!.requestId);
+  calls[2]!.finish(plan.frames.slice(6).map(frame => root(frame, 3, 0.6)));
+  await resuming;
+  const finished = reopened.snapshot();
+  assert(finished);
+  const later = createWholeGameScan(plan, transport, async () => "model-b", () => {});
+  assert.equal(later.restore(finished), true);
+  assert.equal(later.status, "finished");
+  assert.equal(scanMetricValue(later.scores[8], "winrate"), 60);
+  assert.equal(calls.length, 3);
+  const restarting = later.start();
+  await flush();
+  assert.deepEqual([calls[3]!.turns, calls[3]!.key], [[0, 1, 2, 3, 4, 5], "model-b"]);
+  assert.equal(later.scores[8], undefined);
+  later.stop();
+  calls[3]!.finish([]);
+  await restarting;
+});
+
+test("Go rejects a second batch if the native engine changed and drops the mixed report", async () => {
+  const plan = scanPlan(replayRecord(saveGame(record(9, 8))));
+  const scan = createWholeGameScan(plan, {
+    async search({ scanTurns }) {
+      if (scanTurns?.[0] === 0) return plan.frames.slice(0, 6).map(frame => root(frame, 2));
+      throw "go-scan-engine-changed";
+    },
+    cancel: async () => {},
+  }, async () => "model-a", () => {});
+  await scan.start();
+  assert.equal(scan.status, "stale");
+  assert.equal(scan.progress.done, 0);
+  assert.equal(scan.snapshot(), null);
 });

@@ -61,6 +61,7 @@ pub fn run_with_data(ui_check: Option<std::path::PathBuf>, test_data: Option<std
             chess_review::chess_stockfish_available,
             chess_review::chess_review_search,
             table_analysis::go_katago_available,
+            table_analysis::go_scan_engine_identity,
             table_analysis::go_review_search,
             table_analysis::xiangqi_pikafish_available,
             table_analysis::xiangqi_review_search,

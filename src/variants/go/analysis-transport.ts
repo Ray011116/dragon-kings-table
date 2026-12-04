@@ -5,6 +5,7 @@ import type { GoAnalysisTransport } from "./review-analysis";
 
 const cancellations = new Set<Promise<unknown>>();
 export const checkKataGo = () => invoke<boolean>("go_katago_available");
+export const readScanEngineKey = () => invoke<string | null>("go_scan_engine_identity");
 
 export function watchKataGo(signal: AbortSignal, onChange: () => void): () => boolean | null {
   let available = android ? null : selectGoCpu(false, navigator.userAgent) === "katago";

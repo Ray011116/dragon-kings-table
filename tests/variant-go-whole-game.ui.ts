@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { copyFile, cp, mkdir, mkdtemp } from "node:fs/promises";
+import { copyFile, cp, mkdir, mkdtemp, stat, utimes } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
@@ -74,7 +74,7 @@ try {
     window.fetch = async (url, init) => {
       const route = String(url).split("/").at(-1);
       const request = original(url, init);
-      if (["go_review_search", "go_katago_available", "cancel_table_analysis"].includes(route)) wire.engineCalls++;
+      if (["go_review_search", "go_katago_available", "go_scan_engine_identity", "cancel_table_analysis"].includes(route)) wire.engineCalls++;
       if (route !== "go_review_search" && route !== "cancel_table_analysis") return request;
       const row = await new Request(url, init).json();
       if (route === "cancel_table_analysis") {
@@ -92,7 +92,7 @@ try {
       return response;
     };
   })()`);
-  interface Query { requestId: string; size: number; moves: string[]; scanTurns: number[]; scanMore: boolean; status?: string }
+  interface Query { requestId: string; size: number; moves: string[]; scanTurns: number[]; scanMore: boolean; scanEngineKey: string; status?: string }
   const replyKey = (row: Query) => `${row.requestId}:${row.scanTurns[0]}`;
   const searches = () => w.evaluate<Query[]>("window.goScanWire.searches");
   const engineCalls = () => w.evaluate<number>("window.goScanWire.engineCalls");
@@ -125,6 +125,8 @@ try {
   assert.equal(opening.requestId, tail.requestId);
   assert.equal(opening.scanMore, true);
   assert.equal(tail.scanMore, false);
+  assert.equal(tail.scanEngineKey, opening.scanEngineKey);
+  assert.ok(opening.scanEngineKey);
   assert.ok(tail.moves.includes("pass"));
   await selectCurve(2);
   assert.equal(await progress(), "操作 2 / 8");
@@ -148,6 +150,13 @@ try {
   await metric("winrate");
   assert.equal(await engineCalls(), callsAtPause);
   const seenBeforeResume = (await searches()).length;
+  await tool("library");
+  await w.click(`[data-table-open="${id9}"]`);
+  await wait(async () => (await scanStatus())?.includes("已暂停 · 已处理 6"), "restored paused report from the archive list");
+  assert.equal(await pressedMetric(), "胜率");
+  await selectCurve(6);
+  assert.match(await selection() ?? "", /6 手后 · 暂未扫描/);
+  assert.equal((await searches()).length, seenBeforeResume);
   await pauseDelivery(6);
   await cmd("scan-start");
   const resumed = await held(seenBeforeResume);
@@ -208,6 +217,7 @@ try {
 
   const id19 = await bringIn(19);
   const record19 = await record(id19);
+  assert.equal(await w.count("[data-go-scan-output]:not([hidden])"), 0, "different record cannot inherit the finished report");
   await pauseDelivery(0);
   await cmd("scan-start");
   const old19 = await held();
@@ -242,11 +252,19 @@ try {
   await tool("library");
   await cancelled(leaving);
   await w.click(`[data-table-open="${id9}"]`);
-  await wait(() => w.count(".go-replay [data-go-whole-game]"), "other record mounted");
+  await wait(async () => (await scanStatus())?.includes("扫描完成"), "finished report reopened");
   await release(leaving);
-  await w.evaluate("new Promise(resolve => setTimeout(resolve, 100))");
-  assert.equal(await scanStatus(), "");
-  assert.equal(await w.count("[data-go-scan-output]:not([hidden])"), 0);
+  assert.equal((await searches()).length, seen + 1);
+  assert.equal(await pressedMetric(), "胜率");
+  const callsAtRestore = await engineCalls();
+  await metric("scoreLead");
+  await w.click(`[data-go-scan-key="${key}"]`);
+  await w.evaluate(`document.querySelector("[data-go-trial-seat]").value = "manual"`);
+  await cmd("trial");
+  assert.equal(await progress(), `操作 ${key} / 8`);
+  assert.match(await w.text("[data-go-trial] h2") ?? "", /临时试走 · 0 手/);
+  assert.equal(await engineCalls(), callsAtRestore);
+  await cmd("clear-trial");
   assert.equal(await record(id19), record19);
   assert.equal(await record(id9), record9);
   assert.deepEqual(await slots(), before);
@@ -255,6 +273,16 @@ try {
 
   const invoke = <T>(route: string, input: object) => w.evaluate<T>(
     `window.__TAURI_INTERNALS__.invoke(${JSON.stringify(route)}, ${JSON.stringify(input)})`);
+  const file = join(engine, "model.txt.gz");
+  const { atime, mtime } = await stat(file);
+  const identity = await invoke<string>("go_scan_engine_identity", {});
+  await utimes(file, atime, new Date(mtime.getTime() + 3000));
+  assert.notEqual(await invoke<string>("go_scan_engine_identity", {}), identity);
+  await tool("library");
+  await w.click(`[data-table-open="${id9}"]`);
+  await wait(() => w.count('[data-go-cmd="scan-start"]:enabled'), "new engine identity checked");
+  assert.equal(await w.count("[data-go-scan-output]:not([hidden])"), 0, "changing the model stamp invalidates the old report");
+  assert.equal((await searches()).length, seen + 1);
   const batch = async (requestId: string, size: 9 | 19, batchIndex: number, scanMore: boolean) => {
     const fixture = latencyQueries(size)[batchIndex]!;
     const result = await invoke<{ rootInfo: { visits: number } }[]>("go_review_search", {
@@ -293,7 +321,7 @@ try {
   await parkedPid();
   await closeWindow(app);
   assert.deepEqual(await enginePids(), []);
-  console.log("Native offline KataGo: metric switch without IPC, key/branch retention and pause/resume; 32-visit PID reuse and 128-visit foreground.");
+  console.log("Native offline KataGo: paused and completed reports reopen, two records stay isolated, the engine stamp invalidates, PID reuse and 128-visit foreground.");
 } finally {
   client?.ws.close();
   if (app.exitCode === null) app.kill();

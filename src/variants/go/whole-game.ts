@@ -1,11 +1,20 @@
 import type { replayRecord } from "./record";
 import { coordinateOf, readReviewRoot, reviewBoundary, type GoAnalysisTransport } from "./review-analysis";
-import { black, type Color } from "./rules";
+import { black, komi, type Color } from "./rules";
 
 export const scanVisits = 32;
 const batchSize = 6;
 const lastSupportedTurn = 2048;
 const minimumLoss = 3;
+const scanProfile = `v1:black:empty:situational:area:no-suicide:komi=${2 * komi}:visits=${scanVisits}:max=${lastSupportedTurn}`;
+
+export async function scanReportKey(raw: string): Promise<string> {
+  // The host deduplicates exact snapshots within each table. Hash the whole
+  // snapshot, including post-play actions, without retaining its text in memory.
+  const bytes = new TextEncoder().encode(`${scanProfile}\n${raw}`);
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
+}
 
 export interface ScanFrame {
   step: number;
@@ -48,11 +57,39 @@ export function keySwings(frames: readonly ScanFrame[], scores: readonly ScanSco
   }).sort((a, b) => b.loss - a.loss || a.step - b.step).slice(0, 3);
 }
 
-type ScanStatus = "idle" | "checking" | "running" | "paused" | "finished" | "unavailable";
+type ScanStatus = "idle" | "checking" | "running" | "paused" | "finished" | "unavailable" | "stale";
 type Plan = ReturnType<typeof scanPlan>;
 
+export interface ScanReport {
+  engineKey: string;
+  scores: readonly ScanScore[];
+  failures: number;
+  error: string;
+}
+
+export function createScanReportCache() {
+  const recent = new Map<string, { report: ScanReport; metric: ScanMetric }>();
+  return {
+    get size() { return recent.size; },
+    read(key: string) {
+      const entry = recent.get(key);
+      if (entry) {
+        recent.delete(key);
+        recent.set(key, entry);
+      }
+      return entry;
+    },
+    save(key: string, report: ScanReport, metric: ScanMetric) {
+      recent.delete(key);
+      recent.set(key, { report, metric });
+      if (recent.size > 4) recent.delete(recent.keys().next().value!);
+    },
+    delete(key: string) { recent.delete(key); },
+  };
+}
+
 export function createWholeGameScan(
-  plan: Plan, transport: GoAnalysisTransport, canAnalyze: () => Promise<boolean>,
+  plan: Plan, transport: GoAnalysisTransport, readEngineKey: () => Promise<string | null>,
   changed: () => void, nextId = () => crypto.randomUUID(),
 ) {
   const eligible = plan.frames.filter(frame => !frame.skip);
@@ -63,6 +100,30 @@ export function createWholeGameScan(
   let active: string | null = null;
   let error = "";
   let failures = 0;
+  let engineKey: string | null = null;
+
+  function clearScores() {
+    scores.fill(undefined);
+    next = failures = 0;
+    error = "";
+  }
+
+  function restore(report: ScanReport) {
+    if (status !== "idle" || !report.scores.length || report.scores.length > eligible.length) return false;
+    report.scores.forEach((score, index) => { scores[eligible[index]!.step] = score; });
+    next = report.scores.length;
+    failures = report.failures;
+    error = report.error;
+    engineKey = report.engineKey;
+    status = next === eligible.length ? "finished" : "paused";
+    return true;
+  }
+
+  function snapshot(): ScanReport | null {
+    if (!engineKey || !next) return null;
+    const results = eligible.slice(0, next).map(frame => scores[frame.step]);
+    return results.some(Boolean) ? { engineKey, scores: results, failures, error: error.slice(0, 240) } : null;
+  }
 
   function stop() {
     if (status !== "checking" && status !== "running") return;
@@ -75,21 +136,18 @@ export function createWholeGameScan(
 
   async function start() {
     if (status === "checking" || status === "running" || !eligible.length) return;
-    if (status === "finished") {
-      scores.fill(undefined);
-      next = failures = 0;
-      error = "";
-    }
     const run = ++generation;
     status = "checking";
     changed();
-    const available = await canAnalyze().catch(() => false);
+    const key = await readEngineKey().catch(() => null);
     if (generation !== run) return;
-    if (!available) {
+    if (!key) {
       status = "unavailable";
       changed();
       return;
     }
+    if (key !== engineKey || next === eligible.length) clearScores();
+    engineKey = key;
     status = "running";
     const requestId = active = nextId();
     changed();
@@ -99,7 +157,7 @@ export function createWholeGameScan(
       const scanMore = next + frames.length < eligible.length;
       try {
         const raw = await transport.search({
-          size: plan.size, moves: plan.moves.slice(0, turns.at(-1)), scanTurns: turns, scanMore, requestId,
+          size: plan.size, moves: plan.moves.slice(0, turns.at(-1)), scanTurns: turns, scanMore, requestId, scanEngineKey: key,
         });
         if (generation !== run) return;
         if (!Array.isArray(raw)) throw new Error("KataGo 未返回整局分析批次。");
@@ -122,9 +180,17 @@ export function createWholeGameScan(
         }
       } catch (cause) {
         if (generation !== run) return;
+        const message = cause instanceof Error ? cause.message : String(cause);
+        if (message === "go-scan-engine-changed") {
+          active = engineKey = null;
+          clearScores();
+          status = "stale";
+          changed();
+          return;
+        }
         for (const frame of frames) scores[frame.step] = null;
         failures += frames.length;
-        error = cause instanceof Error ? cause.message : String(cause);
+        error = message;
       }
       next += frames.length;
       if (!scanMore) {
@@ -136,7 +202,7 @@ export function createWholeGameScan(
   }
 
   return {
-    start, stop, scores,
+    start, stop, restore, snapshot, scores,
     get status() { return status; },
     get progress() { return { done: next, total: plan.frames.length, eligible: eligible.length, failures, error }; },
   };

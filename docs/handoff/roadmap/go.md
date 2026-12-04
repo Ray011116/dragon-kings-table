@@ -339,7 +339,7 @@ pnpm exec tsx scripts/analysis/go/android/protocol-probe.ts requests > (Join-Pat
 
 获分的相邻两根局面以该手行棋方为视角计算目差变化，选出估计损失至少 3 目且幅度最大的最多三手。点关键手回到落子前，随后可在原有试走区选双方手动、执黑或执白，也可以点「比较正谱下一手」，以同一着前历史和 128 visits 预算复核推荐与实走。扫描是低预算的相邻局面变化估计，单手比较使用着前的候选或同预算限定补搜。
 
-单次停着仍在搜索历史中。双方停着进入确认、终局、争议续弈以及超过现有 2,048 手搜索上限的局面留空。搜索失败、无效或缺失回应也留空，曲线在这些位置断开。「暂停扫描」、后台、单手分析或进入试走会取消当前批次，继续时从未完成的批次开始。切换棋谱或离开复盘结束本轮。扫描结果随当前复盘在内存保留，SQLite 正谱及两个对弈槽不写入分析或试走内容。
+单次停着仍在搜索历史中。双方停着进入确认、终局、争议续弈以及超过现有 2,048 手搜索上限的局面留空。搜索失败、无效或缺失回应也留空，曲线在这些位置断开。「暂停扫描」、后台、单手分析或进入试走会取消当前批次，继续时从未完成的批次开始。切换棋谱或离开复盘会取消当前批次，并在应用内存中保留已评分的报告。SQLite 正谱及两个对弈槽不写入分析或试走内容。
 
 ```powershell
 pnpm exec tsx --test tests/variant-go-whole-game.test.ts tests/variant-go-review.test.ts tests/variant-go-compare.test.ts
@@ -371,6 +371,24 @@ pnpm exec tsx tests/variant-go-whole-game.ui.ts src-tauri/target/debug/dragon-ki
 ```
 
 TypeScript 静态检查和 26 项专项通过。专项覆盖黑方百分比、真实零值与缺分、关键手筛选、取消后忽略迟到回应并从未完成处续扫。Windows 集成调试版在 320／360 像素断网 WebView2 实测切换指标无新增 KataGo 请求，关键手、分支和暂停后的扫描进度均保留。Android 真机、macOS 未测。
+
+### 回到棋谱后查看或继续扫描
+
+返回棋谱列表后重开同一份棋谱。已完成的报告可直接查看，部分报告显示「已暂停」，由「继续整局分析」接着计算未完成批次。回开保留最后选用的曲线指标，可以照常点关键手进入试走。离开立即取消当前扫描，晚到的结果不会进入缓存或别的复盘。回开只在命中缓存时核对引擎，手动继续才搜索。
+
+棋谱库按玩法与完整快照去重。使用 `mountReplay` 已有原始快照和分析口径的 SHA-256 作标识，无需向宿主增传记录 ID。只保留最近四份报告，每份最多 2,049 根。关闭应用即清空，无 SQLite 或续局写入。桌面核对实际选中的程序、权重路径、文件大小和时间戳，以及内置分析配置。更换资源会使旧报告失效，扫描批次也拒绝混用不同配置。该检查不重读整个权重文件，同路径、同大小且时间戳保持不变的外部替换需重启应用。Android 以当前 APK 的固定内置资源作会话内标识。
+
+```powershell
+pnpm exec tsc --noEmit
+$env:GO_ANDROID_BROWSER = 'C:/Program Files/Google/Chrome/Application/chrome.exe'
+pnpm exec tsx --test --test-concurrency=2 tests/variant-go-android-browser.test.ts tests/variant-go-whole-game.test.ts tests/variant-go-review.test.ts tests/variant-go-compare.test.ts tests/variant-go-replay-trial.test.ts
+$stage = Join-Path $env:TEMP 'dragon-table-katago-v1.18.1'
+$engineDir = Join-Path $stage 'engine'
+$weights = Join-Path $stage 'kata1-b6c96-s175395328-d26788732.txt.gz'
+pnpm exec tsx tests/variant-go-whole-game.ui.ts src-tauri/target/debug/dragon-kings-table.exe $engineDir $weights
+```
+
+TypeScript 静态检查与 33 项轻量专项通过，覆盖暂停和完成报告重新挂载、同尺寸同长度不同棋谱的隔离、离开取消和迟到回包、模型变化、指标和关键手试走。界面交互在 Windows 无头 Chrome 模拟 Android 前端并使用 IPC 替身。新增 Go 原生 IPC、真实引擎下的文件变更与 Windows 棋谱库回开待统筹集成复验。Android 实体设备和 macOS 未测。
 
 ### 整局扫描启动开销
 

@@ -1,7 +1,10 @@
-import { checkKataGo, goAnalysisTransport } from "./analysis-transport";
+import { goAnalysisTransport, readScanEngineKey } from "./analysis-transport";
 import { button } from "./board-ui";
 import { names } from "./record";
-import { createWholeGameScan, keySwings, scanMetricValue, scanVisits, type ScanMetric, type ScanScore, type scanPlan } from "./whole-game";
+import {
+  createScanReportCache, createWholeGameScan, keySwings, scanMetricValue, scanReportKey, scanVisits,
+  type ScanMetric, type ScanScore, type scanPlan,
+} from "./whole-game";
 
 const width = 560;
 const height = 188;
@@ -9,6 +12,7 @@ const left = 62;
 const right = width - 12;
 const top = 12;
 const bottom = height - 20;
+const recentReports = createScanReportCache();
 
 function draw(canvas: HTMLCanvasElement, scores: readonly ScanScore[], selected: number, metric: ScanMetric) {
   const ctx = canvas.getContext("2d");
@@ -59,7 +63,7 @@ function draw(canvas: HTMLCanvasElement, scores: readonly ScanScore[], selected:
 }
 
 export function mountWholeGameScan(
-  panel: HTMLElement, plan: ReturnType<typeof scanPlan>,
+  panel: HTMLElement, plan: ReturnType<typeof scanPlan>, raw: string,
   options: { position(): number; seek(step: number): void; unavailable(): string | null },
 ) {
   panel.innerHTML = `<h2>整局分析</h2>
@@ -89,9 +93,37 @@ export function mountWholeGameScan(
   const keys = get("[data-go-scan-keys]");
   const controller = new AbortController();
   const events = { signal: controller.signal };
-  const scan = createWholeGameScan(plan, goAnalysisTransport, checkKataGo, render);
+  const scan = createWholeGameScan(plan, goAnalysisTransport, readScanEngineKey, render);
   const metricButtons = panel.querySelectorAll<HTMLButtonElement>("[data-go-scan-metric]");
   let metric: ScanMetric = "scoreLead";
+  let reportKey: string | null = null;
+  let checkingReport = true;
+
+  function setMetric(next: ScanMetric) {
+    metric = next;
+    for (const button of metricButtons) {
+      button.setAttribute("aria-pressed", String(button.dataset.goScanMetric === metric));
+    }
+  }
+
+  async function restoreReport() {
+    reportKey = await scanReportKey(raw).catch(() => null);
+    if (controller.signal.aborted) return;
+    if (reportKey) {
+      const cached = recentReports.read(reportKey);
+      if (cached) {
+        const key = await readScanEngineKey().catch(() => null);
+        if (controller.signal.aborted) return;
+        if (key === cached.report.engineKey) {
+          if (scan.restore(cached.report)) setMetric(cached.metric);
+        } else if (key) {
+          recentReports.delete(reportKey);
+        }
+      }
+    }
+    checkingReport = false;
+    render();
+  }
 
   function renderChart(step: number) {
     const frame = plan.frames[step]!;
@@ -113,6 +145,7 @@ export function mountWholeGameScan(
   }
 
   function render() {
+    if (controller.signal.aborted) return;
     const { done, total, eligible, failures, error } = scan.progress;
     const busy = scan.status === "checking" || scan.status === "running";
     const unavailable = options.unavailable();
@@ -120,6 +153,7 @@ export function mountWholeGameScan(
       idle: eligible ? "" : "该棋谱没有可扫描的着手阶段。",
       checking: "正在检查本机 KataGo…",
       unavailable: "本机 KataGo 或权重不可用。资源就绪后可重新检查。",
+      stale: "KataGo 引擎或权重已变化，请重新分析。",
       running: "扫描中",
       paused: "已暂停",
       finished: "扫描完成",
@@ -127,8 +161,9 @@ export function mountWholeGameScan(
     const progress = ["running", "paused", "finished"].includes(scan.status)
       ? ` · 已处理 ${done} / ${eligible} 个可分析局面${total > eligible ? ` · ${total - eligible} 个局面超出分析范围` : ""}${failures ? ` · ${failures} 个未取得评分。最近错误：${error}` : ""}`
       : "";
-    status.textContent = (statusText + progress || unavailable) ?? "";
-    start.disabled = busy || !eligible || !!unavailable;
+    status.textContent = checkingReport && recentReports.size ? "正在核对上次评分…" : (statusText + progress || unavailable) ?? "";
+    if (scan.status === "stale" && reportKey) recentReports.delete(reportKey);
+    start.disabled = checkingReport || busy || !eligible || !!unavailable;
     start.textContent = scan.status === "paused" || (scan.status === "unavailable" && done > 0) ? "继续整局分析" :
       scan.status === "finished" ? "重新分析" : scan.status === "unavailable" ? "重新检查并分析" : "开始整局分析";
     stop.hidden = !busy;
@@ -152,15 +187,14 @@ export function mountWholeGameScan(
   }
 
   start.addEventListener("click", () => {
-    if (!document.hidden && !options.unavailable()) void scan.start();
+    if (document.hidden || checkingReport || options.unavailable()) return;
+    if (scan.status === "finished" && reportKey) recentReports.delete(reportKey);
+    void scan.start();
   }, events);
   stop.addEventListener("click", () => { scan.stop(); start.focus(); }, events);
   for (const control of metricButtons) {
     control.addEventListener("click", () => {
-      metric = control.dataset.goScanMetric === "winrate" ? "winrate" : "scoreLead";
-      for (const button of metricButtons) {
-        button.setAttribute("aria-pressed", String(button === control));
-      }
+      setMetric(control.dataset.goScanMetric === "winrate" ? "winrate" : "scoreLead");
       renderChart(options.position());
     }, events);
   }
@@ -175,8 +209,14 @@ export function mountWholeGameScan(
     const key = event.target instanceof HTMLElement ? event.target.dataset.goScanKey : undefined;
     if (key !== undefined) options.seek(Number(key));
   }, events);
+  void restoreReport();
   return {
     render, pause: scan.stop,
-    dispose() { controller.abort(); scan.stop(); },
+    dispose() {
+      controller.abort();
+      scan.stop();
+      const report = scan.snapshot();
+      if (reportKey && report) recentReports.save(reportKey, report, metric);
+    },
   };
 }

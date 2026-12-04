@@ -220,6 +220,45 @@ fn katago_files(app: &AppHandle) -> Result<(PathBuf, PathBuf), String> {
     }
 }
 
+const KATAGO_CONFIG: &str = include_str!("../../scripts/analysis/go/analysis.cfg");
+const GO_SCAN_ENGINE_CHANGED: &str = "go-scan-engine-changed";
+
+fn go_scan_engine_key(app: &AppHandle) -> Option<String> {
+    #[cfg(not(target_os = "android"))]
+    {
+        use std::collections::hash_map::DefaultHasher;
+        use std::hash::{Hash, Hasher};
+
+        let (program, network) = katago_files(app).ok()?;
+        let mut identity = DefaultHasher::new();
+        KATAGO_CONFIG.hash(&mut identity);
+        for path in [program, network] {
+            let path = path.canonicalize().ok()?;
+            let metadata = path.metadata().ok()?;
+            path.hash(&mut identity);
+            metadata.len().hash(&mut identity);
+            metadata.modified().ok()?.hash(&mut identity);
+            metadata.created().ok().hash(&mut identity);
+        }
+        Some(format!("{:016x}", identity.finish()))
+    }
+    #[cfg(all(target_os = "android", feature = "android-katago"))]
+    {
+        // The APK's native program and asset manifest stay fixed for this app process.
+        crate::android_engine::katago_installed(app).then(|| "android-package".into())
+    }
+    #[cfg(all(target_os = "android", not(feature = "android-katago")))]
+    {
+        let _ = app;
+        None
+    }
+}
+
+#[tauri::command]
+pub async fn go_scan_engine_identity(app: AppHandle) -> Option<String> {
+    tauri::async_runtime::spawn_blocking(move || go_scan_engine_key(&app)).await.ok().flatten()
+}
+
 const GO_SCAN_IDLE: Duration = Duration::from_secs(2);
 static GO_CLOSING: AtomicBool = AtomicBool::new(false);
 static GO_FOREGROUND: AtomicUsize = AtomicUsize::new(0);
@@ -251,6 +290,7 @@ static GO_SCAN_WATCH: LazyLock<bool> = LazyLock::new(|| {
 
 struct ParkedGo {
     request_id: String,
+    engine_key: Option<String>,
     size: u8,
     moves: Vec<String>,
     last_turn: usize,
@@ -298,7 +338,7 @@ fn start_katago(app: &AppHandle, cancelled: &impl Fn() -> bool) -> Result<Engine
     let (program, network) = katago_files(app)?;
     if cancelled() { return Err("引擎计算已取消".into()); }
     let config = crate::games::path(app)?.with_file_name("katago-review.cfg");
-    std::fs::write(&config, include_str!("../../scripts/analysis/go/analysis.cfg")).map_err(|e| e.to_string())?;
+    std::fs::write(&config, KATAGO_CONFIG).map_err(|e| e.to_string())?;
     Engine::spawn_with_args(&program, &[
         OsStr::new("analysis"), OsStr::new("-config"), config.as_os_str(), OsStr::new("-model"), network.as_os_str(),
     ])
@@ -347,13 +387,13 @@ fn go_scan_batch(engine: &Engine, query_id: &str, turns: &[usize], cancelled: &i
 #[tauri::command]
 pub async fn go_review_search(app: AppHandle, size: u8, moves: Vec<String>, request_id: String,
                               only_move: Option<String>, scan_turns: Option<Vec<usize>>,
-                              scan_more: Option<bool>) -> Result<Value, String> {
+                              scan_more: Option<bool>, scan_engine_key: Option<String>) -> Result<Value, String> {
     let more = scan_more.unwrap_or(false);
     let is_scan = scan_turns.is_some();
     let mut query = match &scan_turns {
         Some(turns) if only_move.is_none() => go_scan_query(size, &moves, turns)?,
         Some(_) => return Err("整局扫描不可限定实走".into()),
-        None if more => return Err("续用引擎需要整局分析批次".into()),
+        None if more || scan_engine_key.is_some() => return Err("续用引擎需要整局分析批次".into()),
         None => go_query(size, &moves, only_move.as_deref())?,
     };
     let request = Request::start(request_id)?;
@@ -363,12 +403,23 @@ pub async fn go_review_search(app: AppHandle, size: u8, moves: Vec<String>, requ
         let _worker = request.acquire_when(&GO, || !is_scan || GO_FOREGROUND.load(SeqCst) == 0)?;
         let cancelled = || request.cancelled() || GO_CLOSING.load(SeqCst);
         if let Some(turns) = scan_turns {
+            let same_engine = || {
+                #[cfg(not(target_os = "android"))]
+                { scan_engine_key.as_deref().map_or(true, |expected| go_scan_engine_key(&app).as_deref() == Some(expected)) }
+                #[cfg(target_os = "android")]
+                { scan_engine_key.as_deref().map_or(true, |expected| expected == "android-package") }
+            };
+            if !same_engine() {
+                release_go_scan(Some(&request.id));
+                return Err(GO_SCAN_ENGINE_CHANGED.into());
+            }
             let query_id = format!("{}-{}", request.id, turns[0]);
             query["id"] = json!(query_id);
             let cached = {
                 let mut parked = GO_PARKED.lock().map_err(|e| e.to_string())?;
                 if cancelled() { return Err("引擎计算已取消".into()); }
-                parked.take().filter(|scan| scan.continues(&request.id, size, &moves, turns[0]))
+                parked.take().filter(|scan| scan.engine_key == scan_engine_key &&
+                    scan.continues(&request.id, size, &moves, turns[0]))
             };
             let mut engine = match cached {
                 Some(scan) => scan.engine,
@@ -376,11 +427,13 @@ pub async fn go_review_search(app: AppHandle, size: u8, moves: Vec<String>, requ
             };
             engine.write(&query.to_string())?;
             let result = go_scan_batch(&engine, &query_id, &turns, &cancelled)?;
+            if !same_engine() { return Err(GO_SCAN_ENGINE_CHANGED.into()); }
             if more && *GO_SCAN_WATCH {
                 let mut parked = GO_PARKED.lock().map_err(|e| e.to_string())?;
                 if !cancelled() && GO_FOREGROUND.load(SeqCst) == 0 {
                     *parked = Some(ParkedGo {
-                        request_id: request.id.clone(), size, moves, last_turn: *turns.last().unwrap(),
+                        request_id: request.id.clone(), engine_key: scan_engine_key.clone(),
+                        size, moves, last_turn: *turns.last().unwrap(),
                         expires: Instant::now() + GO_SCAN_IDLE, engine,
                     });
                     GO_PARK_CHANGED.notify_one();

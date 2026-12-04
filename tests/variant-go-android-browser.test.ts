@@ -11,7 +11,7 @@ import { build } from "vite";
 const browser = process.env.GO_ANDROID_BROWSER;
 const fixture = String.raw`
 import { mount, mountCpu, mountReplay, restoreCpuMatch, goCpuStorageKey } from "/src/variants/go/index.ts";
-import { createGame, saveGame } from "/src/variants/go/rules.ts";
+import { applyAction, createGame, saveGame } from "/src/variants/go/rules.ts";
 const root = document.querySelector("main"), result = document.querySelector("output");
 const get = selector => root.querySelector(selector);
 const cmd = name => get('[data-go-cmd="' + name + '"]');
@@ -28,15 +28,27 @@ const record = saveGame(createGame(9));
 const cpuMoves = () => restoreCpuMatch(localStorage.getItem(goCpuStorageKey) ?? "")?.game.moves;
 const captures = [], cancellations = [];
 let engine = false, failSearch = false;
+let engineKey = "model-a", holdScan = false, releaseScan;
 let holdReply = false, releaseReply;
 Object.defineProperty(document, "hidden", {value:false});
 window.__TAURI_INTERNALS__ = {
   async invoke(command, args) {
     if (command === "go_katago_available") return engine;
+    if (command === "go_scan_engine_identity") return engine ? engineKey : null;
     if (command === "cancel_table_analysis") { cancellations.push(args.requestId); return null; }
     if (command !== "go_review_search") throw new Error("Unexpected IPC " + command);
     captures.push(args);
     if (failSearch) throw new Error("Engine exited");
+    if (args.scanTurns) {
+      if (holdScan && args.scanTurns[0] === 6) await new Promise(resolve => { releaseScan = resolve; });
+      return args.scanTurns.map(turnNumber => ({
+        turnNumber, isDuringSearch: false, moveInfos: [],
+        rootInfo: {
+          currentPlayer: turnNumber % 2 ? "W" : "B", visits: 32,
+          scoreLead: turnNumber % 2 ? 2 : 11, winrate: 0.25,
+        },
+      }));
+    }
     if (holdReply) await new Promise(resolve => { releaseReply = resolve; });
     const metrics = { scoreLead:1.2, winrate:.52, visits:12 };
     const move = args.moves.includes("D4") ? "E5" : "D4";
@@ -166,6 +178,67 @@ void (async () => { try {
   assert(captures.length === beforeBasic, "basic player does not call KataGo");
   assert(localStorage.getItem(goCpuStorageKey) === liveCpu, "trial does not write the live CPU slot");
   unmount();
+
+  const archive = offset => {
+    const game = createGame(9);
+    for (let i = 0; i < 8; i++) assert(!applyAction(game, {type:"play", point:i + offset}), "legal archive fixture");
+    return saveGame(game);
+  };
+  const first = archive(0), other = archive(9);
+  const openArchive = async raw => {
+    unmount = mountReplay(root, raw);
+    await until(() => !cmd("scan-start").disabled, "scan report checked");
+  };
+  const scanState = () => get("[data-go-scan-status]").textContent;
+  const selectChart = step => {
+    const range = get("[data-go-whole-game] input");
+    range.value = step;
+    range.dispatchEvent(new Event("input"));
+  };
+  await openArchive(first);
+  holdScan = true;
+  cmd("scan-start").click();
+  await until(() => releaseScan, "the first scan batch completed");
+  get('[data-go-scan-metric="winrate"]').click();
+  const beforeReopen = captures.length;
+  const oldScan = captures.at(-1).requestId;
+  unmount();
+  assert(cancellations.includes(oldScan), "leaving cancels the old scan immediately");
+  await openArchive(other);
+  assert(get("[data-go-scan-output]").hidden && captures.length === beforeReopen, "same size and length cannot reuse another report");
+  unmount();
+  await openArchive(first);
+  assert(scanState().includes("已暂停 · 已处理 6 / 9"), "partial report is restored from the same record");
+  assert(get('[data-go-scan-metric="winrate"]').getAttribute("aria-pressed") === "true", "report restores its chosen metric");
+  selectChart(6);
+  holdScan = false;
+  releaseScan();
+  await tick();
+  assert(get("[data-go-scan-selection]").textContent.includes("暂未扫描"), "late old tail is discarded after reopen");
+  assert(captures.length === beforeReopen, "reopening does not start a search");
+  cmd("scan-start").click();
+  await until(() => scanState().includes("扫描完成"), "resumed scan completes");
+  assert(captures.length === beforeReopen + 1 &&
+    captures.at(-1).scanTurns.join(",") === "6,7,8" && captures.at(-1).requestId !== oldScan, "resume searches only the tail");
+  unmount();
+  await openArchive(first);
+  assert(scanState().includes("扫描完成"), "complete report is immediately available");
+  get('[data-go-scan-metric="scoreLead"]').click();
+  const key = get("[data-go-scan-key]");
+  assert(key && key.textContent.includes("目"), "restored scores yield the original key moves");
+  key.click();
+  const keyPosition = get("[data-go-progress]").textContent;
+  cmd("trial").click();
+  cmd("trial-pass").click();
+  assert(heading() === "临时试走 · 1 手" && get("[data-go-progress]").textContent === keyPosition,
+    "a restored key move starts the correct trial");
+  assert(captures.length === beforeReopen + 1, "reopen, chart switch and manual trial trigger no searches");
+  unmount();
+  engineKey = "model-b";
+  await openArchive(first);
+  assert(get("[data-go-scan-output]").hidden && captures.length === beforeReopen + 1, "a changed model invalidates the report");
+  unmount();
+
   result.dataset.result = "pass";
 } catch (error) {
   result.textContent = error.message;
@@ -173,7 +246,7 @@ void (async () => { try {
 } })();
 `;
 
-test("Android Go detects native KataGo and preserves offline CPU and PV trial modes", { skip: !browser, timeout: 45000 }, async () => {
+test("Android Go preserves CPU and PV modes and reopens isolated score reports", { skip: !browser, timeout: 45000 }, async () => {
   const entry = "virtual:go-android";
   const built = await build({
     configFile: false, logLevel: "silent",

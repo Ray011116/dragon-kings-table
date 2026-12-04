@@ -27,7 +27,7 @@ export interface MoveComparison {
 }
 interface SearchInput { size: Size; moves: string[] }
 export interface GoAnalysisTransport {
-  search(input: SearchInput & { requestId: string; onlyMove?: string; scanTurns?: number[]; scanMore?: boolean }): Promise<unknown>;
+  search(input: SearchInput & { requestId: string; onlyMove?: string; scanTurns?: number[]; scanMore?: boolean; scanEngineKey?: string }): Promise<unknown>;
   cancel(requestId: string): Promise<unknown>;
 }
 type ReviewState =
