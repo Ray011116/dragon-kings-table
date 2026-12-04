@@ -4,6 +4,8 @@
 
 2026-12-04 的四引擎离线安装器采用功能基线 `14675de`，位于 `src-tauri/target/release/bundle/nsis/offline-four-engines/`。使用正常应用 ID，内置 WebView2。只需复制目录里的 `*-setup.exe`。该包为未签名的本机测试制品，大小为 476,009,838 字节，SHA-256 为 `bb09aaadc47797e4fc412609e7b06d0d345c8c677ba8154c7c7a70903b5cca42`。
 
+同源 QA 安装器在独立目录安装成功。20 个引擎、权重和 DLL 的安装后哈希与输入一致。离线打开五桌并运行四个原生引擎，现有 Windows 安装项未变。无 WebView2 的干净系统仍待验收。
+
 同一功能基线已在 Windows 原生验证将棋整局曲线、关键手续弈和新课程，以及围棋连接与死活、国际象棋战术、中国象棋三步杀和日麻每日何切。便携调试版位于 `src-tauri/target/navigation-preview/debug/`，应一并保留应用 EXE 和同级 `engine/`。
 
 ## Windows x64 四引擎本机测试安装包
