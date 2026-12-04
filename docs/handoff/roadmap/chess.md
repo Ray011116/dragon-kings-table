@@ -124,7 +124,13 @@ $env:CHESS_ANDROID_BROWSER = 'C:/Program Files (x86)/Microsoft/Edge/Application/
 pnpm exec tsx --test --test-concurrency=2 tests/variant-chess-replay.test.ts tests/variant-chess-android-browser.test.ts
 ```
 
-原生复验可导入上面的黑方升变样例，在开局试走 `e1=B` 后打开「查看 PGN」，保存到临时目录的新 `.pgn` 文件。用 `Get-Content -Raw -Encoding utf8` 检查中文标题、`SetUp`、`FEN` 和原着 `e1=N`，再从棋谱库重新导入。最后单独打开保存窗口并取消，核对弹窗提示和试走棋盘。
+已构建 Windows 调试版后，可用下列脚本复验。脚本打印专属测试进程 PID 和隔离临时路径，只需确认该进程的「保存 PGN 主线棋谱」对话框并接受预填路径。脚本检查原生返回路径和实际写出的 UTF-8 内容，再通过棋谱库文件入口回读，核对 FEN、中文头字段、正谱短易位、长易位试走和活跃对局隔离。该脚本已做静态检查，真实对话框待统筹运行。
+
+```powershell
+pnpm exec tsx tests/chess-pgn-save-windows-smoke.ts
+```
+
+也可在命令末尾传入已构建的 Windows 可执行文件路径。
 
 ### 键盘复盘
 
