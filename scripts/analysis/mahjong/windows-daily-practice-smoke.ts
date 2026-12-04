@@ -12,13 +12,12 @@ const [exe, localDate] = process.argv.slice(2);
 assert(exe, 'Pass the Tauri Debug executable with the daily route connected');
 if (localDate !== undefined) assert.match(localDate, /^\d{4}-\d{2}-\d{2}$/);
 const profile = await mkdtemp(join(tmpdir(), 'dkt-mahjong-daily-'));
-const port = await openPort();
-const app = spawnPreview(resolve(exe), profile, port);
+let port = await openPort();
+let app = spawnPreview(resolve(exe), profile, port);
 const watchdog = setTimeout(() => { app.kill(); throw new Error('Mahjong daily practice smoke timed out') }, 50_000);
 let client: Awaited<ReturnType<typeof connectToApp>> | undefined;
-try {
-  client = await connectToApp(port);
-  const w = client;
+
+async function prepareWebview(w: Awaited<ReturnType<typeof connectToApp>>) {
   await w.call('Network.enable');
   await w.call('Network.emulateNetworkConditions', {offline:true, latency:0, downloadThroughput:0, uploadThroughput:0});
   await w.call('Emulation.setDeviceMetricsOverride', {width:360, height:780, deviceScaleFactor:1, mobile:true});
@@ -34,7 +33,12 @@ try {
       });
     })()`);
   }
+}
 
+try {
+  client = await connectToApp(port);
+  const w = client;
+  await prepareWebview(w);
   const key = 'dragon-kings-table.variant.mahjong';
   const raw = fixtureSave();
   await w.evaluate(`localStorage.setItem(${JSON.stringify(key)}, ${JSON.stringify(raw)})`);
@@ -105,12 +109,32 @@ try {
   assert.deepEqual(await visibleHand(), hand);
   assert.equal(await result(), savedFeedback);
   assert.equal(await w.evaluate<string>("document.querySelector('.mj-practice-choice').dataset.mjPractice"), 'tile:' + lastDiscard);
-  await act('retry');
-  assert.equal(await result(), null);
   await act('back');
   await wait(() => w.count('.shell[data-page="practice"][data-desk="mahjong"]'), 'daily practice returns to the Mahjong practice menu');
   await closeWindow(app);
-  process.stdout.write(`PASS Mahjong daily discard ${dateLabel}, 360px offline native, ${best.length} best choices, original round and SQLite replay\n`);
+  w.ws.close();
+
+  port = await openPort();
+  app = spawnPreview(resolve(exe), profile, port);
+  client = await connectToApp(port);
+  await prepareWebview(client);
+  await switchTable(client, 'mahjong');
+  const reopened = client;
+  const openDaily = async () => {
+    await reopened.click('.desk-bottom [data-route="practice"]');
+    await reopened.click('main [data-route="variant-daily-discard"]');
+    await wait(() => reopened.count('.mj-practice-heading time'), 'daily practice after restart');
+  };
+  await openDaily();
+  assert.equal(await reopened.text('.mj-practice-heading time'), dateLabel);
+  assert.equal(await reopened.text('.mj-practice-answer'), savedFeedback);
+  await reopened.click('[data-mj-practice="retry"]');
+  assert.equal(await reopened.text('.mj-practice-answer'), null);
+  await reopened.click('[data-mj-practice="back"]');
+  await openDaily();
+  assert.equal(await reopened.text('.mj-practice-answer'), null);
+  await closeWindow(app);
+  process.stdout.write(`PASS Mahjong daily discard ${dateLabel}, 360px offline, ${best.length} best choices, cross-entry and restart recovery, retry clears, original round and SQLite replay\n`);
 } finally {
   clearTimeout(watchdog);
   client?.ws.close();
