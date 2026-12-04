@@ -104,4 +104,6 @@ Android 17 x86_64 模拟器通过 ARM64 转译成功安装预览包，原生目�
 
 Windows WebView2 调试构建用官方 Windows 皮卡鱼和相同权重通过 IPC 回归。样例返回三条有分候选和 `bestmove b0c2 ponder b7d7`，验证了缺程序、缺权重、取消以及权重移除后的能力查询。Stockfish 现有 IPC 回归也通过。TypeScript 测试 244 项通过、1 项条件跳过，Rust 测试 26 项通过，前端生产构建通过。
 
-Windows IPC 可用 `pnpm exec tsx scripts/xiangqi-pikafish-windows-smoke.ts <官方Windows程序路径> <权重路径>` 复验。Android 由统筹串行验收。先验证普通 APK 能力为 `false` 及基础电脑应手，再验证 4 KiB 页 ARM64 上的预览包能力为 `true`。离线提交 `["b2b9","a9b9","h2e2","h9g7"]` 和唯一 `requestId`，应返回 3 条有分候选与合法 `bestmove`，随后检查缓存复用、删除缓存后从 APK 恢复和取消。记录真机 ABI、页大小和冷启动耗时，x86_64 模拟器上的 ARM64 转译另行记录。 [Windows IPC 脚本](../../scripts/xiangqi-pikafish-windows-smoke.ts)
+Stockfish 与 Pikafish 双引擎包在 Android 17 x86_64 模拟器安装通过，两项能力检查均返回 `false`。4 KiB 页 ARM64 真机待验证能力查询为 `true` 后的候选、权重缓存复用和取消。记录真机 ABI、页大小和冷启动耗时。
+
+Windows IPC 可用 `pnpm exec tsx scripts/xiangqi-pikafish-windows-smoke.ts <官方Windows程序路径> <权重路径>` 复验。Android IPC 脚本为 `pnpm exec tsx scripts/android-engine-ipc-smoke.ts <adb> <序列号> <包名> pikafish <available 或 absent>`。
