@@ -306,7 +306,7 @@ void (async () => { try {
   exercise.value = "three-mate";
   exercise.dispatchEvent(new Event("change", { bubbles: true }));
   const practiceButton = name => practice.querySelector('[data-xq-practice="' + name + '"]');
-  const practiceHint = () => practice.querySelector(".xq-hint").textContent;
+  const practiceHint = () => practice.querySelector("[data-xq-practice-feedback]").textContent;
   const practiceMove = (from, to) => {
     for (const square of [from, to]) practice.querySelector('[data-xq-point="' + square + '"]').click();
   };
@@ -321,6 +321,18 @@ void (async () => { try {
   practiceMove(42, 6);
   eq(practiceHint().includes("答对了"), true, "three checking moves complete the drill");
   eq(root.scrollWidth <= root.clientWidth, true, "three-move drill fits a 304px host");
+  exercise.value = "opening";
+  exercise.dispatchEvent(new Event("change", { bubbles: true }));
+  const openingStep = () => practice.querySelector(".xq-round").textContent;
+  practiceMove(64, 67);
+  eq(practiceHint().includes("左炮平中也能形成中炮"), true, "legal deviation has a concrete explanation");
+  eq(openingStep().includes("1 / 6 手 · 红方"), true, "legal deviation leaves current step intact");
+  practiceMove(70, 67);
+  eq(openingStep().includes("2 / 6 手 · 黑方"), true, "lesson waits for the learner to play Black");
+  for (const [from, to] of [[7, 24], [88, 69], [8, 7], [89, 88], [1, 20]]) practiceMove(from, to);
+  eq(openingStep(), "练习完成", "alternating six moves complete the opening lesson");
+  eq(practiceHint().includes("两匹正马"), true, "final explanation names the screen horses");
+  eq(root.scrollWidth <= root.clientWidth, true, "opening fits a 304px host");
   practiceButton("return").click();
   eq(point(54).getAttribute("aria-pressed"), "true", "three-move drill preserves live selection");
   eq(liveWrites, 0, "three-move drill leaves the game slot untouched");

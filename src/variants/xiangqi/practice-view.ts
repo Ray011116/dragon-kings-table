@@ -1,12 +1,14 @@
 import { boardMarkup, createPoints, drawPoints, focusPoint } from "./board";
+import { openingLesson } from "./opening-lesson";
 import { ExerciseGame, exerciseAnswers, exerciseTitle, threeMateLimit, type Exercise, type Phase } from "./practice";
-import { iccsPoint } from "./record";
+import { iccsPoint, parseIccs, sideText } from "./record";
 import { XiangqiGame, inCheck, legalMoves, type Position } from "./rules";
 
 const objective = {
   defend: "红帅被黑炮将军。请在应将的同时吃掉黑炮。",
   mate: "先将军，并迫使黑方只有一着可走，再一步将死黑将。",
   "three-mate": "红方先行，三步内将死。红方每步都须将军，且黑方无论如何应将都要有杀法。",
+  opening: "从标准开局轮流走红黑两方，观察中炮、屏风马和双方出车。",
 };
 
 function reason(phase: Phase, position: Position, remaining: number): string {
@@ -43,7 +45,8 @@ export function mountPractice(root: HTMLElement, onReturn: () => void): () => vo
           <select data-xq-exercise>${Object.entries(exerciseTitle).map(([id, title]) =>
             `<option value="${id}">${title}</option>`).join("")}</select>
         </label>
-        <p class="xq-hint" role="status"></p>
+        <p class="xq-hint" data-xq-opening-task hidden></p>
+        <p class="xq-hint" data-xq-practice-feedback role="status"></p>
         <div class="xq-practice-controls">
           <button type="button" class="xq-command" data-xq-practice="retry">重试</button>
           <button type="button" class="xq-command" data-xq-practice="answers" aria-expanded="false">查看答案</button>
@@ -55,7 +58,7 @@ export function mountPractice(root: HTMLElement, onReturn: () => void): () => vo
   const points = find(".xq-points");
   const cells = createPoints(points);
   const picker = find<HTMLSelectElement>("[data-xq-exercise]");
-  const feedback = find(".xq-hint");
+  const feedback = find("[data-xq-practice-feedback]");
   const answers = find(".xq-record");
   const reveal = find<HTMLButtonElement>('[data-xq-practice="answers"]');
   const retry = find<HTMLButtonElement>('[data-xq-practice="retry"]');
@@ -64,6 +67,7 @@ export function mountPractice(root: HTMLElement, onReturn: () => void): () => vo
   let answerPosition = session.game.position;
   let answerPhase = session.phase;
   let answerRemaining = session.redMovesLeft;
+  let answerPly = 0;
   let selected: number | null = null;
   let cursor = iccsPoint("e0");
 
@@ -71,8 +75,17 @@ export function mountPractice(root: HTMLElement, onReturn: () => void): () => vo
     const { position, history } = session.game;
     const stopped = session.phase === "solved" || session.phase === "retry";
     const checked = inCheck(position.board, position.turn);
+    const opening = session.exercise === "opening";
+    const task = find("[data-xq-opening-task]");
+    task.hidden = !opening || stopped;
+    task.textContent = opening ? openingLesson[history.length]?.task ?? "" : "";
+    find("h1").textContent = opening ? "开局练习" : "解将与残局练习";
+    const seal = find(".xq-seal");
+    seal.dataset.side = opening ? position.turn : "red";
+    seal.textContent = opening && position.turn === "black" ? "将" : "帅";
     find("h2").textContent = exerciseTitle[session.exercise];
     find(".xq-round").textContent = session.phase === "solved" ? "练习完成" :
+      session.phase === "opening" ? "第 " + (history.length + 1) + " / " + openingLesson.length + " 手 · " + sideText(position.turn) :
       stopped ? "可重试" : checked ? "红方应将" : session.phase === "attack" ?
       "第 " + (threeMateLimit + 1 - session.redMovesLeft) + " 步 · " + (session.redMovesLeft === 1 ? "一步将死" : "连续将军") :
       session.phase === "finish" ? "第二步 · 一步将死" : "第一步 · 将军";
@@ -88,12 +101,21 @@ export function mountPractice(root: HTMLElement, onReturn: () => void): () => vo
     reveal.setAttribute("aria-expanded", String(show));
     reveal.textContent = show ? "收起答案" : "查看答案";
     if (!show) return;
-    const names = exerciseAnswers(session.exercise, answerPosition, answerPhase, answerRemaining).map(move => {
+    const [moves, explanation] = answers.querySelectorAll("p");
+    if (session.exercise === "opening") {
+      const step = openingLesson[answerPly]!;
+      const game = new XiangqiGame(answerPosition);
+      game.play(...parseIccs(step.iccs)!);
+      moves!.textContent = game.history[0]!.text;
+      explanation!.textContent = step.why;
+      return;
+    }
+    const available = exerciseAnswers(session.exercise, answerPosition, answerPhase, answerRemaining);
+    const names = available.map(move => {
       const game = new XiangqiGame(answerPosition);
       game.play(...move);
       return game.history[0]!.text;
     });
-    const [moves, explanation] = answers.querySelectorAll("p");
     moves!.textContent = names.join("、");
     explanation!.textContent = reason(answerPhase, answerPosition, answerRemaining);
   }
@@ -103,6 +125,7 @@ export function mountPractice(root: HTMLElement, onReturn: () => void): () => vo
     answerPosition = session.game.position;
     answerPhase = session.phase;
     answerRemaining = session.redMovesLeft;
+    answerPly = 0;
     selected = null;
     cursor = iccsPoint(exercise === "defend" ? "e0" : "d0");
     feedback.textContent = objective[exercise];
@@ -114,16 +137,17 @@ export function mountPractice(root: HTMLElement, onReturn: () => void): () => vo
     if (session.phase === "solved" || session.phase === "retry") return;
     cursor = point;
     if (selected === point) selected = null;
-    else if (session.game.position.board[point]?.side === "red") selected = point;
+    else if (session.game.position.board[point]?.side === session.game.position.turn) selected = point;
     else if (selected !== null) {
       const result = session.play([selected, point]);
       feedback.textContent = result.text;
       if (result.legal) {
         selected = null;
-        if (session.phase === "finish" || session.phase === "attack") {
+        if (session.phase === "finish" || session.phase === "attack" || session.phase === "opening") {
           answerPhase = session.phase;
           answerPosition = session.game.position;
           answerRemaining = session.redMovesLeft;
+          answerPly = session.game.history.length;
         }
         showAnswers(false);
       }
@@ -144,8 +168,10 @@ export function mountPractice(root: HTMLElement, onReturn: () => void): () => vo
     }
     if (button.dataset.xqPoint !== undefined) pick(Number(button.dataset.xqPoint));
   }, { signal: listeners.signal });
-  picker.addEventListener("change", () => reset(picker.value === "three-mate" ? "three-mate" :
-    picker.value === "mate" ? "mate" : "defend"), { signal: listeners.signal });
+  picker.addEventListener("change", () => {
+    const exercise = picker.value;
+    if (exercise === "defend" || exercise === "mate" || exercise === "three-mate" || exercise === "opening") reset(exercise);
+  }, { signal: listeners.signal });
   points.addEventListener("keydown", event => {
     cursor = focusPoint(event, cells, cursor);
   }, { signal: listeners.signal });
