@@ -121,6 +121,7 @@ export interface ReviewAnalysis {
 
 export const reviewSearchBudgetMs = 850;
 const matchAdviceBudgetMs = 280;
+export const gameReviewBudgetMs = android ? matchAdviceBudgetMs : reviewSearchBudgetMs;
 
 export function readNativeCandidates(lines: string[], position: Position): ReviewCandidate[] {
   const best = chooseEngineReply(lines, false);
@@ -161,7 +162,7 @@ export function readNativeCandidates(lines: string[], position: Position): Revie
 }
 
 export async function analyzeReview(line: EngineLine, position: Position, request: number, signal: AbortSignal): Promise<ReviewAnalysis> {
-  const budget = android ? matchAdviceBudgetMs : reviewSearchBudgetMs;
+  const budget = gameReviewBudgetMs;
   if (await nativeEnabled()) {
     try {
       const output = await searchNative(line, android ? "analysis" : "review", budget, request, signal);

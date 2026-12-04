@@ -53,7 +53,7 @@ try {
   await c.click('nav [data-route="history"]');
   await action("open-record");
   await seek(1);
-  assert.equal(await c.count(button("review-game-start")), androidUi ? 0 : 1);
+  assert.equal(await c.count(button("review-game-start")), 1);
   await action("review-analyze");
   await evaluated(engine);
   const count = await c.count(button("review-candidate"));

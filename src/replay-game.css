@@ -6,3 +6,14 @@
 .review-game-rows .button { display: grid; gap: 4px; text-align: left; width: 100%; }
 .review-game-rows span { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
 .review-game .button[aria-current="step"] { color: var(--gold); border-color: var(--gold); }
+.review-game-keys { display: flex; flex-wrap: wrap; gap: 6px 10px; list-style: none; padding: 0; margin: 0 0 10px; }
+.review-game-keys li { display: flex; gap: 4px; }
+.review-score-chart { margin: 8px 0; }
+.review-score-chart figcaption { color: var(--muted); font-size: 13px; }
+.review-score-chart svg { display: block; width: 100%; max-height: 180px; color: var(--gold); }
+.review-score-chart text { fill: var(--muted); font-size: 10px; text-anchor: end; }
+.review-score-chart .review-score-first { text-anchor: start; }
+.review-score-chart circle { fill: currentColor; }
+.review-score-chart .review-mate-point { fill: none; stroke: currentColor; stroke-width: 2; }
+.review-score-grid { stroke: var(--muted); stroke-width: 0.6; opacity: 0.65; fill: none; }
+.review-score-line { fill: none; stroke: currentColor; stroke-width: 1.7; }

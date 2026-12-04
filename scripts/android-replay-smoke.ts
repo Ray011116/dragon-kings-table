@@ -131,7 +131,7 @@ try {
     await action("history-favorites-only");
     await tap(`[data-action="open-record"][data-id="${record.id}"]`);
     await action("review-next");
-    assert.equal(await count('[data-action="review-game-start"]'), 0, "whole-game analysis is currently desktop-only");
+    assert.equal(await count('[data-action="review-game-start"]'), 1, "whole-game analysis is available on Android");
     await action("review-analyze");
     await expectText(".review-evaluation", /先手视角.*YaneuraOu/, 25_000);
     assert.equal(await count('[data-action="review-candidate"]'), 1);

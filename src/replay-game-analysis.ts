@@ -1,7 +1,7 @@
 import type { ReviewAnalysis } from "./cpu";
 import type { Evaluation } from "./engine";
 import type { Replay } from "./replay";
-import { legalMoves, type Color, type Move, type Position, type Ply } from "./shogi";
+import { BLACK, legalMoves, type Color, type Move, type Position, type Ply } from "./shogi";
 
 type Source = ReviewAnalysis["source"];
 interface ScoredMove {
@@ -38,9 +38,26 @@ export function reviewTurningPoints(rows: readonly ReviewGameRow[]) {
     if (wins(best.evaluation) && !wins(actual.evaluation) || loses(actual.evaluation) && !loses(best.evaluation)) {
       return [{ ply: row.ply, weight: Infinity }];
     }
-    // The two engine scores use different units. Only the app's native cp scale has a threshold here.
-    return best.source === "native" && (row.difference ?? 0) >= 100 ? [{ ply: row.ply, weight: row.difference! }] : [];
+    // Rank relative to each engine's own threshold. The worker uses a shallower search.
+    const threshold = best.source === "native" ? 100 : 150;
+    const difference = row.difference ?? 0;
+    return difference >= threshold ? [{ ply: row.ply, weight: difference / threshold }] : [];
   }).sort((a, b) => b.weight - a.weight || a.ply - b.ply).slice(0, 5);
+}
+
+export function reviewScoreSeries(rows: readonly ReviewGameRow[]) {
+  return (["native", "worker"] as const).flatMap(source => {
+    const points = rows.flatMap(row => {
+      const actual = row.actualScore;
+      if (!actual || actual.source !== source && !(actual.source === "rules" && row.preferredScore.source === source)) return [];
+      const { evaluation } = actual;
+      const sign = row.turn === BLACK ? 1 : -1;
+      const score = evaluation.kind === "cp" ? { value: sign * evaluation.value } :
+        { mate: sign * (evaluation.winner === "turn" ? 1 : -1) };
+      return [{ ply: row.ply, ...score }];
+    });
+    return points.length ? [{ source, points }] : [];
+  });
 }
 
 export class ReviewGameAnalysis {

@@ -72,6 +72,7 @@ try {
   assert.match(rows, /实走.*首选/s);
   assert.match(rows, worker ? /内置引擎/ : /YaneuraOu/);
   assert.match(rows, /分差 [+-]?\d+/);
+  assert(await c.count(`.review-score-chart[data-score-source="${worker ? "worker" : "native"}"] [data-score-ply]`));
   await c.evaluate('document.querySelector(".review-game").scrollIntoView({ block: "center" })');
   const screenshot = await c.call<{ data: string }>("Page.captureScreenshot", { format: "png" });
   await writeFile(join(data, "game-analysis.png"), Buffer.from(screenshot.data, "base64"));
@@ -108,7 +109,7 @@ try {
           "info depth 8 multipv 1 score cp " + score + " pv " + usi, ...(alt ? [alt] : []), "bestmove " + usi,
         ], { headers: { "Tauri-Response": "ok" } });
         if (ply === 0) return Promise.resolve(result(400, "2g2f", "info depth 8 multipv 2 score cp 90 pv 7g7f"));
-        if (prior) return Promise.resolve(result(45, "3c3d"));
+        if (prior) return Promise.resolve(result(230, "8c8d", "info depth 8 multipv 2 score cp 45 pv 3c3d"));
         return new Promise(resolve => setTimeout(() => {
           window.reviewTraffic.late = true;
           resolve(result(9876, "3c3d"));
@@ -131,6 +132,16 @@ try {
     await click("review-last");
     await click("review-game-turning");
     assert.equal(await currentPly(), 0);
+    await c.click(button("review-game-continue") + '[data-ply="2"]');
+    assert.equal(await currentPly(), 1);
+    await c.evaluate('document.querySelector("#review-continue-form").requestSubmit()');
+    const continued = await wait(async () => (await invoke<string[]>("active_games", {}))
+      .map(raw => JSON.parse(raw)).find(game => game.mode === "cpu"), "CPU continuation");
+    assert.equal(continued.continuationStart, 1);
+    assert.deepEqual(continued.moves.map((move: { usi: string }) => move.usi), ["7g7f"]);
+    await click("return-to-replay");
+    await status("complete");
+    assert.equal(await currentPly(), 1);
   }
 
   await closeWindow(app);

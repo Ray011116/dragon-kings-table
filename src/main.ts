@@ -77,7 +77,7 @@ let saveError = "";
 let writing: Promise<boolean> | undefined;
 let pending: { next: Game; expectedRevision: number; resume: boolean; presentation?: MovePresentation } | undefined;
 let replay: Replay | undefined;
-let replayReturn: { gameId: string; replay: Replay; format: RecordExportFormat; movesExpanded: boolean } | undefined;
+let replayReturn: { gameId: string; replay: Replay; format: RecordExportFormat; movesExpanded: boolean; analysis?: ReviewGameAnalysis } | undefined;
 let reviewAnalysis: ReviewAnalysisView & { position?: Position; variationId?: number; task?: AbortController } = { enabled: false };
 let reviewGame: ReviewGameAnalysis | undefined;
 let movesExpanded = false;
@@ -139,7 +139,7 @@ function resetReviewAnalysis(enabled = false) {
 
 function resetReviewGame() {
   reviewGame?.pause();
-  reviewGame = desktopReviewAnalysis && replay ? new ReviewGameAnalysis(replay) : undefined;
+  reviewGame = positionReviewAnalysis && replay ? new ReviewGameAnalysis(replay) : undefined;
 }
 
 function runReviewGame() {
@@ -147,7 +147,9 @@ function runReviewGame() {
   if (!view || !view.total || view.status === "running" || view.status === "complete" || pending || document.hidden) return;
   resetReviewAnalysis();
   void view.run((line, board, signal) => analyzeReview(line, board, ++request, signal), () => {
-    if (reviewGame === view) drawAfterChoice();
+    if (reviewGame !== view) return;
+    const render = !android || view.status !== "running" || view.rows.length <= 1 || view.rows.length % 4 === 0;
+    if (render) drawAfterChoice();
   });
   root.querySelector<HTMLButtonElement>('[data-action="review-game-cancel"]')?.focus({ preventScroll: true });
 }
@@ -305,7 +307,7 @@ function draw() {
     if (focusAction?.startsWith("review-")) {
       Array.from(root.querySelectorAll<HTMLButtonElement>("button[data-action]")).find(button =>
         !button.disabled && button.dataset.action === focusAction &&
-        (!["review-seek", "review-game-jump", "review-game-turning"].includes(focusAction) || button.dataset.ply === focus?.ply) &&
+        (!["review-seek", "review-game-jump", "review-game-turning", "review-game-continue"].includes(focusAction) || button.dataset.ply === focus?.ply) &&
         (focusAction !== "review-line" || button.dataset.variation === focus?.variation),
       )?.focus({ preventScroll: true });
     }
@@ -810,7 +812,8 @@ function showReplay(record: Game | ImportedRecord, atEnd: boolean, favorite = fa
 
 function leaveReplayForGame(next: Game) {
   if (!replay) return;
-  replayReturn = { gameId: next.id, replay, format: exportFormat, movesExpanded };
+  reviewGame?.pause();
+  replayReturn = { gameId: next.id, replay, format: exportFormat, movesExpanded, analysis: reviewGame };
   replay = undefined;
   resetReviewAnalysis();
   resetReviewGame();
@@ -822,7 +825,7 @@ async function returnToReplay() {
   const saved = replayReturn;
   if (!saved || game?.id !== saved.gameId || pending || !(await pause()) || game?.id !== saved.gameId) return;
   replay = saved.replay;
-  resetReviewGame();
+  reviewGame = saved.analysis;
   exportFormat = saved.format;
   movesExpanded = saved.movesExpanded;
   game = position = undefined;
@@ -1023,6 +1026,12 @@ function seekReplay(index: number) {
   replay.seek(index);
   clearSelection();
   draw();
+}
+
+function openReplayContinue() {
+  if (!replay?.canContinue || !canContinueReplay()) return;
+  if (reviewGame?.pause()) draw();
+  showChoice(reviewContinueHTML(replay.current.position.color, Boolean(active.cpu)));
 }
 
 function select(board: Position, source: Source) {
@@ -1295,11 +1304,7 @@ root.addEventListener("click", event => {
       else root.querySelector<HTMLButtonElement>('[data-action="kifu-paste"]')?.focus();
       break;
     case "review-back": void navigate("history"); break;
-    case "review-continue":
-      if (replay?.canContinue && canContinueReplay()) {
-        showChoice(reviewContinueHTML(replay.current.position.color, Boolean(active.cpu)));
-      }
-      break;
+    case "review-continue": openReplayContinue(); break;
     case "review-open-active":
       if (replay && canContinueReplay() && active.cpu) {
         const saved = active.cpu;
@@ -1322,11 +1327,13 @@ root.addEventListener("click", event => {
       }
       break;
     case "review-game-turning":
+    case "review-game-continue":
     case "review-game-jump": {
       const ply = Number(button.dataset.ply);
       if (replay && reviewGame?.rows[ply - 1]?.ply === ply) {
         replay.selectLine();
         seekReplay(ply - 1);
+        if (action === "review-game-continue") openReplayContinue();
       }
       break;
     }
@@ -1507,7 +1514,7 @@ if (mobile) {
   // A rotation can change focus while the WebView stays visible and the match stays active.
   window.addEventListener("pagehide", suspend);
   window.addEventListener("pageshow", () => {
-    if (reviewAnalysis.enabled) drawAfterChoice();
+    if (reviewAnalysis.enabled || reviewGame) drawAfterChoice();
   });
 } else {
   window.addEventListener("blur", suspend);

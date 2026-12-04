@@ -4,7 +4,7 @@ import type { ReviewAnalysis } from "../src/cpu";
 import type { Evaluation } from "../src/engine";
 import { commitMove, createGame, endGame, findLegalMove, positionOf } from "../src/game";
 import { Replay } from "../src/replay";
-import { ReviewGameAnalysis, reviewTurningPoints } from "../src/replay-game-analysis";
+import { ReviewGameAnalysis, reviewScoreSeries, reviewTurningPoints } from "../src/replay-game-analysis";
 import { BLACK, WHITE, type Position } from "../src/shogi";
 import { engineFixtures } from "../scripts/shogi-engine-fixtures";
 
@@ -48,6 +48,7 @@ test("scores each main-line move while a variation is selected and reuses the ne
   ]);
   assert.deepEqual(run.rows[0]?.actualScore, { source: "native", evaluation: cp(-50), fromReply: true });
   assert.deepEqual(reviewTurningPoints(run.rows).map(point => point.ply), [1]);
+  assert.deepEqual(reviewScoreSeries(run.rows), [{ source:"native", points:[{ ply:1, value:-50 }, { ply:2, value:-50 }] }]);
 });
 
 test("uses the actual candidate on the same root and keeps mixed-engine scores separate", async () => {
@@ -62,6 +63,22 @@ test("uses the actual candidate on the same root and keeps mixed-engine scores s
   assert.equal(run.rows[1]?.difference, undefined);
   assert.deepEqual(run.rows[1]?.actualScore, { source: "worker", evaluation: cp(-90), fromReply: true });
   assert.deepEqual(reviewTurningPoints(run.rows), []);
+  assert.deepEqual(reviewScoreSeries(run.rows), [
+    { source:"native", points:[{ ply:1, value:40 }] },
+    { source:"worker", points:[{ ply:2, value:90 }] },
+  ]);
+});
+
+test("worker turns can be key moves while mate scores keep their own markers", async () => {
+  const run = new ReviewGameAnalysis(replayOf(["7g7f", "3c3d"]));
+  await run.run(async (line, position) => line.moves.length === 0
+    ? analysis(position, [["2g2f", cp(185)]], "worker")
+    : analysis(position, [["3c3d", cp(30)]], "worker"), () => {});
+  assert.deepEqual(reviewTurningPoints(run.rows).map(point => point.ply), [1]);
+
+  const mating = new ReviewGameAnalysis(replayOf(["R*5b"], engineFixtures[3]!.sfen));
+  await mating.run(async (_line, position) => analysis(position, [["R*5b", mate("turn", 1)]], "worker"), () => {});
+  assert.deepEqual(reviewScoreSeries(mating.rows), [{ source:"worker", points:[{ ply:1, mate:1 }] }]);
 });
 
 test("keeps mate distance in the original perspective without subtracting mate from cp", async () => {

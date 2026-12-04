@@ -1,5 +1,21 @@
 # 将棋开发交接
 
+## Windows 与 Android 整局分析
+
+从本机棋谱或导入的 KIF、CSA 打开复盘，点「分析整局」。评估按正谱逐手进行，保持开始分析时的局面。曲线绘制实走的估算分数并统一为先手视角。YaneuraOu 与内置引擎使用各自的量纲，混用时分别画图，缺失分数断开，将杀单独标记。逐手列表仍按行棋方展示实走、首选和可比分差。
+
+关键手优先显示将杀变化，再按至少 100 cp（YaneuraOu）或 150 分（内置引擎）的失分排序。点手数回到落子前，点旁边的「续弈」可选先后手、难度和计时。人机局保留正谱前缀供重复局面和长将判断，返回后保留已完成的分析及起点，原棋谱独立保存。
+
+Windows 每次搜索预算 850 毫秒，Android 为 280 毫秒。原生引擎优先，标准包使用离线 Worker。手机支持暂停、继续和后台自动暂停，并减少长谱分析时的重绘次数。分析结果保存在本次复盘会话内。
+
+Windows 11 WebView2 用真实 YaneuraOu 及隔离资源目录的内置引擎复验，覆盖曲线、导入、关键手、暂停、迟到取消及续弈返回。Android 17 x86_64 模拟器用 ARM64 标准 APK 的内置 Worker 断网分析六手，在第一手后切后台，再续至完成。验证第 3 手跳到第 2 手、从此处续弈、返回后保留曲线和原谱。实体 ARM64 和长谱持续搜索待统一验收。
+
+```powershell
+pnpm exec tsx --test tests/shogi-game-analysis.test.ts
+pnpm exec tsx scripts/shogi-game-analysis-windows-smoke.ts <EXE>
+pnpm exec tsx scripts/shogi-game-analysis-android-smoke.ts <adb> <模拟器序列号> com.ray011116.dragon_kings_table
+```
+
 公共导航试用版从「龙王之桌 → 对弈」选同屏或人机，未完局可直接继续。旧有练习和复盘从本桌一级区进入，设置从公共导航进入。[五棋桌导航验收](table-shell.md)
 
 阶段 1 的逐手评分探针和第 2 批的桌面整局复盘都已在 Windows 上通过真实 YaneuraOu 验证。后续顺序见[总计划](README.md)。
