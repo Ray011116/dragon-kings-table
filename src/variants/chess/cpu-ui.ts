@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import type { Color, Move, Square } from "chess.js";
 import { desktopReviewAnalysis } from "../../platform";
 import { boardCells, moveBoardFocus, names, side } from "./board";
-import { chooseBasicMove, cpuSlotKey, decodeCpu, encodeCpu, stockfishMove, type CpuSession } from "./cpu";
+import { chooseBasicMove, chooseStockfishMove, cpuSlotKey, decodeCpu, encodeCpu, type CpuDifficulty, type CpuEngine, type CpuSession } from "./cpu";
 import { ChessMatch, type Outcome } from "./game";
 import { canonicalRecord, cpuRecord, describeRecord } from "./record";
 import { reviewSearchInput } from "./review-analysis";
@@ -10,14 +10,20 @@ import { searchStockfish, withStockfish } from "./stockfish";
 
 const engineName = { stockfish: "Stockfish", basic: "基础电脑" } as const;
 const defaultEngine = desktopReviewAnalysis ? "stockfish" : "basic";
+const difficultyName = { beginner: "入门", standard: "标准" } as const;
+const difficultyHelp = {
+  stockfish: { beginner: "有合适的备选时采用备选。", standard: "采用 Stockfish 的首选着法。" },
+  basic: { beginner: "按落子后的子力和中心位置选着。", standard: "选着时考虑对手的下一手。" },
+};
 const outcomeText: Record<Outcome, string> = {
   "white-mate": "白方将死黑王，白方胜", "black-mate": "黑方将死白王，黑方胜",
   stalemate: "逼和", material: "子力不足，和棋", fivefold: "五次重复，和棋",
   "seventy-five": "七十五回合，和棋", threefold: "三次重复，和棋",
   fifty: "五十回合，和棋", agreement: "协议和棋",
 };
-const button = (id: string, label: string, disabled = false) =>
-  `<button type="button" data-chess-cpu-action="${id}" ${disabled ? "disabled" : ""}>${label}</button>`;
+const button = (id: string, label: string, disabled = false, pressed?: boolean) =>
+  `<button type="button" data-chess-cpu-action="${id}" ${disabled ? "disabled" : ""}
+    ${pressed === undefined ? "" : `aria-pressed="${pressed}"`}>${label}</button>`;
 
 export function hasUnfinishedCpu(): boolean {
   try {
@@ -56,6 +62,8 @@ function mountCpuView(root: HTMLElement, exit?: () => void): () => void {
   let session: CpuSession | null = null;
   let corrupt = false;
   let settingUp = false;
+  let setupDifficulty: CpuDifficulty = "standard";
+  let setupEngine: CpuEngine = defaultEngine;
   let disposed = false;
   let revision = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -111,13 +119,20 @@ function mountCpuView(root: HTMLElement, exit?: () => void): () => void {
       ${session && !settingUp ? button("new", "重新开局", !!session.game.outcome && !session.archived) : ""}</div></header>`;
     const messages = '<p class="ch-cpu-error" role="alert"></p><p class="ch-cpu-archive" role="status"></p>';
     if (!session || settingUp) {
-      host.innerHTML = header + `<section class="ch-panel"><h2>选择执棋方</h2>
+      host.innerHTML = header + `<section class="ch-panel"><h2>人机开局</h2>
         <p>${corrupt ? "开局会覆盖无法读取的人机续局。" : session ? "开局会覆盖当前人机续局。" : "白方先行。"}</p>
-        <p>电脑来源 ${engineName[defaultEngine]}${defaultEngine === "basic" ? " · 本机离线" : ""}</p>
-        <div class="ch-choices">${button("start-w", "执白开局")}${button("start-b", "执黑开局")}
+        ${desktopReviewAnalysis ? `<div class="ch-choices" role="group" aria-label="电脑来源">
+          ${button("engine-stockfish", engineName.stockfish, false, setupEngine === "stockfish")}
+          ${button("engine-basic", engineName.basic, false, setupEngine === "basic")}</div>`
+          : `<p>${engineName.basic} · 本机离线</p>`}
+        <div class="ch-choices" role="group" aria-label="难度">
+          ${button("difficulty-beginner", difficultyName.beginner, false, setupDifficulty === "beginner")}
+          ${button("difficulty-standard", difficultyName.standard, false, setupDifficulty === "standard")}</div>
+        <p role="status">${difficultyHelp[setupEngine][setupDifficulty]}</p>
+        <div class="ch-choices" role="group" aria-label="执棋方">${button("start-w", "执白开局")}${button("start-b", "执黑开局")}
         ${session ? button("cancel", "取消") : ""}</div>${messages}</section>`;
     } else {
-      const { game, human, engine, paused, archived } = session;
+      const { game, human, engine, difficulty, paused, archived } = session;
       const position = game.view();
       const playable = canPlay(session) && !pending && !promotions.length && position.turn() === human;
       const status = game.live && game.outcome ? outcomeText[game.outcome]
@@ -131,7 +146,7 @@ function mountCpuView(root: HTMLElement, exit?: () => void): () => void {
           ${promotions.map(move => button("promote-" + move.lan, names[move.promotion!])).join("")}
           ${button("cancel-promotion", "取消升变")}</div>` : ""}
       </section><aside class="ch-panel">
-        <h2>本局棋谱</h2><p class="ch-subtitle">你执${side(human).slice(0, 1)} · ${engineName[engine]}${engine === "basic" ? " · 本机离线" : ""}</p>
+        <h2>本局棋谱</h2><p class="ch-subtitle">你执${side(human).slice(0, 1)} · ${engineName[engine]}${engine === "basic" ? " · 本机离线" : ""} · ${difficultyName[difficulty]}</p>
         <div class="ch-nav">${button("prev", "上手", game.cursor === 0)}${button("next", "下手", game.live)}${button("live", "回到最新", game.live)}</div>
         <div class="ch-scroll ch-cpu-moves">${game.moves.map((move, index) =>
           `<button type="button" data-chess-cpu-action="seek-${index + 1}" aria-current="${game.cursor === index + 1 ? "step" : "false"}">${index + 1}. ${move.san}</button>`).join("")}</div>
@@ -195,9 +210,11 @@ function mountCpuView(root: HTMLElement, exit?: () => void): () => void {
     const run = async () => {
       if (!active()) return;
       try {
-        const lines = current.engine === "stockfish" ? await searchStockfish(input) : null;
+        const { position } = current.game;
+        const lan = current.engine === "stockfish"
+          ? await chooseStockfishMove(position, current.difficulty, only => searchStockfish(input, only), active)
+          : chooseBasicMove(position, current.difficulty);
         if (!active()) return;
-        const lan = lines ? stockfishMove(lines, current.game.position) : chooseBasicMove(current.game.position);
         if (!lan) throw new Error("电脑没有返回合法着法");
         if (!mutate(state => state.game.play(lan)) && !storageError) throw new Error("电脑着法已失效");
       } catch (error) {
@@ -249,9 +266,17 @@ function mountCpuView(root: HTMLElement, exit?: () => void): () => void {
     const { chessSquare, chessCpuAction: action } = target.dataset;
     if (chessSquare) return pick(chessSquare as Square);
     if (action === "exit") return exit?.();
+    if (action === "difficulty-beginner" || action === "difficulty-standard") {
+      setupDifficulty = action === "difficulty-beginner" ? "beginner" : "standard";
+      return render(`[data-chess-cpu-action="${action}"]`);
+    }
+    if (action === "engine-stockfish" || action === "engine-basic") {
+      setupEngine = action === "engine-stockfish" ? "stockfish" : "basic";
+      return render(`[data-chess-cpu-action="${action}"]`);
+    }
     if (action === "start-w" || action === "start-b") {
       const human: Color = action === "start-w" ? "w" : "b";
-      if (!write({ game: new ChessMatch(), human, engine: defaultEngine, paused: false, archived: false })) return render();
+      if (!write({ game: new ChessMatch(), human, engine: setupEngine, difficulty: setupDifficulty, paused: false, archived: false })) return render();
       corrupt = settingUp = false;
       engineError = archiveStatus = "";
       focusSquare = human === "w" ? "e2" : "e7";
@@ -263,6 +288,10 @@ function mountCpuView(root: HTMLElement, exit?: () => void): () => void {
       stop();
       promotions = [];
       settingUp = action === "new";
+      if (settingUp) {
+        setupDifficulty = session.difficulty;
+        setupEngine = desktopReviewAnalysis ? session.engine : defaultEngine;
+      }
       render();
       return schedule();
     }
