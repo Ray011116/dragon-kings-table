@@ -2,7 +2,31 @@
 
 ## 将棋整局分析模拟器回归
 
-2026-12-04，Android 17 x86_64 模拟器 ARM64 转译运行最新标准 Debug APK，使用离线 Worker。测试整局六手，第一手后切后台暂停，回前台续完。核对先手视角曲线、关键手跳转、选第 3 手在落子前续弈、保留前两手作为规则历史，以及返回后报告和原谱仍在。实体 ARM64 的同流程、原生引擎和长局资源统一待验。 [整局分析回归](../../scripts/shogi-game-analysis-android-smoke.ts)
+2026-12-04，Android 17 x86_64 模拟器以 ARM64 转译运行 `14675de` 的标准 Debug APK，使用离线 Worker。测试整局六手，第一手后切后台暂停，回前台续完。核对先手视角曲线、关键手跳转、选第 3 手在落子前续弈、保留前两手作为规则历史，以及返回后报告和原谱仍在。五桌基础导航、三种语言及离线人机也通过。实体 ARM64 的新构建、原生整局分析和长局资源统一待验。 [整局分析回归](../../scripts/shogi-game-analysis-android-smoke.ts)
+
+## 正常应用 ID 的四引擎本机预览
+
+在独立工作树构建普通包和四引擎预览。YaneuraOu 使用 `scripts/build-android-engine.ps1` 生成的 V9.00 ARM64 程序和本机 Suisho5。Stockfish 与皮卡鱼传入已核对的官方归档。KataGo 使用 v1.18.1 Eigen ARM64 的构建产物目录。
+
+```powershell
+pnpm install --frozen-lockfile
+pnpm tauri android init --skip-targets-install
+pnpm tauri android build --debug --target aarch64 --apk
+$manifest = Get-Content "$candidate/manifest.json" -Raw | ConvertFrom-Json
+./scripts/package-android-engine.ps1 -Engine $yaneuraOuArm64 -Weights $suisho5 `
+    -StockfishArchive $stockfishArchive -PikafishArchive $pikafishArchive `
+    -KataGoEngine "$candidate/katago" -KataGoEngineSha256 $manifest.binarySha256 `
+    -KataGoWeights "$candidate/model.txt.gz" -KataGoLicense "$candidate/licenses"
+```
+
+普通包在 `src-tauri/gen/android/app/build/outputs/apk/universal/debug/app-universal-debug.apk`，四引擎预览在 `src-tauri/target/p7/Dragon-Kings-Table_Android_ARM64_YaneuraOu-Stockfish-Pikafish-KataGo-debug.apk`。两个包均使用 `com.ray011116.dragon_kings_table` 和本机 Debug 签名。许可缺口见 [公开分发资源核对](windows.md#资源来源及公开分发前的核对)。
+
+2026-12-04 在 Windows 11 x64 构建下列 APK，功能基线为 `14675de`。两者验签通过，声明 ARM64，应用名为「竜王の卓」。标准包已完成上述模拟器回归。四引擎预览适合在 ARM64、4 KiB 页真机验收，仍待在该环境验证本轮功能和覆盖升级。
+
+| APK | 大小（字节） | SHA-256 |
+| --- | ---: | --- |
+| 标准 | 197,244,211 | `60c6fc67b898cba42e94ff961c1b5adf2ccaeafffb2c768bd41250c242559d16` |
+| 四引擎预览 | 234,312,510 | `d0fdd7398b3b6fa5b70b73466471035e648986e7894bb7f43a3601b0996ea015` |
 
 ## 五桌桌面功能真机对照
 
@@ -19,7 +43,7 @@
 | 中国象棋 | 同屏与人机撤回；皮卡鱼应手、实战形势和推荐、ICCS 导入、归档分析、选边试走和撤回，移除棋谱的取消与确认。每日杀局、解将、残局和规则训练通过 |
 | 日本麻将 | 三种开局、东风局跨局续局换庄、实际 CPU 应手、东风局与南风局终场排名、SQLite 归档中的决策前后回放。每日何切和既有离线何切、何鸣、规则训练通过 |
 
-当轮真机通过将棋单局面分析和一条候选，后续版本的整局分析见上节。该设备未覆盖 16 KiB 页或长时间搜索的内存与发热。 [后续执行计划](roadmap/table-product-plan.md#真机验收后的执行顺序)
+当轮真机通过将棋单局面分析和一条候选，后续版本的整局分析见本页首节。该设备未覆盖 16 KiB 页或长时间搜索的内存与发热。 [后续执行计划](roadmap/table-product-plan.md#真机验收后的执行顺序)
 
 复测用独立 APK。以下命令的第二个参数是真机序列号，第三个参数是 QA 应用 ID；测试写入合成棋谱、开局数据和本机进度。
 
