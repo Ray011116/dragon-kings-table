@@ -354,3 +354,38 @@ pnpm exec tsx tests/variant-go-compare.ui.ts src-tauri/target/debug/dragon-kings
 ```
 
 前端专项 14 项、Rust 规范与请求专项 4 项通过。此前执行的 `pnpm test` 全仓 318 项通过、4 项跳过，Windows x64 原生调试构建通过。360 像素宽断网 WebView2 使用官方 KataGo v1.18.1 Eigen AVX2 和 g170 b6c96 权重，来源及 SHA-256 见本文第一节。九路实测先在缺资源时得到提示，安装后从含停着正谱获得每根 32 次访问的结果，第一批完成即可浏览曲线，关键手能跳到着前、复核单手并进入手动或原生人机试走。十九路实测后台与手动暂停、换谱取消和成功的迟到回应隔离。两份 SQLite 棋谱及两个续局槽逐字节一致。Android 真机、macOS、正式发行包与长谱性能待验。
+
+### 整局扫描启动开销
+
+`f57fe53` 中，前端每六根调用一次 `go_review_search`。原生每次调用启动一个 KataGo 进程，等待加载模型并收齐本批结果，然后退出进程。下一批会再次加载同一权重。这是代码路径核对，启动开销需要实测。
+
+探针对九路、十九路分别用同一份含一次停着的合法历史和同一 CPU 配置。每种方案扫描 24 根，每根 32 visits，每批六根，批间串行。一种每批重启，另一种整次扫描只启动一次。默认两轮，交替切换尺寸与方案顺序。记录首批结果耗时、总耗时、分批耗时、实际启动次数与每次启动到 KataGo 报就绪的耗时。总耗时包含回收子进程，首批耗时测到第一批结果通过校验。探针测的是本机引擎协议层，应用内资源释放和操作响应另用原生界面验证。
+
+```powershell
+$stage = Join-Path $env:TEMP 'dragon-table-katago-v1.18.1'
+$engine = Join-Path $stage 'engine/katago.exe'
+$weights = Join-Path $stage 'kata1-b6c96-s175395328-d26788732.txt.gz'
+pnpm exec tsx --test tests/variant-go-scan-latency.test.ts tests/variant-go-whole-game.test.ts tests/variant-go-review.test.ts tests/variant-go-compare.test.ts
+pnpm exec tsc --noEmit
+pwsh -NoProfile -Command '$env:CARGO_BUILD_JOBS="2"; cargo test --locked --manifest-path src-tauri/Cargo.toml table_analysis::tests'
+pwsh -NoProfile -Command '$env:CARGO_BUILD_JOBS="2"; pnpm exec tauri build --debug --no-bundle'
+pnpm exec tsx tests/variant-go-whole-game.ui.ts src-tauri/target/debug/dragon-kings-table.exe (Split-Path $engine) $weights
+[Diagnostics.Process]::GetCurrentProcess().PriorityClass = 'BelowNormal'
+pnpm exec tsx scripts/analysis/go/scan-latency.ts $engine $weights 2 |
+  Tee-Object -FilePath (Join-Path $stage 'go-scan-latency-windows.json')
+```
+
+Windows x64、官方 KataGo v1.18.1 Eigen AVX2、g170 b6c96，程序及权重的来源和 SHA-256 同上。单分析线程、单搜索线程，配置 SHA-256 为 `450ff0a8aa418df94c8b6df2da2e2f977c22e0abb2248c277f0c43de9a25b6c0`。黑方视角、情境超级劫、中国数子、白贴 7.5 目。每份测例的 24 个响应均通过 32 visits、手番及候选合法性校验。
+
+| 棋盘与轮次 | 首批毫秒（重启／复用） | 总毫秒（重启／复用） | 启动次数（重启／复用） |
+| --- | ---: | ---: | ---: |
+| 9 路，第 1 轮 | 2280／2222 | 9957／7629 | 4／1 |
+| 9 路，第 2 轮 | 2201／2423 | 8570／9480 | 4／1 |
+| 19 路，第 1 轮 | 2292／2850 | 9209／10047 | 4／1 |
+| 19 路，第 2 轮 | 1931／2391 | 7963／7513 | 4／1 |
+
+每批重启时，四次启动合计占对应总耗时的约 18%–20%。单次报就绪用时为 358–630 毫秒。四组对照各有两组总耗时上升和下降，负载波动大于部分组间差值，暂无法得出稳定的总耗时降幅。
+
+优化保留六根一批及逐批绘图。同一次扫描仅在棋盘尺寸、正谱前缀及扫描编号匹配时接用前一批进程。批间不占用搜索锁，空闲两秒自动回收。完成、取消、后台、换谱、离开与应用退出释放进程，批次错误也会回收本次搜索。单手分析和人机应手优先获得工作锁，沿用各自原请求和预算。出错仍可重新分析，暂停后继续使用新编号并保留已完成曲线。
+
+已通过前端专项 17 项及 TypeScript 静态检查。优化版 Rust 编译、Windows 原生 PID 与界面回归等下一次构建窗口。Android 真机及 macOS 未测。

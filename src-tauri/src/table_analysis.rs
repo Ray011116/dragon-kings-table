@@ -3,8 +3,8 @@ use serde_json::{json, Value};
 use std::collections::{HashMap, VecDeque};
 use std::ffi::OsStr;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
-use std::sync::{Arc, LazyLock, Mutex, MutexGuard, TryLockError};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::{Relaxed, SeqCst}};
+use std::sync::{Arc, Condvar, LazyLock, Mutex, MutexGuard, TryLockError};
 use std::time::{Duration, Instant};
 use tauri::AppHandle;
 #[cfg(not(target_os = "android"))]
@@ -48,16 +48,19 @@ impl Request {
     fn cancelled(&self) -> bool { self.cancelled.load(Relaxed) }
 
     fn acquire<'a>(&self, worker: &'a Mutex<()>) -> Result<MutexGuard<'a, ()>, String> {
+        self.acquire_when(worker, || true)
+    }
+
+    fn acquire_when<'a>(&self, worker: &'a Mutex<()>, can_run: impl Fn() -> bool) -> Result<MutexGuard<'a, ()>, String> {
         let until = Instant::now() + Duration::from_secs(2);
         loop {
             if self.cancelled() { return Err("引擎计算已取消".into()); }
             match worker.try_lock() {
-                Ok(guard) => return Ok(guard),
-                Err(TryLockError::WouldBlock) if Instant::now() < until => {
-                    std::thread::sleep(Duration::from_millis(25));
-                }
-                _ => return Err("引擎仍在处理上一项分析，请重试。".into()),
+                Ok(guard) if can_run() => return Ok(guard),
+                Ok(_) | Err(TryLockError::WouldBlock) if Instant::now() < until => {}
+                _ => return Err("引擎仍在处理上一项分析，请重试。".into())
             }
+            std::thread::sleep(Duration::from_millis(25));
         }
     }
 }
@@ -77,9 +80,10 @@ pub fn cancel_table_analysis(request_id: String) {
         } else if !requests.early.contains(&request_id) {
             // A cancellation can arrive before the search IPC is dispatched.
             if requests.early.len() >= 64 { requests.early.pop_front(); }
-            requests.early.push_back(request_id);
+            requests.early.push_back(request_id.clone());
         }
     }
+    release_go_scan(Some(&request_id));
 }
 
 #[cfg(not(target_os = "android"))]
@@ -204,51 +208,177 @@ fn katago_files(app: &AppHandle) -> Result<(PathBuf, PathBuf), String> {
     }
 }
 
+const GO_SCAN_IDLE: Duration = Duration::from_secs(2);
+static GO_CLOSING: AtomicBool = AtomicBool::new(false);
+static GO_FOREGROUND: AtomicUsize = AtomicUsize::new(0);
+// GO serializes searches. GO_PARKED owns only a completed batch's idle child.
+static GO_PARKED: Mutex<Option<ParkedGo>> = Mutex::new(None);
+static GO_PARK_CHANGED: Condvar = Condvar::new();
+static GO_SCAN_WATCH: LazyLock<bool> = LazyLock::new(|| {
+    std::thread::Builder::new().name("katago-scan-idle".into()).spawn(|| {
+        let Ok(mut parked) = GO_PARKED.lock() else { return };
+        while !GO_CLOSING.load(SeqCst) {
+            parked = match parked.as_ref() {
+                Some(scan) if scan.expires <= Instant::now() => {
+                    parked.take();
+                    continue;
+                }
+                Some(scan) => {
+                    let remaining = scan.expires.saturating_duration_since(Instant::now());
+                    let Ok((next, _)) = GO_PARK_CHANGED.wait_timeout(parked, remaining) else { return };
+                    next
+                }
+                None => {
+                    let Ok(next) = GO_PARK_CHANGED.wait(parked) else { return };
+                    next
+                }
+            };
+        }
+    }).is_ok()
+});
+
+struct ParkedGo {
+    request_id: String,
+    size: u8,
+    moves: Vec<String>,
+    last_turn: usize,
+    expires: Instant,
+    engine: Engine,
+}
+
+impl ParkedGo {
+    fn continues(&self, request_id: &str, size: u8, moves: &[String], first_turn: usize) -> bool {
+        self.request_id == request_id && self.size == size && first_turn > self.last_turn &&
+            self.expires > Instant::now() && moves.starts_with(&self.moves)
+    }
+}
+
+fn release_go_scan(id: Option<&str>) {
+    if let Ok(mut parked) = GO_PARKED.lock() {
+        if parked.as_ref().is_some_and(|scan| id.map_or(true, |id| id == scan.request_id)) {
+            parked.take();
+        }
+        GO_PARK_CHANGED.notify_one();
+    }
+}
+
+pub(crate) fn shutdown_go_analysis() {
+    GO_CLOSING.store(true, SeqCst);
+    release_go_scan(None);
+}
+
+struct GoForeground;
+
+impl GoForeground {
+    fn enter() -> Self {
+        GO_FOREGROUND.fetch_add(1, SeqCst);
+        Self
+    }
+}
+
+impl Drop for GoForeground {
+    fn drop(&mut self) {
+        GO_FOREGROUND.fetch_sub(1, SeqCst);
+    }
+}
+
+fn start_katago(app: &AppHandle, cancelled: &impl Fn() -> bool) -> Result<Engine, String> {
+    let (program, network) = katago_files(app)?;
+    if cancelled() { return Err("引擎计算已取消".into()); }
+    let config = crate::games::path(app)?.with_file_name("katago-review.cfg");
+    std::fs::write(&config, include_str!("../../scripts/analysis/go/analysis.cfg")).map_err(|e| e.to_string())?;
+    Engine::spawn_with_args(&program, &[
+        OsStr::new("analysis"), OsStr::new("-config"), config.as_os_str(), OsStr::new("-model"), network.as_os_str(),
+    ])
+}
+
+fn go_scan_reply(line: &str, query_id: &str, turns: &[usize], replies: &[Value]) -> Result<Option<Value>, String> {
+    let value: Value = serde_json::from_str(line).map_err(|e| e.to_string())?;
+    if value["id"] != query_id { return Err("KataGo 返回了不同批次的结果".into()); }
+    if let Some(message) = value["error"].as_str().or_else(|| value["warning"].as_str()) {
+        return Err(format!("KataGo：{message}"));
+    }
+    if value["isDuringSearch"] == true { return Ok(None); }
+    let turn = value["turnNumber"].as_u64().ok_or("KataGo 没有返回局面手数")?;
+    if !turns.iter().any(|expected| *expected as u64 == turn) ||
+        replies.iter().any(|reply| reply["turnNumber"] == value["turnNumber"]) {
+        return Err("KataGo 返回的局面手数无效或重复".into());
+    }
+    if value["isDuringSearch"] != false || !value["rootInfo"].is_object() {
+        return Err("KataGo 返回的分析结果无效".into());
+    }
+    Ok(Some(value))
+}
+
+fn go_scan_batch(engine: &Engine, query_id: &str, turns: &[usize], cancelled: &impl Fn() -> bool) -> Result<Value, String> {
+    let replies = std::cell::RefCell::new(Vec::with_capacity(turns.len()));
+    let error = std::cell::RefCell::new(None);
+    engine.read_until(Instant::now() + Duration::from_secs(25), cancelled, |line| {
+        if !line.starts_with('{') { return false; }
+        let mut replies = replies.borrow_mut();
+        match go_scan_reply(line, query_id, turns, &replies) {
+            Ok(None) => false,
+            Ok(Some(value)) => {
+                replies.push(value);
+                replies.len() == turns.len()
+            }
+            Err(message) => {
+                *error.borrow_mut() = Some(message);
+                true
+            }
+        }
+    })?;
+    if let Some(message) = error.into_inner() { return Err(message); }
+    Ok(Value::Array(replies.into_inner()))
+}
+
 #[tauri::command]
 pub async fn go_review_search(app: AppHandle, size: u8, moves: Vec<String>, request_id: String,
-                              only_move: Option<String>, scan_turns: Option<Vec<usize>>) -> Result<Value, String> {
-    let query = match &scan_turns {
+                              only_move: Option<String>, scan_turns: Option<Vec<usize>>,
+                              scan_more: Option<bool>) -> Result<Value, String> {
+    let more = scan_more.unwrap_or(false);
+    let is_scan = scan_turns.is_some();
+    let mut query = match &scan_turns {
         Some(turns) if only_move.is_none() => go_scan_query(size, &moves, turns)?,
         Some(_) => return Err("整局扫描不可限定实走".into()),
+        None if more => return Err("续用引擎需要整局分析批次".into()),
         None => go_query(size, &moves, only_move.as_deref())?,
     };
     let request = Request::start(request_id)?;
+    let foreground = (!is_scan).then(GoForeground::enter);
     tauri::async_runtime::spawn_blocking(move || {
-        let _worker = request.acquire(&GO)?;
-        let cancelled = || request.cancelled();
-        let (program, network) = katago_files(&app)?;
-        if cancelled() { return Err("引擎计算已取消".into()); }
-        let config = crate::games::path(&app)?.with_file_name("katago-review.cfg");
-        std::fs::write(&config, include_str!("../../scripts/analysis/go/analysis.cfg")).map_err(|e| e.to_string())?;
-        let mut engine = Engine::spawn_with_args(&program, &[
-            OsStr::new("analysis"), OsStr::new("-config"), config.as_os_str(), OsStr::new("-model"), network.as_os_str(),
-        ])?;
-        engine.write(&query.to_string())?;
+        let _foreground = foreground;
+        let _worker = request.acquire_when(&GO, || !is_scan || GO_FOREGROUND.load(SeqCst) == 0)?;
+        let cancelled = || request.cancelled() || GO_CLOSING.load(SeqCst);
         if let Some(turns) = scan_turns {
-            let replies = std::cell::RefCell::new(Vec::with_capacity(turns.len()));
-            let reply_error = std::cell::RefCell::new(None);
-            engine.read_until(Instant::now() + Duration::from_secs(25), &cancelled, |line| {
-                if !line.starts_with('{') { return false; }
-                match serde_json::from_str::<Value>(line) {
-                    Ok(value) if value["isDuringSearch"] == true => false,
-                    Ok(value) if value["error"].is_string() && !value["turnNumber"].is_number() => {
-                        *reply_error.borrow_mut() = Some(format!("KataGo：{}", value["error"]));
-                        true
-                    }
-                    Ok(value) => {
-                        let mut replies = replies.borrow_mut();
-                        replies.push(value);
-                        replies.len() == turns.len()
-                    }
-                    Err(error) => {
-                        *reply_error.borrow_mut() = Some(error.to_string());
-                        true
-                    }
+            let query_id = format!("{}-{}", request.id, turns[0]);
+            query["id"] = json!(query_id);
+            let cached = {
+                let mut parked = GO_PARKED.lock().map_err(|e| e.to_string())?;
+                if cancelled() { return Err("引擎计算已取消".into()); }
+                parked.take().filter(|scan| scan.continues(&request.id, size, &moves, turns[0]))
+            };
+            let mut engine = match cached {
+                Some(scan) => scan.engine,
+                None => start_katago(&app, &cancelled)?,
+            };
+            engine.write(&query.to_string())?;
+            let result = go_scan_batch(&engine, &query_id, &turns, &cancelled)?;
+            if more && *GO_SCAN_WATCH {
+                let mut parked = GO_PARKED.lock().map_err(|e| e.to_string())?;
+                if !cancelled() && GO_FOREGROUND.load(SeqCst) == 0 {
+                    *parked = Some(ParkedGo {
+                        request_id: request.id.clone(), size, moves, last_turn: *turns.last().unwrap(),
+                        expires: Instant::now() + GO_SCAN_IDLE, engine,
+                    });
+                    GO_PARK_CHANGED.notify_one();
                 }
-            })?;
-            if let Some(error) = reply_error.into_inner() { return Err(error); }
-            return Ok(Value::Array(replies.into_inner()));
+            }
+            return Ok(result);
         }
+        release_go_scan(None);
+        let mut engine = start_katago(&app, &cancelled)?;
+        engine.write(&query.to_string())?;
         let mut lines = engine.read_until(Instant::now() + Duration::from_secs(25), &cancelled, |line| line.starts_with('{'))?;
         let result: Value = serde_json::from_str(&lines.pop().ok_or("KataGo 没有返回结果")?).map_err(|e| e.to_string())?;
         if let Some(error) = result["error"].as_str() { return Err(format!("KataGo：{error}")); }
@@ -302,6 +432,18 @@ mod tests {
         for turns in [&[][..], &[0, 0], &[1, 0], &[3], &[0, 1, 2, 3, 4, 5, 6, 7, 8]] {
             assert!(go_scan_query(19, &moves, turns).is_err());
         }
+    }
+
+    #[test]
+    fn go_scan_rejects_other_batches_duplicate_turns_and_engine_errors() {
+        let root = json!({"id":"scan-6", "turnNumber":7, "isDuringSearch":false, "rootInfo":{}});
+        let result = go_scan_reply(&root.to_string(), "scan-6", &[6, 7], &[]).unwrap();
+        assert_eq!(result.as_ref(), Some(&root));
+        assert!(go_scan_reply(&root.to_string(), "scan-0", &[6, 7], &[]).is_err());
+        assert!(go_scan_reply(&root.to_string(), "scan-6", &[6, 8], &[]).is_err());
+        assert!(go_scan_reply(&root.to_string(), "scan-6", &[6, 7], &[root.clone()]).is_err());
+        assert!(go_scan_reply(r#"{"id":"scan-6","error":"bad history"}"#, "scan-6", &[6, 7], &[]).is_err());
+        assert!(go_scan_reply(r#"{"id":"scan-6","isDuringSearch":true}"#, "scan-6", &[6, 7], &[]).unwrap().is_none());
     }
 
     #[test]

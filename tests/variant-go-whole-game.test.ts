@@ -47,10 +47,10 @@ test("adjacent score changes follow the mover, retain pass and exclude gaps and 
 test("whole Go scan is progressive and serial, resumes the cancelled range and leaves invalid roots empty", async () => {
   const plan = scanPlan(replayRecord(saveGame(record(19, 8))));
   const cancelled: string[] = [];
-  const batches: { requestId: string; size: number; moves: string[]; turns: number[]; succeed(value: unknown): void }[] = [];
+  const batches: { requestId: string; size: number; moves: string[]; turns: number[]; more: boolean; succeed(value: unknown): void }[] = [];
   const controller = createWholeGameScan(plan, {
-    search: ({ requestId, size, moves, scanTurns }) => new Promise(resolve =>
-      batches.push({ requestId, size, moves, turns: scanTurns!, succeed: resolve })),
+    search: ({ requestId, size, moves, scanTurns, scanMore }) => new Promise(resolve =>
+      batches.push({ requestId, size, moves, turns: scanTurns!, more: scanMore!, succeed: resolve })),
     cancel: async id => { cancelled.push(id); },
   }, async () => true, () => {});
   const run = controller.start();
@@ -59,6 +59,7 @@ test("whole Go scan is progressive and serial, resumes the cancelled range and l
   assert.equal(batches[0]?.size, 19);
   assert.deepEqual(batches[0]?.turns, [0, 1, 2, 3, 4, 5]);
   assert.equal(batches[0]?.moves.length, 5);
+  assert.equal(batches[0]?.more, true);
   const first = plan.frames.slice(0, 6).map(frame => root(frame, 2));
   first[3]!.rootInfo.scoreLead = Number.NaN;
   batches[0]!.succeed(first.reverse());
@@ -67,11 +68,14 @@ test("whole Go scan is progressive and serial, resumes the cancelled range and l
   assert.equal(controller.scores[3], null);
   assert.equal(controller.scores[6], undefined);
   assert.deepEqual(batches[1]?.turns, [6, 7, 8]);
+  assert.equal(batches[1]?.requestId, batches[0]?.requestId);
+  assert.equal(batches[1]?.more, false);
   controller.stop();
   assert.deepEqual(cancelled, [batches[1]!.requestId]);
   const resumed = controller.start();
   await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(batches[2]?.turns, batches[1]?.turns);
+  assert.notEqual(batches[2]?.requestId, batches[1]?.requestId);
   const last = plan.frames.slice(6).map(frame => root(frame, 4));
   batches[1]!.succeed(last);
   await run;
@@ -81,6 +85,37 @@ test("whole Go scan is progressive and serial, resumes the cancelled range and l
   assert.equal(controller.status, "finished");
   assert.equal(controller.progress.failures, 1);
   assert.equal(controller.scores[8]?.scoreLead, 4);
+});
+
+test("whole Go scan can cancel the parked engine between batches and retry an engine failure", async () => {
+  const plan = scanPlan(replayRecord(saveGame(record(9, 8))));
+  const firstBatch = plan.frames.slice(0, 6).map(frame => root(frame, 2));
+  const lastBatch = plan.frames.slice(6).map(frame => root(frame, 1));
+  const requests: string[] = [];
+  const cancelled: string[] = [];
+  const scan = createWholeGameScan(plan, {
+    search: async ({ requestId, scanMore }) => {
+      requests.push(requestId);
+      if (requests.length === 2) throw new Error("engine exited");
+      return scanMore ? firstBatch : lastBatch;
+    },
+    cancel: async id => { cancelled.push(id); },
+  }, async () => true, () => {
+    if (scan.status === "running" && scan.progress.done === 6 && !cancelled.length) scan.stop();
+  });
+  await scan.start();
+  assert.deepEqual(cancelled, requests);
+  assert.equal(requests.length, 1);
+  assert.equal(scan.status, "paused");
+  await scan.start();
+  assert.notEqual(requests[1], requests[0]);
+  assert.equal(scan.scores[6], null);
+  assert.match(scan.progress.error, /engine exited/);
+  await scan.start();
+  assert.notEqual(requests[2], requests[1]);
+  assert.equal(requests[2], requests[3]);
+  assert.equal(scan.progress.failures, 0);
+  assert.equal(scan.scores[6]?.scoreLead, 1);
 });
 
 test("whole Go scan can stop while checking capabilities, and unavailable engines do not dispatch", async () => {

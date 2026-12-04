@@ -80,6 +80,7 @@ pub fn run_with_data(ui_check: Option<std::path::PathBuf>, test_data: Option<std
         .run(move |_, event| {
             if matches!(event, tauri::RunEvent::Exit) {
                 cpu.shutdown();
+                table_analysis::shutdown_go_analysis();
             }
         });
 }

@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
 import { copyFile, cp, mkdir, mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { promisify } from "node:util";
+import { latencyQueries } from "../scripts/analysis/go/scan-latency";
 import { closeWindow, connectToApp, openPort, spawnPreview, wait } from "../scripts/windows-app-test";
 import { goCpuStorageKey, newCpuMatch, saveCpuMatch } from "../src/variants/go/cpu";
 import { white } from "../src/variants/go/rules";
@@ -11,6 +14,14 @@ assert(exe && engineDir && weights, "Pass the Windows application, official engi
 const profile = await mkdtemp(join(tmpdir(), "dkt-go-whole-game-"));
 const port = await openPort();
 const app = spawnPreview(resolve(exe), profile, port);
+const exec = promisify(execFile);
+const enginePids = async () => {
+  assert(app.pid);
+  const { stdout } = await exec("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command",
+    `(Get-CimInstance Win32_Process -Filter "ParentProcessId = ${app.pid} AND Name = 'katago.exe'").ProcessId`,
+  ], { windowsHide: true, timeout: 8_000 });
+  return stdout.trim().split(/\s+/).filter(Boolean).map(Number);
+};
 let client: Awaited<ReturnType<typeof connectToApp>> | undefined;
 try {
   const w = client = await connectToApp(port);
@@ -73,22 +84,23 @@ try {
       row.status = response.headers.get("tauri-response");
       if (row.scanTurns[0] === wire.holdTurn) {
         wire.holdTurn = null;
-        await new Promise(resolve => { wire.release[row.requestId] = resolve; });
+        await new Promise(resolve => { wire.release[row.requestId + ":" + row.scanTurns[0]] = resolve; });
       }
       return response;
     };
   })()`);
-  interface Query { requestId: string; size: number; moves: string[]; scanTurns: number[]; status?: string }
+  interface Query { requestId: string; size: number; moves: string[]; scanTurns: number[]; scanMore: boolean; status?: string }
+  const replyKey = (row: Query) => `${row.requestId}:${row.scanTurns[0]}`;
   const searches = () => w.evaluate<Query[]>("window.goScanWire.searches");
   const pauseDelivery = (turn: number) => w.evaluate(`window.goScanWire.holdTurn = ${turn}`);
   const held = (newerThan = 0) => wait(async () => {
     const rows = await searches();
     const pending = await w.evaluate<string[]>("Object.keys(window.goScanWire.release)");
-    return rows.slice(newerThan).find(row => pending.includes(row.requestId));
+    return rows.slice(newerThan).find(row => pending.includes(replyKey(row)));
   }, "held native KataGo response", 29_000);
   const release = (row: Query) => w.evaluate(`(() => {
-    window.goScanWire.release[${JSON.stringify(row.requestId)}]();
-    delete window.goScanWire.release[${JSON.stringify(row.requestId)}];
+    window.goScanWire.release[${JSON.stringify(replyKey(row))}]();
+    delete window.goScanWire.release[${JSON.stringify(replyKey(row))}];
   })()`);
   const cancelled = (row: Query) => wait(() => w.evaluate<boolean>(
     `window.goScanWire.cancels.includes(${JSON.stringify(row.requestId)})`), "native cancellation");
@@ -105,6 +117,10 @@ try {
   assert.equal(tail.status, "ok");
   assert.equal(tail.size, 9);
   assert.deepEqual(tail.scanTurns, [6, 7]);
+  const opening = (await searches())[0]!;
+  assert.equal(opening.requestId, tail.requestId);
+  assert.equal(opening.scanMore, true);
+  assert.equal(tail.scanMore, false);
   assert.ok(tail.moves.includes("pass"));
   await selectCurve(2);
   assert.equal(await progress(), "操作 2 / 8");
@@ -160,6 +176,7 @@ try {
   await pauseDelivery(0);
   await cmd("scan-start");
   const manual = await held(seen);
+  assert.notEqual(manual.requestId, old19.requestId);
   await cmd("scan-stop");
   await cancelled(manual);
   await release(manual);
@@ -183,8 +200,48 @@ try {
   assert.deepEqual(await slots(), before);
   assert.equal((await records()).length, 2);
   assert.ok(await w.evaluate("document.documentElement.scrollWidth <= 360"));
+
+  const invoke = <T>(route: string, input: object) => w.evaluate<T>(
+    `window.__TAURI_INTERNALS__.invoke(${JSON.stringify(route)}, ${JSON.stringify(input)})`);
+  const batch = async (requestId: string, size: 9 | 19, batchIndex: number, scanMore: boolean) => {
+    const fixture = latencyQueries(size)[batchIndex]!;
+    const result = await invoke<{ rootInfo: { visits: number } }[]>("go_review_search", {
+      requestId, size, moves: fixture.moves.map(([, move]) => move), scanTurns: fixture.analyzeTurns, scanMore,
+    });
+    assert.deepEqual(result.map(reply => reply.rootInfo.visits), [32, 32, 32, 32, 32, 32]);
+  };
+  const parkedPid = async () => {
+    const pids = await enginePids();
+    assert.equal(pids.length, 1, "only one engine process is parked for this app");
+    return pids[0]!;
+  };
+  assert.deepEqual(await enginePids(), []);
+  await batch("pid-reuse", 9, 0, true);
+  const openingPid = await parkedPid();
+  await batch("pid-reuse", 9, 1, true);
+  assert.equal(await parkedPid(), openingPid);
+  await batch("pid-reuse", 9, 2, false);
+  assert.deepEqual(await enginePids(), []);
+
+  await batch("pid-expiry", 19, 0, true);
+  await parkedPid();
+  await wait(async () => !(await enginePids()).length, "idle expiry releases KataGo", 8_000);
+  await batch("pid-cancel", 19, 0, true);
+  await parkedPid();
+  await invoke("cancel_table_analysis", { requestId: "pid-cancel" });
+  assert.deepEqual(await enginePids(), []);
+  await batch("pid-foreground", 19, 0, true);
+  const foreground = await invoke<{ rootInfo: { visits: number } }>("go_review_search", {
+    requestId: "pid-single", size: 19, moves: ["D4"],
+  });
+  assert.equal(foreground.rootInfo.visits, 128);
+  assert.deepEqual(await enginePids(), []);
+
+  await batch("pid-close", 9, 0, true);
+  await parkedPid();
   await closeWindow(app);
-  console.log("Native offline KataGo: serial 32-visit scan, pass, real key jump, both trial modes, 19-line async cancellation, intact SQLite archives and slots.");
+  assert.deepEqual(await enginePids(), []);
+  console.log("Native offline KataGo: 32-visit batches share a PID, completion/cancel/expiry release it, foreground keeps 128 visits; navigation, trial and storage pass.");
 } finally {
   client?.ws.close();
   if (app.exitCode === null) app.kill();

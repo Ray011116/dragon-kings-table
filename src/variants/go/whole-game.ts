@@ -84,14 +84,15 @@ export function createWholeGameScan(
       return;
     }
     status = "running";
+    const requestId = active = nextId();
     changed();
     while (next < eligible.length && generation === run) {
       const frames = eligible.slice(next, next + batchSize);
       const turns = frames.map(frame => frame.moves);
-      const requestId = active = nextId();
+      const scanMore = next + frames.length < eligible.length;
       try {
         const raw = await transport.search({
-          size: plan.size, moves: plan.moves.slice(0, turns.at(-1)), scanTurns: turns, requestId,
+          size: plan.size, moves: plan.moves.slice(0, turns.at(-1)), scanTurns: turns, scanMore, requestId,
         });
         if (generation !== run) return;
         if (!Array.isArray(raw)) throw new Error("KataGo 未返回整局分析批次。");
@@ -118,9 +119,11 @@ export function createWholeGameScan(
         failures += frames.length;
         error = cause instanceof Error ? cause.message : String(cause);
       }
-      active = null;
       next += frames.length;
-      status = next === eligible.length ? "finished" : "running";
+      if (!scanMore) {
+        active = null;
+        status = "finished";
+      }
       changed();
     }
   }
