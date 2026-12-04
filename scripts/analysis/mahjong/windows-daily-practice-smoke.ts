@@ -40,7 +40,7 @@ try {
   const best = legal.find(discard => discard.slice(0, 2) === first.best[0]!.tile)!;
 
   assert.equal(await snapshot(), raw);
-  assert.equal(await w.text('.mj-practice-heading h1'), '每日何切');
+  await wait(async () => (await w.text('.mj-practice-heading h1')) === '每日何切', 'daily puzzle opens');
   assert.equal(await w.text('.mj-practice-heading time'), dateLabel);
   assert.equal(await w.count('.mj-rack .mj-tile'), 14);
   assert.equal(await result(), null);
@@ -59,6 +59,12 @@ try {
   await w.click('[data-record-tool="library"]');
   await w.click('[data-table-open]');
   await wait(async () => (await w.text('.mj-replay-state'))?.includes('决策前'), 'original SQLite record opens');
+  await w.click('.desk-bottom [data-route="practice"]');
+  await w.click('main [data-route="variant-daily-discard"]');
+  await wait(async () => (await w.text('.mj-practice-heading h1')) === '每日何切', 'daily puzzle from practice menu');
+  assert.equal(await w.text('.mj-practice-heading time'), dateLabel);
+  await act('back');
+  await wait(() => w.count('.shell[data-page="practice"][data-desk="mahjong"]'), 'daily practice returns to the Mahjong practice menu');
   await closeWindow(app);
   process.stdout.write('PASS Mahjong daily discard, 360px offline native, answer and retry, original round and SQLite replay\n');
 } finally {

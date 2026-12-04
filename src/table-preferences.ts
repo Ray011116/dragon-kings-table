@@ -35,6 +35,7 @@ const messages = {
   beginnerRules: ["新手规则", "ルール入門", "Beginner rules"],
   xqPractice: ["解将与残局练习", "王手への対応と終盤練習", "Check defense and endgames"],
   mjDiscard: ["离线何切", "何切る練習", "Discard exercises"], mjCall: ["离线何鸣", "何鳴く練習", "Calling exercises"],
+  mjDailyDiscard: ["每日何切", "毎日の何切る", "Daily discard puzzle"],
   language: ["界面语言", "表示言語", "Interface language"], defaultDesk: ["默认棋桌", "起動時の卓", "Default table"],
   defaultHelp: ["从下次启动起生效。", "次回起動時に適用されます。", "Applies the next time you launch the app."],
   restore: ["恢复默认", "初期設定に戻す", "Restore defaults"], data: ["本机档案", "ローカルデータとバックアップ", "Local data and backups"],

@@ -6,6 +6,7 @@ import { boardPanel, names, rankingPanel, resultPanel } from './table-view';
 import { practiceDiscards, practiceHtml, practicePuzzles } from './practice';
 import { callPracticeHtml, callPracticeView, callPuzzleCount } from './call-practice';
 import { beginnerChoices, beginnerCount, beginnerHtml } from './beginner';
+import { createDailyPractice } from './daily-practice';
 export { describeRecord, mountReplay } from './replay';
 
 type Slot = { read(): string | null; write(value: string, finished?: boolean): void };
@@ -21,7 +22,13 @@ const training = {
   beginner:{count:beginnerCount, prefix:'answer:', render:beginnerHtml,
     choices:(index: number) => beginnerChoices(index).map(choice => choice.move)},
 };
-type TrainingKind = keyof typeof training;
+type TrainingKind = keyof typeof training | 'daily';
+function startPractice(kind: TrainingKind) {
+  return {
+    kind, index:0, answer:undefined as string | undefined,
+    config:kind === 'daily' ? createDailyPractice() : training[kind],
+  };
+}
 
 function rules() {
   return `<details class="mj-rules"><summary>玩法与桌规</summary><div>
@@ -83,7 +90,7 @@ export function mount(root: HTMLElement, slot: Slot, exercise?: { kind: Training
   let round: Round | null = null, storageError = '', readError = false, invalidSave = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let overwrite = false, riichi = false, disposed = false;
-  let practice: {kind:TrainingKind; index:number; answer?:string} | null = exercise ? { kind: exercise.kind, index: 0 } : null;
+  let practice = exercise ? startPractice(exercise.kind) : null;
   let showRules = false;
 
   function save() {
@@ -111,12 +118,12 @@ export function mount(root: HTMLElement, slot: Slot, exercise?: { kind: Training
     if (disposed) return;
     showRules = host.querySelector<HTMLDetailsElement>('.mj-rules')?.open ?? showRules;
     if (practice) {
-      host.innerHTML = training[practice.kind].render(practice.index, practice.answer);
+      host.innerHTML = practice.config.render(practice.index, practice.answer);
       return;
     }
     const subtitle = round ? ' · ' + matchModes[round.mode].label : '';
     const header = `<header class="mj-header"><div><h1>日本麻将</h1><p>四人立直${subtitle}</p></div>
-      ${!overwrite ? `<div class="mj-heading-controls">${button('beginner', '新手规则')}${button('practice', '离线何切')}${button('naki', '离线何鸣')}${round ? button('new', '重新开局') : ''}</div>` : ''}</header>`;
+      ${!overwrite ? `<div class="mj-heading-controls">${button('daily', '每日何切')}${button('beginner', '新手规则')}${button('practice', '离线何切')}${button('naki', '离线何鸣')}${round ? button('new', '重新开局') : ''}</div>` : ''}</header>`;
     if (readError) {
       host.innerHTML = header + `<p role="alert">未能读取本局存档。</p>${button('reload','重试读取')}`;
       return;
@@ -142,8 +149,7 @@ export function mount(root: HTMLElement, slot: Slot, exercise?: { kind: Training
   }
   function practiceClick(action: string) {
     if (!practice) return;
-    const {index, kind, answer} = practice;
-    const {count, prefix, choices} = training[kind];
+    const {index, kind, answer, config:{count, prefix, choices}} = practice;
     if (action === 'back') {
       if (exercise) return exercise.leave();
       practice = null;
@@ -155,14 +161,16 @@ export function mount(root: HTMLElement, slot: Slot, exercise?: { kind: Training
       const selected = action.slice(prefix.length);
       const valid: readonly string[] = choices(index);
       if (answer !== undefined || !valid.includes(selected)) return;
-      practice = {index, kind, answer:selected};
+      practice.answer = selected;
       paint();
       host.querySelector<HTMLElement>('.mj-practice-answer h2')?.focus();
       return;
     }
+    if (action !== 'next' && action !== 'prev' && action !== 'retry') return;
     const next = index + (action === 'next' ? 1 : action === 'prev' ? -1 : 0);
     if (next < 0 || next >= count) return;
-    practice = {kind, index:next};
+    practice.index = next;
+    practice.answer = undefined;
     paint();
     host.querySelector<HTMLElement>('.mj-practice-heading h1')?.focus();
   }
@@ -174,8 +182,8 @@ export function mount(root: HTMLElement, slot: Slot, exercise?: { kind: Training
       return;
     }
     const id = btn.dataset.mj!;
-    if (id === 'practice' || id === 'naki' || id === 'beginner') {
-      practice = {kind:id, index:0};
+    if (id === 'practice' || id === 'naki' || id === 'beginner' || id === 'daily') {
+      practice = startPractice(id);
       paint();
       host.querySelector<HTMLElement>('.mj-practice-heading h1')?.focus();
       return;
