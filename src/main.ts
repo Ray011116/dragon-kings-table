@@ -18,7 +18,7 @@ import { confirmHTML, matchHTML, promotionHTML, reviewContinueHTML, setupHTML, t
 import { animateMove, captureMoveVisual, cpuReplyGap, waitForCpuReply, type MoveVisual } from "./move-animation";
 import { android, desktopReviewAnalysis, mobile, positionReviewAnalysis } from "./platform";
 import { Replay } from "./replay";
-import { ReviewGameAnalysis } from "./replay-game-analysis";
+import { ReviewGameAnalysis, reviewGameKey } from "./replay-game-analysis";
 import { historyDeleteHTML, historyHTML, historyPageSize, reviewHTML,
   type HistoryEntry, type HistoryView, type KifuImportView, type ReviewAnalysisView } from "./replay-ui";
 import { Training } from "./training";
@@ -80,6 +80,8 @@ let replay: Replay | undefined;
 let replayReturn: { gameId: string; replay: Replay; format: RecordExportFormat; movesExpanded: boolean; analysis?: ReviewGameAnalysis } | undefined;
 let reviewAnalysis: ReviewAnalysisView & { position?: Position; variationId?: number; task?: AbortController } = { enabled: false };
 let reviewGame: ReviewGameAnalysis | undefined;
+const recentGameReports = new Map<string, ReviewGameAnalysis>();
+const recentGameReportLimit = 3;
 let movesExpanded = false;
 let exportBusy = false;
 let exportFormat: RecordExportFormat = "kifu";
@@ -139,7 +141,16 @@ function resetReviewAnalysis(enabled = false) {
 
 function resetReviewGame() {
   reviewGame?.pause();
-  reviewGame = positionReviewAnalysis && replay ? new ReviewGameAnalysis(replay) : undefined;
+  if (reviewGame?.rows.length) {
+    recentGameReports.delete(reviewGame.key);
+    recentGameReports.set(reviewGame.key, reviewGame);
+    if (recentGameReports.size > recentGameReportLimit) {
+      recentGameReports.delete(recentGameReports.keys().next().value!);
+    }
+  }
+  reviewGame = positionReviewAnalysis && replay
+    ? recentGameReports.get(reviewGameKey(replay.record)) ?? new ReviewGameAnalysis(replay)
+    : undefined;
 }
 
 function runReviewGame() {

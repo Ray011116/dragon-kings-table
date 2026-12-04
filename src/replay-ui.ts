@@ -175,6 +175,6 @@ export function reviewHTML(replay: Replay, selected: Source | undefined, moves: 
         ${button("review-flip", "翻转棋盘")}${analysis ? button("review-analyze", analysis.enabled ? "停止分析" : "分析当前局面",
           { disabled: gameAnalysis?.status === "running" || (!canTry && !analysis.enabled), pressed: analysis.enabled }) : ""}</div>
     </section>${analysis ? reviewAnalysisHTML(analysis, current.position.color, canTry) : ""}
-    ${gameAnalysis ? replayGameHTML(gameAnalysis, canContinue) : ""}
+    ${gameAnalysis ? replayGameHTML(gameAnalysis, replay, canContinue) : ""}
     ${movePanelHTML("着法", moveList, movesExpanded)}</aside></div><dialog id="choice" aria-labelledby="choice-title"></dialog>`;
 }

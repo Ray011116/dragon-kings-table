@@ -4,6 +4,7 @@ import type { Replay } from "./replay";
 import { BLACK, legalMoves, type Color, type Move, type Position, type Ply } from "./shogi";
 
 type Source = ReviewAnalysis["source"];
+type MainLine = Pick<Replay, "record" | "original">;
 interface ScoredMove {
   evaluation: Evaluation;
   source: Source | "rules";
@@ -20,6 +21,10 @@ export interface ReviewGameRow {
 }
 
 type Analyze = (line: { id: string; initial: string; moves: Ply[] }, position: Position, signal: AbortSignal) => Promise<ReviewAnalysis>;
+
+export function reviewGameKey(record: MainLine["record"]): string {
+  return JSON.stringify([record.id, record.initial, record.moves.map(ply => ply.usi)]);
+}
 
 function previousTurn(evaluation: Evaluation): Evaluation {
   return evaluation.kind === "cp" ? { kind: "cp", value: -evaluation.value } : {
@@ -63,12 +68,17 @@ export function reviewScoreSeries(rows: readonly ReviewGameRow[]) {
 export class ReviewGameAnalysis {
   readonly rows: ReviewGameRow[] = [];
   status: "idle" | "running" | "paused" | "complete" | "failed" = "idle";
+  readonly key: string;
+  private readonly mainLine: MainLine;
   private task?: AbortController;
   private lookAhead?: { index: number; result: ReviewAnalysis };
 
-  constructor(readonly replay: Replay) {}
+  constructor({ record, original }: MainLine) {
+    this.key = reviewGameKey(record);
+    this.mainLine = { record, original };
+  }
 
-  get total() { return this.replay.record.moves.length; }
+  get total() { return this.mainLine.record.moves.length; }
 
   pause() {
     if (!this.task) return false;
@@ -86,7 +96,7 @@ export class ReviewGameAnalysis {
     changed();
 
     try {
-      const { original, record } = this.replay;
+      const { original, record } = this.mainLine;
       const at = async (index: number) => {
         if (this.lookAhead?.index === index) return this.lookAhead.result;
         const result = await analyze({ id: record.id, initial: record.initial, moves: record.moves.slice(0, index) },

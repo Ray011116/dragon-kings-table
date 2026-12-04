@@ -4,7 +4,7 @@ import type { ReviewAnalysis } from "../src/cpu";
 import type { Evaluation } from "../src/engine";
 import { commitMove, createGame, endGame, findLegalMove, positionOf } from "../src/game";
 import { Replay } from "../src/replay";
-import { ReviewGameAnalysis, reviewScoreSeries, reviewTurningPoints } from "../src/replay-game-analysis";
+import { ReviewGameAnalysis, reviewGameKey, reviewScoreSeries, reviewTurningPoints } from "../src/replay-game-analysis";
 import { BLACK, WHITE, type Position } from "../src/shogi";
 import { engineFixtures } from "../scripts/shogi-engine-fixtures";
 
@@ -27,6 +27,15 @@ function analysis(position: Position, lines: [string, Evaluation][], source: Rev
     return { evaluation, moves: [move] };
   }) };
 }
+
+test("reopened records reuse a report only for the same initial position and main line", () => {
+  const { record } = replayOf(["7g7f"]);
+  assert.equal(reviewGameKey(record), reviewGameKey({ ...record, moves: [...record.moves] }));
+  const other = replayOf(["2g2f"]).record;
+  assert.notEqual(reviewGameKey(record), reviewGameKey({ ...record, moves: other.moves }));
+  assert.notEqual(reviewGameKey(record), reviewGameKey({ ...record, initial: engineFixtures[3]!.sfen }));
+  assert.notEqual(reviewGameKey(record), reviewGameKey({ ...record, id: other.id }));
+});
 
 test("scores each main-line move while a variation is selected and reuses the next root", async () => {
   const replay = replayOf(["7g7f", "3c3d"]);

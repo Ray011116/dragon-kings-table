@@ -64,6 +64,11 @@ try {
   assert(savedRows > 0 && savedRows < 6);
   await delay(900);
   assert.equal(await c.count(button("review-game-jump")), savedRows);
+  await click("review-back");
+  await c.click(button("open-record") + `[data-id="${original.id}"]`);
+  await status("paused");
+  assert.equal(await c.count(button("review-game-jump")), savedRows);
+  await click("review-last");
   await click("review-game-start");
   await status("complete");
   assert.equal(await currentPly(), 6);
@@ -81,9 +86,14 @@ try {
   assert.equal(await c.count(button("review-line") + '[data-variation=""][aria-pressed="true"]'), 1);
   assert.deepEqual(JSON.parse(await invoke<string>("read_finished_game", { id: original.id })), original);
   await click("review-back");
+  await c.click(button("open-record") + `[data-id="${original.id}"]`);
+  await status("complete");
+  assert.equal(await c.text(".review-game-rows"), rows);
+  await click("review-back");
 
   const mate = fixture(["R*5b"], engineFixtures[3]!.sfen);
   await paste(exportOriginalKifu(new Replay(mate)));
+  await status("idle");
   await click("review-game-start");
   await status("complete");
   const mateRow = (await c.text(".review-game-rows"))!;
@@ -148,7 +158,7 @@ try {
   console.log(JSON.stringify({
     engine: worker ? "worker without native binary" : "real YaneuraOu and controlled cancellation response",
     mainLineFromVariation: true, allRowsAndJump: true, originalPreserved: true, importedKifMate: true,
-    realEnginePauseResume: true, csaCancelResumeAndLateResult: !worker, data,
+    realEnginePauseResume: true, reportsRestoredFromHistory: true, csaCancelResumeAndLateResult: !worker, data,
   }));
 } finally {
   client?.ws.close();

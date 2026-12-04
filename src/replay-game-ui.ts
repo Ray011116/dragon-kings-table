@@ -1,6 +1,7 @@
 import { escapeHTML } from "./board-ui";
 import { gameReviewBudgetMs } from "./cpu";
 import { button, evaluationLabel } from "./match-ui";
+import type { Replay } from "./replay";
 import { reviewScoreSeries, reviewTurningPoints, type ReviewGameAnalysis, type ReviewGameRow } from "./replay-game-analysis";
 import { moveLabel, sideName } from "./shogi";
 import "./replay-game.css";
@@ -50,8 +51,8 @@ function scoreChart(rows: readonly ReviewGameRow[], total: number, current: numb
   }).join("");
 }
 
-export function replayGameHTML(view: ReviewGameAnalysis, canContinue: boolean) {
-  const { rows, status, total, replay } = view;
+export function replayGameHTML(view: ReviewGameAnalysis, replay: Replay, canContinue: boolean) {
+  const { rows, status, total } = view;
   if (!total) return "";
   const jump = (kind: "jump" | "turning", ply: number, label: string) =>
     `<button type="button" class="button" data-action="review-game-${kind}" data-ply="${ply}"${replay.variationId === undefined &&
