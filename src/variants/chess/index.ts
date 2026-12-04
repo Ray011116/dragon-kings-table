@@ -1,5 +1,7 @@
 import type { Square } from "chess.js";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
+import { save } from "@tauri-apps/plugin-dialog";
+import { writeTextFile } from "@tauri-apps/plugin-fs";
 import license from "chess.js/LICENSE?raw";
 import { ChessMatch, type Outcome } from "./game";
 import { exportPgn, loadRecord, summarizeRecord, type ArchiveChess } from "./record";
@@ -332,17 +334,32 @@ function mountChess(root: HTMLElement, options: { slot?: Slot; record?: ArchiveC
     return dialog;
   }
 
-  async function copyPgn(target: HTMLButtonElement, text: HTMLTextAreaElement, status: HTMLElement) {
-    target.disabled = true;
-    status.textContent = "正在复制 PGN…";
-    let message = "已复制 PGN。";
+  async function exportPgnText(dialog: HTMLDialogElement, content: string, command: "copy-pgn" | "save-pgn") {
+    const status = dialog.querySelector<HTMLElement>("[data-chess-pgn-status]")!;
+    const controls = dialog.querySelectorAll<HTMLButtonElement>('[data-chess-cmd="copy-pgn"], [data-chess-cmd="save-pgn"]');
+    const copying = command === "copy-pgn";
+    controls.forEach(control => { control.disabled = true; });
+    status.textContent = copying ? "正在复制 PGN…" : "正在保存 PGN…";
+    let message = copying ? "已复制 PGN。" : "已保存 PGN。";
     try {
-      await writeText(text.value);
+      if (copying) {
+        await writeText(content);
+      } else {
+        const path = await save({
+          title: "保存 PGN 主线棋谱", defaultPath: "chess.pgn",
+          filters: [{ name: "PGN 棋谱", extensions: ["pgn"] }],
+        });
+        if (!dialog.isConnected || !dialog.open) return;
+        if (path) await writeTextFile(path, content);
+        else message = "已取消保存。";
+      }
     } catch {
-      message = "无法访问剪贴板。请点击「全选 PGN」后手动复制。";
+      message = copying ? "无法访问剪贴板。请点击「全选 PGN」后手动复制。" : "保存 PGN 失败，请重试。";
     }
-    status.textContent = message;
-    target.disabled = false;
+    if (dialog.isConnected && dialog.open) {
+      status.textContent = message;
+      controls.forEach(control => { control.disabled = false; });
+    }
   }
 
   function pick(square: Square) {
@@ -442,23 +459,20 @@ function mountChess(root: HTMLElement, options: { slot?: Slot; record?: ArchiveC
     }
     if (cmd === "pgn" && record) {
       const dialog = prompt("PGN 主线棋谱", '<textarea class="ch-pgn" rows="10" readonly aria-label="PGN 主线棋谱"></textarea>' +
-        `<div class="ch-choices">${button("copy-pgn", "复制 PGN")}${button("select-pgn", "全选 PGN")}</div>` +
+        `<div class="ch-choices">${button("save-pgn", "保存 .pgn")}${button("copy-pgn", "复制 PGN")}${button("select-pgn", "全选 PGN")}</div>` +
         '<p data-chess-pgn-status role="status"></p>');
       const text = dialog.querySelector<HTMLTextAreaElement>(".ch-pgn")!;
       text.value = exportPgn(record);
       return;
     }
-    if (cmd === "copy-pgn" || cmd === "select-pgn") {
+    if (cmd === "save-pgn" || cmd === "copy-pgn" || cmd === "select-pgn") {
       const dialog = target.closest("dialog");
       const text = dialog?.querySelector<HTMLTextAreaElement>(".ch-pgn");
-      if (!text) return;
-      if (cmd === "copy-pgn") {
-        const status = dialog?.querySelector<HTMLElement>("[data-chess-pgn-status]");
-        if (status) void copyPgn(target, text, status);
-      } else {
+      if (!dialog || !text) return;
+      if (cmd === "select-pgn") {
         text.focus();
         text.select();
-      }
+      } else void exportPgnText(dialog, text.value, cmd);
       return;
     }
     if (cmd === "new") {

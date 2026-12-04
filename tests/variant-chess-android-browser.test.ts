@@ -17,18 +17,31 @@ const root = document.querySelector("main");
 const output = document.querySelector("output");
 const searches = [];
 const clipboard = [];
+const pgnSaveDialogs = [];
+const pgnWrites = [];
+let pickPgnPath = () => null;
+let denyPgnWrite = false;
 let available = false;
 let probes = 0;
 let clipboardMode = "write";
 let releaseClipboard;
 window.__TAURI_INTERNALS__ = {
-  invoke: async (command, args) => {
+  invoke: async (command, args, options) => {
     if (command === "chess_stockfish_available") { probes++; return available; }
     if (command === "chess_review_search") return new Promise(resolve => searches.push({ args, resolve }));
     if (command === "plugin:clipboard-manager|write_text") {
       clipboard.push(args.text);
       if (clipboardMode === "deny") throw new Error("clipboard denied");
       if (clipboardMode === "hold") await new Promise(resolve => { releaseClipboard = resolve; });
+      return;
+    }
+    if (command === "plugin:dialog|save") {
+      pgnSaveDialogs.push(args.options);
+      return pickPgnPath();
+    }
+    if (command === "plugin:fs|write_text_file") {
+      pgnWrites.push([decodeURIComponent(options.headers.path), new TextDecoder("utf-8", { fatal: true }).decode(args)]);
+      if (denyPgnWrite) throw new Error("PGN write denied");
       return;
     }
     throw new Error("Unexpected IPC " + command);
@@ -194,7 +207,7 @@ void (async () => { try {
   unmount();
 
   const fen = "r3k2r/8/8/8/8/8/8/R3K2R b KQkq - 0 34";
-  const custom = importRecord('[Event "Copy test"]\n[SetUp "1"]\n[FEN "' + fen + '"]\n\n34... O-O *');
+  const custom = importRecord('[Event "棋谱归档"]\n[Annotator "复盘练习"]\n[SetUp "1"]\n[FEN "' + fen + '"]\n\n34... O-O *');
   const exportText = exportRecord(custom);
   const activeBeforeCopy = saved;
   unmount = mountReplay(root, custom);
@@ -207,7 +220,7 @@ void (async () => { try {
   eq(get(".ch-variation").textContent, "O-O-O", "End leaves the trial in place");
   cmd("pgn");
   const pgn = () => get(".ch-pgn");
-  const copyStatus = () => get("[data-chess-pgn-status]").textContent;
+  const pgnStatus = () => get("[data-chess-pgn-status]").textContent;
   eq(pgn().readOnly, true, "original PGN remains read only");
   eq(pgn().value, exportText, "view shows the FEN record's mainline");
   eq(pgn().value.includes(fen), true, "custom FEN preserved");
@@ -215,13 +228,52 @@ void (async () => { try {
   pgn().focus();
   eq(key("Home"), false, "PGN textarea retains native Home behavior");
   eq(key("ArrowLeft", { shiftKey: true }), false, "PGN textarea retains keyboard selection");
+
+  const path = "content://test/棋谱/我的复盘.pgn";
+  pickPgnPath = () => path;
+  cmd("save-pgn");
+  await until(() => pgnStatus() === "已保存 PGN。", "visible PGN save success");
+  eq(pgnSaveDialogs[0].defaultPath, "chess.pgn", "dialog suggests a PGN file");
+  eq(pgnSaveDialogs[0].filters[0].extensions.join(), "pgn", "dialog filters for PGN");
+  eq(pgnWrites[0][0], path, "writer uses the selected path unchanged");
+  eq(pgnWrites[0][1], exportText, "writer receives the exact UTF-8 mainline and headers");
+  eq(importRecord(pgnWrites[0][1]), custom, "the saved PGN reimports as the original FEN record");
+  eq(clipboard.length, 0, "saving does not call the clipboard bridge");
+
+  pickPgnPath = () => null;
+  cmd("save-pgn");
+  await until(() => pgnStatus() === "已取消保存。", "visible PGN save cancellation");
+  eq(pgnWrites.length, 1, "cancelling the dialog does not write");
+
+  pickPgnPath = () => path;
+  denyPgnWrite = true;
+  cmd("save-pgn");
+  await until(() => pgnStatus().includes("保存 PGN 失败"), "a write error is visible");
+  eq(pgnWrites.length, 2, "failing writer is invoked once");
+  cmd("select-pgn");
+  eq(pgn().selectionEnd, exportText.length, "manual selection is still available after a save error");
+
+  let closePicker;
+  pickPgnPath = () => new Promise(resolve => { closePicker = resolve; });
+  cmd("save-pgn");
+  await until(() => closePicker, "PGN save picker stays pending");
+  eq(get('[data-chess-cmd="save-pgn"]').disabled, true, "picker holds the save button");
+  eq(get('[data-chess-cmd="copy-pgn"]').disabled, true, "clipboard feedback cannot race the save result");
+  eq(get('[data-chess-cmd="select-pgn"]').disabled, false, "manual selection is available during a pending save");
+  cmd("cancel");
+  cmd("pgn");
+  closePicker(path);
+  await tick();
+  eq(pgnWrites.length, 2, "closing the PGN view before the picker answers prevents the write");
+  eq(pgnStatus(), "", "a closed picker does not update a new dialog");
+
   cmd("copy-pgn");
-  await until(() => copyStatus() === "已复制 PGN。", "visible copy success");
+  await until(() => pgnStatus() === "已复制 PGN。", "visible copy success");
   eq(clipboard[0], exportText, "exact archived text sent to the clipboard plugin");
 
   clipboardMode = "deny";
   cmd("copy-pgn");
-  await until(() => copyStatus().includes("手动复制"), "permission error offers manual selection");
+  await until(() => pgnStatus().includes("手动复制"), "permission error offers manual selection");
   cmd("select-pgn");
   eq(pgn().selectionStart, 0, "manual selection starts at the beginning");
   eq(pgn().selectionEnd, exportText.length, "manual selection covers the full original PGN");
@@ -230,7 +282,7 @@ void (async () => { try {
   const bridge = window.__TAURI_INTERNALS__;
   delete window.__TAURI_INTERNALS__;
   cmd("copy-pgn");
-  await until(() => copyStatus().includes("手动复制"), "missing clipboard bridge offers manual selection");
+  await until(() => pgnStatus().includes("手动复制"), "missing clipboard bridge offers manual selection");
   cmd("select-pgn");
   eq(pgn().selectionEnd, exportText.length, "manual selection also works with no clipboard bridge");
   window.__TAURI_INTERNALS__ = bridge;
@@ -242,7 +294,7 @@ void (async () => { try {
   cmd("pgn");
   releaseClipboard();
   await tick();
-  eq(copyStatus(), "", "a closed dialog's response does not update a new dialog");
+  eq(pgnStatus(), "", "a closed dialog's response does not update a new dialog");
   cmd("cancel");
   eq(get(".ch-variation").textContent, "O-O-O", "PGN actions preserve the trial");
   cmd("mainline");
@@ -277,7 +329,7 @@ void (async () => { try {
 } })();
 `;
 
-test("chess replay scopes keyboard shortcuts and PGN copy, and Android uses controlled Stockfish IPC", { skip: !browser, timeout: 25000 }, async () => {
+test("chess replay scopes keyboard shortcuts, copies and saves PGN, and Android uses controlled Stockfish IPC", { skip: !browser, timeout: 25000 }, async () => {
   const entry = "virtual:chess-android-smoke";
   const result = await build({
     configFile: false, logLevel: "silent",

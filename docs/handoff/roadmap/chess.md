@@ -112,6 +112,20 @@ cargo build --offline --locked --features tauri/custom-protocol --manifest-path 
 pnpm exec tsx tests/chess-pgn-copy-windows-smoke.ts
 ```
 
+### 保存 PGN 文件
+
+在归档复盘点「查看 PGN → 保存 .pgn」，通过 Tauri 保存对话框选择目标，默认文件名为 `chess.pgn`。文件用 UTF-8 写入，内容与弹窗中的归档主线一致，包含自定义起局 FEN 和棋谱头字段。弹窗会提示保存成功、取消或失败，复制和手动全选仍可使用。关闭弹窗后才返回的选址结果会被丢弃。
+
+静态检查和 8 项专项通过。Edge 受控 IPC 覆盖了 `.pgn` 筛选、原路径写入、UTF-8 中文头字段、FEN 棋谱重新导入、取消、写入失败、关闭弹窗后的选址响应和试走隔离。原生文件写入待统筹在隔离会话实测。
+
+```powershell
+pnpm exec tsc --noEmit
+$env:CHESS_ANDROID_BROWSER = 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'
+pnpm exec tsx --test --test-concurrency=2 tests/variant-chess-replay.test.ts tests/variant-chess-android-browser.test.ts
+```
+
+原生复验可导入上面的黑方升变样例，在开局试走 `e1=B` 后打开「查看 PGN」，保存到临时目录的新 `.pgn` 文件。用 `Get-Content -Raw -Encoding utf8` 检查中文标题、`SetUp`、`FEN` 和原着 `e1=N`，再从棋谱库重新导入。最后单独打开保存窗口并取消，核对弹窗提示和试走棋盘。
+
 ### 键盘复盘
 
 在归档主线用 Tab 聚焦「棋谱复盘控制」的按钮，按 `←` 或 `→` 逐手回退或前进，按 `Home` 或 `End` 跳到开局或末手。键盘走同一套按钮操作，会丢弃原局面的待返回分析。到达首尾使当前按钮停用时，焦点移到同一组里可用的按钮。棋盘方向键继续移动格子焦点，PGN 和导入输入框保留浏览器的光标与选区行为，临时试走沿用原有操作。
