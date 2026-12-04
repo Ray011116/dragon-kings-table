@@ -1,6 +1,7 @@
 package com.ray011116.dragon_kings_table
 
 import android.app.Activity
+import android.os.Build
 import android.system.Os
 import android.system.OsConstants
 import app.tauri.annotation.Command
@@ -26,6 +27,9 @@ class AndroidEnginePlugin(activity: Activity) : Plugin(activity) {
     @Command
     fun stockfishProgram(invoke: Invoke) {
         try {
+            check(Build.SUPPORTED_ABIS.firstOrNull() == "arm64-v8a") {
+                "This packaged Stockfish build requires arm64-v8a as the device's primary ABI"
+            }
             // The official Stockfish 19 executable has 4 KiB PT_LOAD segments.
             check(Os.sysconf(OsConstants._SC_PAGESIZE) == 4096L) {
                 "This packaged Stockfish build requires 4 KiB memory pages"
