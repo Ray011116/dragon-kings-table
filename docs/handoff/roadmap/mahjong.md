@@ -1,11 +1,17 @@
 # 日本麻将开发交接
 
+## 每日何切已撤下
+
+- 「国士之桌 → 练习」和人机桌内已撤下每日何切入口，移除了对应生产路由。保留本机旧答题键与历史题库专项。「新手规则」「离线何切」「离线何鸣」仍可进入，三家 CPU、牌局存档与棋谱继续可用。
+- 2026-12-05 用户确认取消每日何切。竹书房条款禁止对キンマweb内容用爬取、抓取等方式自动收集，其他已检查候选也没有找到可核实的授权与稳定接口。后续开发限于三家 CPU 对弈。 [キンマweb 官方利用规约](https://kinmaweb.jp/member-terms)
+- Windows 无头 Chrome 覆盖 320／360 像素和 100%／125%／150% 共六组，验证入口移除、现有规则答题与返回、原牌局和旧答案保留。TypeScript 静态检查与按名称筛选的专项 35 项通过。原生复验运行 `pnpm exec tsx scripts/analysis/mahjong/windows-match-smoke.ts $exe`，要求 Windows Tauri Debug 可执行文件与 WebView2。Android 冒烟在现有 QA 安装上运行 `pnpm exec tsx scripts/android-practice-smoke.ts $adb $serial $pkg` 和 `pnpm exec tsx scripts/five-table-android-smoke.ts $adb $serial $pkg`；本轮两种原生环境均待统筹复验。
+
 ## 320／360 像素竖屏与大字
 
 - 基线 `c59aa40`。Windows 无头 Chrome 在 320 × 640、360 × 640 两种视口下跑了常规字号、125% 和 150% 六组。浏览器夹具挂载真实麻将模块与应用外壳，放大计算后的界面文字字号，牌面尺寸保持原样。
 - 修复前，荣和结算的四列比分在 320 像素、125% 和 360 像素、150% 时发生列间溢出。320 像素、150% 时还撑开了桌面横向宽度。桌面容器不超过 360 像素时，结算比分改为两列，采用同桌续局摘要的排列。
 - 修复后六组均通过。固定牌山验证了同一弃牌同时可吃、碰、明杠的操作区及吃后弃牌、荣和和自摸提示与结算、半庄续局及取消覆盖、每日何切答题与展开／收起、重做、返回。检查了按钮与手牌／提示的重叠、控制项滚到可视区后的命中，以及结算分数是否超出格子。TypeScript 静态检查和筛选专项 22 项通过。
-- 合入后的 Windows 11 x64 Tauri Debug 通过后文两项原生冒烟，覆盖常规字号的三种赛制续局、南一局、终场排名、SQLite 归档和 360 像素断网何切。全仓 TypeScript 359 项通过。Android 真机待核对系统大字如何映射到 WebView 字号。分别在 320、360 像素等效宽度检查导航或安全区、鸣牌与和牌的点按、手牌可回看，以及从后台恢复半庄。
+- 合入后的历史 Windows 11 x64 Tauri Debug 通过当时的两项原生冒烟，覆盖常规字号的三种赛制续局、南一局、终场排名、SQLite 归档和 360 像素断网何切。全仓 TypeScript 359 项通过。Android 真机待核对系统大字如何映射到 WebView 字号。分别在 320、360 像素等效宽度检查导航或安全区、鸣牌与和牌的点按、手牌可回看，以及从后台恢复半庄。
 
 ```powershell
 pnpm exec tsc --noEmit
@@ -43,12 +49,13 @@ Windows 原生复验使用包含此提交的 Tauri Debug 可执行文件、本�
 ```powershell
 $exe = 'src-tauri/target/debug/dragon-kings-table.exe'
 pnpm exec tsx scripts/analysis/mahjong/windows-match-smoke.ts $exe
-pnpm exec tsx scripts/analysis/mahjong/windows-daily-practice-smoke.ts $exe 2026-12-11
 ```
 
-## 每日何切
+## 每日何切历史验证
 
-- 从「国士之桌 → 练习 → 每日何切」或人机桌内打开。本机日期 2026-12-21（含）以前保留原映射。12-22 起按十八题循环，12-22 至 12-27 先出六道新题，12-28 至 2027-01-08 出原十二题，2027-01-09 回到本轮首题。进入后保留题面直至退出，断网可答。
+下文记录 `21e3cbe` 及以前版本。原生每日题脚本和练习入口已退役，复现历史原生结果时使用该版本的源码和构建产物。
+
+- 历史版本从「国士之桌 → 练习 → 每日何切」或人机桌内打开。本机日期 2026-12-21（含）以前保留原映射。12-22 起按十八题循环，12-22 至 12-27 先出六道新题，12-28 至 2027-01-08 出原十二题，2027-01-09 回到本轮首题。进入后保留题面直至退出，断网可答。
 - 两个入口共享独立的本机版本化记录，只保存最后一次合法弃牌、题目日期和版本。当天重新进入或重开应用时按原题重新显示反馈。「重做本题」清除当天答案，跨日显示新题。损坏、未知版本或非法弃牌视为未答。写入失败时当前 WebView 内仍可答题、重做和换入口；关闭应用后能否恢复取决于本机记录是否已写入。牌局、棋谱和其他练习继续使用各自的存储。
 - 续答版本通过 TypeScript 静态检查及筛选专项 24 项。Windows 无头 Chrome 的 320／360 像素、100%／125%／150% 六组通过，验证实际麻将模块在两个入口间恢复同一弃牌与反馈、重做后重新进入仍为空、跨日旧答案留空和原牌局未被写入。Windows 11 x64 Tauri Debug 在 360 像素断网 WebView2 从人机桌答题、从练习菜单续看，并关闭应用后在同一配置重启续看。重做后重进未显示旧答案，原牌局仍可续局、归档仍可打开。Android 真机、macOS 及正式安装包待测。
 - 点一张手牌弃出后，按向听数、可见有效张数排序。并列首选均被接受。展示进张牌和各牌未见张数，未见张数是按公开信息计算的上限。牌局中打开练习会暂停电脑，返回续弈。
@@ -98,7 +105,7 @@ pnpm exec tsx --test --test-concurrency=2 --test-name-pattern='daily|resume summ
 pnpm exec tsx scripts/analysis/mahjong/browser-portrait-smoke.ts 'C:/Program Files/Google/Chrome/Application/chrome.exe'
 ```
 
-原生集成后可用下文的每日何切冒烟检查桌内答题、练习页恢复和清除。另可在同一本机配置下答完直接关闭应用，再从另一入口进入，核对同日恢复。
+历史原生冒烟覆盖了桌内答题、练习页恢复、清除以及同一配置重启后的续答。
 
 ```powershell
 pnpm exec tsc --noEmit
@@ -128,7 +135,7 @@ foreach ($day in 10..21) { pnpm exec tsx $smoke $exe "2026-12-$day" }
 
 ## 东一局、东风局与半庄
 
-- 在「国士之桌 → 人机对弈」打开未完局时，先显示赛制、局次、本场、四家分数和当前座风。有立直供托时显示金额。若本局已经结算，点击「继续本局」后可以回到结算画面，再继续比赛。摘要与每日何切期间暂停电脑。
+- 在「国士之桌 → 人机对弈」打开未完局时，先显示赛制、局次、本场、四家分数和当前座风。有立直供托时显示金额。若本局已经结算，点击「继续本局」后可以回到结算画面，再继续比赛。续局摘要与桌内练习期间暂停电脑。
 - 首次开局或选择「另开一局」「重新开局」后，可选东一局、东风局或南风局（半庄）。已有存档时还需点击「确认覆盖并开局」，返回选赛制、保留本局或退出棋桌都保留原档。新局保存成功后才切换到新牌桌。窗口失去焦点或隐藏时暂停等待中的电脑动作，回到前台后恢复。
 - 玩家从东家开始，之后随庄家轮换座风，玩家的牌河保持在自己一侧。
 - 东一局维持单局结算。东风局打东场，半庄打东、南两场。每局显示结算后点击「继续比赛」，进入下一局或终场排名。沿用 majiang-core 1.4.1 的点数、连庄、飞负提前结束和末局止连规则。禁加场，终场供托归首位。各家从 25,000 点开始。[规则库](https://github.com/kobalab/majiang-core/tree/v1.4.1)
@@ -144,7 +151,6 @@ $env:CARGO_BUILD_JOBS = '2'
 pnpm tauri build --debug --no-bundle
 $exe = 'src-tauri/target/debug/dragon-kings-table.exe'
 pnpm exec tsx scripts/analysis/mahjong/windows-match-smoke.ts $exe
-pnpm exec tsx scripts/analysis/mahjong/windows-daily-practice-smoke.ts $exe 2026-12-11
 ```
 
 ## 新手规则首版

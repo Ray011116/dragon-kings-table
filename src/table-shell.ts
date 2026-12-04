@@ -10,7 +10,7 @@ const practiceEntries: Record<DeskId, Entry[]> = {
   go: [["variant-practice", "goLesson"]],
   chess: [["variant-rules", "beginnerRules"], ["variant-practice", "chessPractice"]],
   xiangqi: [["variant-rules", "beginnerRules"], ["variant-practice", "xqDaily"], ["variant-practice-extra", "xqPractice"]],
-  mahjong: [["variant-daily-discard", "mjDailyDiscard"], ["variant-rules", "beginnerRules"], ["variant-practice", "mjDiscard"], ["variant-practice-extra", "mjCall"]],
+  mahjong: [["variant-rules", "beginnerRules"], ["variant-practice", "mjDiscard"], ["variant-practice-extra", "mjCall"]],
 };
 
 const playEntries = (desk: DeskId): Entry[] => desk === "shogi"
@@ -24,7 +24,7 @@ const sectionEntries = (desk: DeskId): Entry[] => [
 
 export const isVariantPlay = (route: Route): route is VariantPlayRoute => route === "variant-play" || route === "variant-cpu";
 export const isVariantPractice = (route: Route): route is VariantPracticeRoute =>
-  route === "variant-practice" || route === "variant-practice-extra" || route === "variant-rules" || route === "variant-daily-discard";
+  route === "variant-practice" || route === "variant-practice-extra" || route === "variant-rules";
 export const isVariantPage = (route: Route): route is VariantRoute =>
   isVariantPlay(route) || isVariantPractice(route) || route === "variant-records";
 

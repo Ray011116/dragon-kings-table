@@ -177,9 +177,12 @@ async function verifyOfflinePractice() {
     }
   });
 
-  await check("Mahjong daily discard, offline discard, calls and beginner drills", async () => {
+  await check("Mahjong active practice entries and drills", async () => {
+    await desk("mahjong");
+    await tap('.desk-bottom [data-route="practice"]');
+    await page("practice");
+    assert.equal(await app.count('[data-route="variant-daily-discard"]'), 0);
     for (const [route, choice] of [
-      ["variant-daily-discard", '[data-mj-practice^="tile:"]'],
       ["variant-practice", '[data-mj-practice^="tile:"]'],
       ["variant-practice-extra", '[data-mj-practice="answer:pass"]'],
       ["variant-rules", '[data-mj-practice^="answer:"]'],

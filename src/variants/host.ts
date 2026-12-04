@@ -92,8 +92,7 @@ export function openTable(id: TableId, container: HTMLElement, view: TableView) 
         }
       } else {
         const { mount } = await import("./mahjong");
-        const kind = page === "variant-daily-discard" ? "daily" :
-          page === "variant-rules" ? "beginner" : page === "variant-practice-extra" ? "naki" : "practice";
+        const kind = page === "variant-rules" ? "beginner" : page === "variant-practice-extra" ? "naki" : "practice";
         if (!closed) cleanup = mount(body, slot, { kind, leave });
       }
       if (!closed) container.dataset.ready = "true";

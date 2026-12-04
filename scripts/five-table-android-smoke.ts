@@ -228,12 +228,8 @@ try {
   assert.equal(await web!.text('main .desk-cards [data-route="variant-play"] strong'), "人机对弈");
   await openRules("mahjong", ".mj-practice-heading");
   await tap('.desk-bottom [data-route="practice"]');
-  await tap('main [data-route="variant-daily-discard"]');
-  await matchText(".mj-practice-heading h1", /每日何切/, "Android daily discard");
-  await tap('[data-mj-practice^="tile:"]');
-  await wait(() => visible(".mj-practice-answer"), "daily discard answer");
-  await tap('[data-mj-practice="back"]');
   await page("practice", "mahjong");
+  assert.equal(await web!.count('[data-route="variant-daily-discard"]'), 0);
   await tap('.desk-bottom [data-route="home"]');
   await openMode("mahjong", "variant-play");
   const mahjongSnapshot = () => web!.evaluate<string | null>('localStorage.getItem("dragon-kings-table.variant.mahjong")');
@@ -244,9 +240,13 @@ try {
   if (existingMahjong) await tap('[data-mj="confirm-start"]');
   const deal = await wait(mahjongSnapshot, "initial Mahjong deal saved");
   assert.equal(JSON.parse(deal).mode, "south");
+  assert.equal(await web!.count('[data-mj="daily"]'), 0);
   await tap('button[data-mj^="discard:"]:enabled');
-  await wait(async () => await mahjongSnapshot() !== deal, "Mahjong discard saved");
-  console.log("Android riichi lesson, daily discard, three formats and CPU half-game deal passed.");
+  await wait(async () => {
+    const raw = await mahjongSnapshot();
+    return raw && JSON.parse(raw).hands[0].turns.length >= 2;
+  }, "Mahjong discard and CPU turn saved");
+  console.log("Android riichi lesson, retired daily entries, three formats and CPU half-game passed.");
 
   await switchDesk("shogi");
   await tap('main [data-route="cpu"]');

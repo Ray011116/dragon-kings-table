@@ -71,11 +71,24 @@ function exhaustHand(round: Round) {
 }
 
 await launch(async w => {
+  const dailyKey = key + '.daily-answer';
+  const oldAnswer = JSON.stringify({version:1, date:'2026-12-11', discard:'p8'});
+  await w.evaluate(`localStorage.setItem(${JSON.stringify(dailyKey)}, ${JSON.stringify(oldAnswer)})`);
+  await w.click('.desk-bottom [data-route="practice"]');
+  assert.equal(await w.count('[data-route="variant-daily-discard"]'), 0);
+  await w.click('main [data-route="variant-rules"]');
+  await wait(() => w.count('button[data-mj-practice^="answer:"]:enabled'), 'beginner drill');
+  await w.click('button[data-mj-practice^="answer:"]:enabled');
+  await wait(() => w.count('.mj-practice-answer'), 'beginner drill feedback');
+  await w.click('[data-mj-practice="back"]');
+  await w.click('.desk-bottom [data-route="home"]');
   await open(w);
   await wait(() => w.count('[data-mj^="start:"]').then(count => count === 3), 'three opening formats');
   assert.equal(await saved(w), null);
   await click(w, 'start:east-one');
   assert.equal(JSON.parse((await saved(w))!).version, 1);
+  assert.equal(await w.count('[data-mj="daily"]'), 0);
+  assert.equal(await w.evaluate(`localStorage.getItem(${JSON.stringify(dailyKey)})`), oldAnswer);
   await click(w, 'new');
   const original = await saved(w);
   await click(w, 'start:south');

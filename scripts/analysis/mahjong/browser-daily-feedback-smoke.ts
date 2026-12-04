@@ -16,7 +16,7 @@ assert(executable, 'Pass a Chrome or Edge executable');
 const short = process.argv.includes('--short');
 const read = (file: string) => readFileSync(new URL(file, import.meta.url), 'utf8');
 const styles = read('../../../src/style.css') + read('../../../src/variants/mahjong/mahjong.css');
-const shell = shellHTML({desk:'mahjong', route:'variant-daily-discard', preferences:defaultPreferences},
+const shell = shellHTML({desk:'mahjong', route:'variant-practice', preferences:defaultPreferences},
   '<div id="feedback" class="mj-table"></div>');
 const framePage = `<!doctype html><html lang="zh-CN"><meta charset="utf-8"><style>${styles}</style><body>${shell}</body></html>`;
 const shortAnswers = [[11, 'p8'], [12, 'p5'], [20, 'm1']] as const;

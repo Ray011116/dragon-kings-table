@@ -1,6 +1,6 @@
 import '../../../src/style.css';
 import '../../../src/variants/library.css';
-import { shellHTML } from '../../../src/table-shell';
+import { overviewHTML, shellHTML } from '../../../src/table-shell';
 import { defaultPreferences } from '../../../src/table-preferences';
 import { mount } from '../../../src/variants/mahjong';
 import { dailyAnswerKey } from '../../../src/variants/mahjong/daily-practice';
@@ -40,21 +40,21 @@ function scaleText() {
   });
 }
 
-function open(save: string | null, daily = false) {
+function open(save: string | null, exercise = false) {
   cleanup?.();
   raw = save;
   writes = 0;
   left = false;
   document.body.innerHTML = shellHTML({
-    desk:'mahjong', route:daily ? 'variant-daily-discard' : 'variant-play',
-    detail: daily ? undefined : 'detailMatch', preferences:defaultPreferences,
-  }, `<div data-table-root><div class="table-record-tools">${daily ? '' :
+    desk:'mahjong', route:exercise ? 'variant-rules' : 'variant-play',
+    detail: exercise ? undefined : 'detailMatch', preferences:defaultPreferences,
+  }, `<div data-table-root><div class="table-record-tools">${exercise ? '' :
     '<button class="button" type="button">保存棋谱</button><button class="button" type="button">本桌棋谱</button>'}</div>
     <p class="table-record-feedback" role="status"></p><div data-table-body></div></div>`);
   cleanup = mount(at('[data-table-body]'), {
     read: () => raw,
     write: value => { raw = value; writes++; },
-  }, daily ? {kind:'daily', leave:() => { left = true; }} : undefined);
+  }, exercise ? {kind:'beginner', leave:() => { left = true; }} : undefined);
   scaleText();
   window.scrollTo(0, 0);
 }
@@ -145,45 +145,31 @@ try {
   click(action('resume'));
   checkLayout('resumed South One');
 
-  const RealDate = Date;
-  let day = 11;
-  window.Date = new Proxy(RealDate, {
-    construct(target, args) { return new target(...(args.length ? args : [+new RealDate(2026, 11, day, 12)])); },
-  });
-  localStorage.removeItem(dailyAnswerKey);
-  open(null, true);
-  checkLayout('daily question');
-  click(at('[data-mj-practice="tile:p8"]'));
-  expectText('.mj-practice-answer h2', '并列首选');
-  checkLayout('daily result');
-  const disclosure = at('.mj-daily-all summary');
-  click(disclosure, false);
-  if (!at('.mj-daily-all').hasAttribute('open')) throw new Error('Result did not expand');
-  checkLayout('daily result expanded');
-  click(disclosure, false);
-  const feedback = at('.mj-practice-answer').textContent;
+  const practice = {desk:'mahjong', route:'practice', preferences:defaultPreferences} as const;
+  document.body.innerHTML = shellHTML(practice, overviewHTML(practice, {}, undefined));
+  if (document.querySelector('[data-route="variant-daily-discard"]')) throw new Error('Daily practice menu still reachable');
+  for (const route of ['variant-rules', 'variant-practice', 'variant-practice-extra']) {
+    at(`main [data-route="${route}"]`);
+  }
+
+  const oldAnswer = JSON.stringify({version:1, date:'2026-12-11', discard:'p8'});
+  localStorage.setItem(dailyAnswerKey, oldAnswer);
+  open(saves.south, true);
+  checkLayout('beginner drill');
+  click(at('button[data-mj-practice^="answer:"]:enabled'));
+  at('.mj-practice-answer');
+  checkLayout('beginner feedback');
   click(at('[data-mj-practice="back"]'), false);
-  if (!left || raw !== null || writes) throw new Error('Daily practice wrote to the match');
-  if (!localStorage.getItem(dailyAnswerKey)?.includes('"discard":"p8"')) throw new Error('Daily answer did not persist');
+  if (!left || raw !== saves.south || writes) throw new Error('Practice changed the saved match');
 
   open(saves.south);
-  click(action('daily'));
-  if (at('.mj-practice-choice').dataset.mjPractice !== 'tile:p8' ||
-      at('.mj-practice-answer').textContent !== feedback) throw new Error('Table entry did not restore the practice answer');
-  click(at('[data-mj-practice="retry"]'));
-  checkLayout('daily retry');
-  if (localStorage.getItem(dailyAnswerKey) !== null) throw new Error('Retry did not clear the answer');
+  if (document.querySelector('[data-mj="daily"]')) throw new Error('Daily practice table entry still reachable');
+  click(action('beginner'));
+  click(at('button[data-mj-practice^="answer:"]:enabled'));
+  at('.mj-practice-answer');
   click(at('[data-mj-practice="back"]'));
-  if (raw !== saves.south || writes) throw new Error('Daily practice changed the current match');
-
-  open(null, true);
-  if (document.querySelector('.mj-practice-answer')) throw new Error('Cleared answer returned');
-  click(at('[data-mj-practice="tile:m2"]'));
-  day = 12;
-  open(null, true);
-  expectText('.mj-practice-heading time', '2026-12-12');
-  if (document.querySelector('.mj-practice-answer')) throw new Error('New date inherited yesterday’s discard');
-  localStorage.removeItem(dailyAnswerKey);
+  if (raw !== saves.south || writes) throw new Error('Returning to the table changed the saved match');
+  if (localStorage.getItem(dailyAnswerKey) !== oldAnswer) throw new Error('Play or practice changed the old daily answer');
   document.body.dataset.result = 'PASS';
 } catch (error) {
   document.body.dataset.result = error instanceof Error ? error.message : String(error);

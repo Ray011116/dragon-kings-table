@@ -8,7 +8,6 @@ import { boardPanel, names, rankingPanel, resultPanel, resumeSummary } from './t
 import { practiceDiscards, practiceHtml, practicePuzzles } from './practice';
 import { callPracticeHtml, callPracticeView, callPuzzleCount } from './call-practice';
 import { beginnerChoices, beginnerCount, beginnerHtml } from './beginner';
-import { createDailyPractice } from './daily-practice';
 export { describeRecord, mountReplay } from './replay';
 
 type Slot = { read(): string | null; write(value: string, finished?: boolean): void };
@@ -24,12 +23,8 @@ const training = {
   beginner:{count:beginnerCount, prefix:'answer:', render:beginnerHtml,
     choices:(index: number) => beginnerChoices(index).map(choice => choice.move)},
 };
-type TrainingKind = keyof typeof training | 'daily';
+type TrainingKind = keyof typeof training;
 function startPractice(kind: TrainingKind) {
-  if (kind === 'daily') {
-    const config = createDailyPractice();
-    return {kind, index:0, answer:config.loadAnswer(), config};
-  }
   return {
     kind, index:0, answer:undefined as string | undefined,
     config:training[kind],
@@ -159,7 +154,7 @@ export function mount(root: HTMLElement, slot: Slot, exercise?: { kind: Training
     }
     const subtitle = round ? ' · ' + matchModes[round.mode].label : '';
     const header = `<header class="mj-header"><div><h1>日本麻将</h1><p>四人立直${subtitle}</p></div>
-      ${!chooseFormat && !pendingMode ? `<div class="mj-heading-controls">${button('daily', '每日何切')}${button('beginner', '新手规则')}${button('practice', '离线何切')}${button('naki', '离线何鸣')}${round && !awaitingResume && !storageError ? button('new', '重新开局') : ''}</div>` : ''}</header>`;
+      ${!chooseFormat && !pendingMode ? `<div class="mj-heading-controls">${button('beginner', '新手规则')}${button('practice', '离线何切')}${button('naki', '离线何鸣')}${round && !awaitingResume && !storageError ? button('new', '重新开局') : ''}</div>` : ''}</header>`;
     if (readError) {
       host.innerHTML = header + `<p role="alert">未能读取本局存档。</p>${button('reload','重试读取')}`;
       return;
@@ -211,7 +206,6 @@ export function mount(root: HTMLElement, slot: Slot, exercise?: { kind: Training
       const valid: readonly string[] = choices(index);
       if (answer !== undefined || !valid.includes(selected)) return;
       practice.answer = selected;
-      if ('saveAnswer' in practice.config) practice.config.saveAnswer(selected);
       paint();
       host.querySelector<HTMLElement>('.mj-practice-answer h2')?.focus();
       return;
@@ -221,7 +215,6 @@ export function mount(root: HTMLElement, slot: Slot, exercise?: { kind: Training
     if (next < 0 || next >= count) return;
     practice.index = next;
     practice.answer = undefined;
-    if (action === 'retry' && 'saveAnswer' in practice.config) practice.config.saveAnswer(undefined);
     paint();
     host.querySelector<HTMLElement>('.mj-practice-heading h1')?.focus();
   }
@@ -233,7 +226,7 @@ export function mount(root: HTMLElement, slot: Slot, exercise?: { kind: Training
       return;
     }
     const id = btn.dataset.mj!;
-    if (id === 'practice' || id === 'naki' || id === 'beginner' || id === 'daily') {
+    if (id === 'practice' || id === 'naki' || id === 'beginner') {
       practice = startPractice(id);
       paint();
       host.querySelector<HTMLElement>('.mj-practice-heading h1')?.focus();

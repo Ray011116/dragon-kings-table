@@ -15,7 +15,7 @@ Use the table name in the desktop sidebar or the phone’s top bar to switch gam
 | Go | Local and CPU play on 9×9, 13×13 and 19×19 | Liberties, captures, eyes, ko, passing and dead-stone confirmation |
 | Chess | Local two-player and CPU | Checkmate and endgame exercises, castling, en passant and promotion |
 | Xiangqi | Local two-player and CPU | Daily mates, checks and endgames, and interactive beginner rules |
-| Riichi mahjong | East 1, an East match, or an East–South half game against three local CPUs | Daily discard puzzle, offline discard and call exercises, and beginner rules |
+| Riichi mahjong | East 1, an East match, or an East–South half game against three local CPUs | Offline discard and call exercises, and beginner rules |
 
 Shogi, Go, chess and xiangqi offer single-move undo in local and CPU play. If undo returns to the computer's turn, resume explicitly. Each of the four tables offers CPU difficulty settings.
 
