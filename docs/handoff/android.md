@@ -2,6 +2,10 @@
 
 ## 将棋整局分析模拟器回归
 
+2026-12-04，`c59aa40` 的隔离标准测试包在 Android 17 模拟器上通过新回归。断网由内置 Worker 分析六手，在第二手后切到后台，返回后完成。第 3 手仍跳到落子前并可续弈。回到原谱后再回列表、重新打开同一个棋谱，评分曲线和六条评分全部保留。
+
+隔离包的应用 ID 为 `com.ray011116.dragon_kings_table.replayqa`，位于 `src-tauri/target/p7/Dragon-Kings-Table_Android_ARM64_standard-replayqa-c59aa40-debug.apk`，SHA-256 为 `98bac99cc762b90a5d1450a2f055ef33aa39009999d4415f93d478c1bf67f3ac`。包签名验证通过。源工作树的正常应用 ID 与普通 APK 已恢复为测试前状态。实体手机仍待统一验收。
+
 2026-12-04，Android 17 x86_64 模拟器以 ARM64 转译运行 `14675de` 的标准 Debug APK，使用离线 Worker。测试整局六手，第一手后切后台暂停，回前台续完。核对先手视角曲线、关键手跳转、选第 3 手在落子前续弈、保留前两手作为规则历史，以及返回后报告和原谱仍在。五桌基础导航、三种语言及离线人机也通过。实体 ARM64 的新构建、原生整局分析和长局资源统一待验。 [整局分析回归](../../scripts/shogi-game-analysis-android-smoke.ts)
 
 ## 正常应用 ID 的四引擎本机预览

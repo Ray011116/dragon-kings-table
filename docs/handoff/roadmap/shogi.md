@@ -10,7 +10,7 @@ Windows 每次搜索预算 850 毫秒，Android 为 280 毫秒。原生引擎优
 
 Windows 11 WebView2 用真实 YaneuraOu 及隔离资源目录的内置引擎复验，覆盖曲线、导入、关键手、暂停、迟到取消及续弈返回。Android 17 x86_64 模拟器用 ARM64 标准 APK 的内置 Worker 断网分析六手，在第一手后切后台，再续至完成。验证第 3 手跳到第 2 手、从此处续弈、返回后保留曲线和原谱。实体 ARM64 和长谱持续搜索待统一验收。
 
-最近报告复用已在 Windows 原生及内置 Worker 路径验收。两条路径都返回棋谱列表再重开，确认暂停时保留已分析手数、已完成时直接显示报告。导入另一个起始局面进入未分析状态。新增 Android 模拟器回归覆盖相同的重开流程。
+最近报告复用已在 Windows 的 YaneuraOu 和内置 Worker 路径验收。两条路径都返回棋谱列表再重开，确认暂停时保留已分析手数、已完成时直接显示报告。导入另一个起始局面进入未分析状态。Android 标准隔离包在模拟器断网验证了后台继续、关键手续弈及回列表重开棋谱后的评分保留。 [Android 构建与回归](../android.md#将棋整局分析模拟器回归)
 
 ```powershell
 pnpm exec tsx --test tests/shogi-game-analysis.test.ts
