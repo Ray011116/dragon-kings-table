@@ -40,7 +40,7 @@ pnpm exec tsc --noEmit
 
 文本从已校验的标准开局主线生成。当前复盘手数、局部试走和引擎候选都不会进入输出，也不写回棋谱库或续局。两个保存按钮共用现有 Tauri 文件选择及文本写入权限，无需新增原生命令。
 
-ICCS 规则和 Chromium 交互专项共 9 项通过，覆盖红黑两次吃子、重复终局往返、分支中的主线预览、两种扩展名、取消和写入失败。TypeScript 静态检查通过。Windows 原生对话框与文件往返待统筹集成构建后复验，macOS 与 Android 设备未测。
+ICCS 规则和 Chromium 交互专项共 9 项通过，覆盖红黑两次吃子、重复终局往返、分支中的主线预览、两种扩展名、取消和写入失败。TypeScript 静态检查通过。Windows 11 x64 集成调试版在 320 像素断网 WebView2 中通过真实保存对话框写入两种文件，再导入 ICCS 验证正谱逐手一致、局部试走和续局独立。macOS 与 Android 设备未测。
 
 ```powershell
 $env:XIANGQI_REPLAY_BROWSER = 'C:/Program Files/Google/Chrome/Application/chrome.exe'
@@ -49,7 +49,7 @@ pnpm exec tsc --noEmit
 pnpm exec tsx tests/xiangqi-iccs-export-windows-smoke.ts src-tauri/target/debug/dragon-kings-table.exe
 ```
 
-原生脚本需要已构建的 Windows Tauri 调试程序、WebView2 Runtime 和项目依赖。脚本打开两个真实保存对话框，每次在文件名栏键入终端打印的临时完整路径，再确认保存。冒烟还会读回文件，经棋谱库逐手验证。无需皮卡鱼、剪贴板或 Android 设备。
+原生脚本需要已构建的 Windows Tauri 调试程序、WebView2 Runtime 和项目依赖。脚本给两个真实保存对话框预设隔离目录里的路径，确认保存后会读回文件，经棋谱库逐手验证。脚本用棋谱规则校验文件往返，可在离线环境运行。
 
 ## 阶段 3 · 归档局面分析与试走
 

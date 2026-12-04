@@ -46,13 +46,32 @@ try {
   assert.equal(await evaluate('document.querySelector("[data-xq-iccs-text]").value'), raw);
   assert.equal(await evaluate("document.documentElement.scrollWidth <= innerWidth"), true);
 
-  // Use the actual native file pickers and writes. The operator types or
-  // selects the printed temporary path, without using the clipboard.
+  // Keep the native picker and write, but seed the temporary destination so
+  // accepting the dialog needs no clipboard or input in another application.
+  const nativePaths = await evaluate<string[]>(`(() => {
+    const directory = ${JSON.stringify(data)};
+    const original = window.fetch.bind(window);
+    window.iccsNativePaths = [];
+    window.fetch = async (url, options) => {
+      if (decodeURIComponent(String(url).split("/").at(-1)) !== "plugin:dialog|save") return original(url, options);
+      const request = JSON.parse(options.body);
+      if (/^xiangqi[.](?:iccs|txt)$/.test(request.options.defaultPath)) {
+        request.options.defaultPath = directory + String.fromCharCode(92) + request.options.defaultPath;
+      }
+      const reply = await original(url, { ...options, body: JSON.stringify(request) });
+      if (reply.headers.get("tauri-response") === "ok") window.iccsNativePaths.push(await reply.clone().json());
+      return reply;
+    };
+    return window.iccsNativePaths;
+  })()`);
+  assert.deepEqual(nativePaths, []);
   for (const extension of ["iccs", "txt"]) {
     const path = join(data, "xiangqi." + extension);
     console.log(`In the upcoming .${extension} dialog, save to: ${path}`);
     await click(`[data-xq-iccs-save="${extension}"]`);
     await wait(async () => (await text("[data-xq-iccs-status]")) === "已保存 ICCS 正谱。", extension + " native save", 120_000);
+    const savedPath = await evaluate<string>('window.iccsNativePaths.at(-1)');
+    assert.equal(savedPath?.toLowerCase(), path.toLowerCase(), "the native dialog returned the isolated path");
     const contents = await readFile(path, "utf8");
     assert.equal(contents, raw);
     assert.deepEqual(replayRecord(importRecord(contents)), replayRecord(importRecord(raw)));

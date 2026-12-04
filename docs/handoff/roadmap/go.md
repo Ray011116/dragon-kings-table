@@ -405,4 +405,4 @@ $weights = Join-Path $stage 'kata1-b6c96-s175395328-d26788732.txt.gz'
 pnpm exec tsx tests/variant-go-review.ui.ts src-tauri/target/debug/dragon-kings-table.exe $engineDir $weights
 ```
 
-TypeScript 静态检查及 20 项围棋专项已通过。Windows 原生冒烟准备使用官方 KataGo v1.18.1 Eigen AVX2 和 g170 b6c96 权重，沿用单手 128 visits、黑方视角。冒烟检查 360 像素宽断网 WebView2 的逐步浏览、额外请求数、返回、转试走及档案隔离，待统筹构建后执行。Android 真机和 macOS 未测。
+TypeScript 静态检查及 20 项围棋专项已通过。Windows 11 x64 集成调试版在 360 像素宽的断网 WebView2 用官方 KataGo v1.18.1 Eigen AVX2 和 g170 b6c96 权重实测，沿用单手 128 visits、黑方视角。逐手浏览和转试走均复用同一回应，验证未额外请求引擎。返回原谱、切手取消、已有棋谱及续局隔离通过。Android 真机和 macOS 未测。
