@@ -54,11 +54,14 @@ try {
   await move(live, "b2", "e2");
 
   await enterCpu();
+  assert.equal(await evaluate('document.querySelector(".xq-cpu-setup [data-xq-cpu-level]").value'), "standard");
   await action("start");
   assert.equal(await evaluate("document.documentElement.scrollWidth <= innerWidth"), true);
   assert.equal(await history(), 0);
   await move(cpu, "b2", "e2");
   await wait(async () => await history() === 2 && await source() === "对手 · 皮卡鱼", "real Pikafish plays Black");
+  const standard = formatIccs((await current())!.game.history.at(-1)!.move);
+  assert.equal((await current())?.difficulty, "standard");
   await action("save");
   await wait(async () => (await archive()).some(row => row.moves === 2 && !row.finished), "human-CPU archive");
   await action("back");
@@ -79,7 +82,31 @@ try {
   assert.equal(await history(), 2);
   assert.equal(await text(cpu + " .xq-status h2"), "轮到你");
   await action("new");
+  await evaluate('document.querySelector(".xq-cpu dialog [data-xq-cpu-level]").value = "beginner"');
+  await action("confirm");
+  await move(cpu, "b2", "e2");
+  await wait(async () => await history() === 2 && await source() === "对手 · 皮卡鱼", "real Pikafish beginner replies");
+  const beginner = formatIccs((await current())!.game.history.at(-1)!.move);
+  assert.notEqual(beginner, standard);
+  console.log(`Pikafish after b2e2: standard ${standard}, beginner ${beginner}`);
+  assert.equal((await current())?.difficulty, "beginner");
+  await action("undo");
+  assert.equal(await text(cpu + " .xq-status h2"), "等待继续电脑落子");
+  await action("back");
+  await enterCpu();
+  assert.equal((await current())?.difficulty, "beginner");
+  assert.match(await text(cpu + " .xq-round") ?? "", /入门/);
+  await action("continue");
+  await wait(async () => await history() === 2 && await source() === "对手 · 皮卡鱼", "resumed beginner replies");
+  assert.equal(formatIccs((await current())!.game.history.at(-1)!.move), beginner);
+  await action("new");
+  assert.equal(await evaluate('document.querySelector(".xq-cpu dialog [data-xq-cpu-level]").value'), "beginner");
+  await evaluate('document.querySelector(".xq-cpu dialog [data-xq-cpu-level]").value = "standard"');
+  await action("cancel");
+  assert.equal((await current())?.difficulty, "beginner");
+  await action("new");
   await evaluate(`document.querySelector(".xq-cpu dialog select").value = "black"`);
+  await evaluate('document.querySelector(".xq-cpu dialog [data-xq-cpu-level]").value = "standard"');
   await action("confirm");
   await wait(async () => await history() === 1 && await source() === "对手 · 皮卡鱼", "real Pikafish opens as Red");
   assert.equal((await current())?.human, "black");
@@ -104,7 +131,7 @@ try {
 
   const loop = "b0c2 b9c7 c2b0 c7b9 ";
   const repeated = restore(importRecord(loop + loop + "b0c2 b9c7 c2b0"))!;
-  const seed = saveCpu({ human: "black", game: repeated });
+  const seed = saveCpu({ human: "black", difficulty: "standard", game: repeated });
   await evaluate(`localStorage.setItem(${JSON.stringify(cpuStorageKey)}, ${JSON.stringify(seed)})`);
   await enterCpu();
   await move(cpu, "c7", "b9");

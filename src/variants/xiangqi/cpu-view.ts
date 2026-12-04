@@ -1,14 +1,18 @@
 import { invoke } from "@tauri-apps/api/core";
 import { RecordSlot } from "../record-slot";
 import { boardMarkup, createPoints, drawPoints, focusPoint } from "./board";
-import { cpuStorageKey, restoreCpu, saveCpu, type CpuMatch } from "./cpu";
+import { cpuDifficulties, cpuStorageKey, defaultCpuDifficulty, isCpuDifficulty, restoreCpu, saveCpu, type CpuMatch } from "./cpu";
 import { preferredCpu, searchCpu } from "./cpu-search";
 import { describeRecord, resultText, sideText } from "./record";
 import { XiangqiGame, inCheck, legalMoves, type Move, type Side } from "./rules";
 
 interface CpuOptions { onBack?: () => void }
 const queuePrefix = cpuStorageKey + ".pending.";
-const seats = '<label class="xq-practice-picker">执子<select><option value="red">执红 · 先行</option><option value="black">执黑 · 后行</option></select></label>';
+const settings = `<label class="xq-practice-picker">执子<select data-xq-cpu-seat>
+    <option value="red">执红 · 先行</option><option value="black">执黑 · 后行</option></select></label>
+  <label class="xq-practice-picker">难度<select data-xq-cpu-level>
+    ${Object.entries(cpuDifficulties).map(([value, label]) =>
+      `<option value="${value}"${value === defaultCpuDifficulty ? " selected" : ""}>${label}</option>`).join("")}</select></label>`;
 
 export function mountCpu(root: HTMLElement, { onBack }: CpuOptions = {}): () => void {
   const view = document.createElement("section");
@@ -21,7 +25,7 @@ export function mountCpu(root: HTMLElement, { onBack }: CpuOptions = {}): () => 
       ${boardMarkup(true)}
       <div class="xq-info">
         <p class="xq-hint" data-xq-cpu-source></p>
-        <div class="xq-cpu-setup">${seats}<button type="button" class="xq-command" data-xq-cpu="start">开始对弈</button></div>
+        <div class="xq-cpu-setup">${settings}<button type="button" class="xq-command" data-xq-cpu="start">开始对弈</button></div>
         <div class="xq-cpu-controls">
           <button type="button" class="xq-command" data-xq-cpu="undo" hidden>悔棋</button>
           <button type="button" class="xq-command" data-xq-cpu="continue" hidden>继续电脑落子</button>
@@ -34,7 +38,7 @@ export function mountCpu(root: HTMLElement, { onBack }: CpuOptions = {}): () => 
       </div>
     </div>
     <dialog class="xq-dialog" aria-label="重新开局">
-      <h2>重新开局？</h2><p>将覆盖当前人机续局。</p>${seats}
+      <h2>重新开局？</h2><p>将覆盖当前人机续局。</p>${settings}
       <div><button type="button" class="xq-command" data-xq-cpu="cancel" autofocus>取消</button>
         <button type="button" class="xq-command xq-primary" data-xq-cpu="confirm">覆盖并开局</button></div>
     </dialog>`;
@@ -43,6 +47,9 @@ export function mountCpu(root: HTMLElement, { onBack }: CpuOptions = {}): () => 
   const points = get(".xq-points");
   const cells = createPoints(points);
   const dialog = get<HTMLDialogElement>("dialog");
+  const setup = get(".xq-cpu-setup");
+  const seatField = (container: HTMLElement) => container.querySelector<HTMLSelectElement>("[data-xq-cpu-seat]")!;
+  const levelField = (container: HTMLElement) => container.querySelector<HTMLSelectElement>("[data-xq-cpu-level]")!;
   const initial = new XiangqiGame().position;
   let match: CpuMatch | null = null;
   let existing = false;
@@ -112,13 +119,14 @@ export function mountCpu(root: HTMLElement, { onBack }: CpuOptions = {}): () => 
       checked, last: match?.game.history.at(-1)?.move, selection: { point: selected, targets },
       cursor: humanTurn ? cursor : undefined,
     });
-    get(".xq-round").textContent = match ? "你执" + sideText(match.human) + " · " + match.game.history.length + " 手" : "红方先行";
+    get(".xq-round").textContent = match ? "你执" + sideText(match.human) + " · " +
+      cpuDifficulties[match.difficulty] + " · " + match.game.history.length + " 手" : "红方先行";
     get(".xq-status h2").textContent = ending ? resultText(ending) : !match ? "准备开始" :
       humanTurn ? "轮到你" + (checked ? " · 应将" : "") : match.waitAfterUndo ? "等待继续电脑落子" :
       pending ? "电脑思考中…" : paused ? "电脑已暂停" : "轮到电脑";
     get("[data-xq-cpu-source]").textContent = "对手 · " + source;
     get("[data-xq-cpu-note]").textContent = [note, archiveNote].filter(Boolean).join(" ");
-    get(".xq-cpu-setup").hidden = match !== null;
+    setup.hidden = match !== null;
     button("new").hidden = !match;
     button("undo").hidden = !match;
     button("undo").disabled = !match?.game.history.length;
@@ -148,7 +156,7 @@ export function mountCpu(root: HTMLElement, { onBack }: CpuOptions = {}): () => 
     if (!match) return false;
     const game = match.game.fork();
     if (!game.play(...move)) return false;
-    try { persist({ human: match.human, game }); }
+    try { persist({ ...match, game }); }
     catch { note = "保存人机对局失败，本手未提交。请重试。"; return false; }
     selected = null;
     return true;
@@ -168,7 +176,7 @@ export function mountCpu(root: HTMLElement, { onBack }: CpuOptions = {}): () => 
     pending = request;
     source = preferredCpu;
     render();
-    void searchCpu(current.game, request.signal).then(reply => {
+    void searchCpu(current.game, request.signal, current.difficulty).then(reply => {
       if (!reply || pending !== request || match !== current || !ready()) return;
       pending = null;
       source = reply.source;
@@ -185,7 +193,7 @@ export function mountCpu(root: HTMLElement, { onBack }: CpuOptions = {}): () => 
     const game = match.game.withoutLastMove();
     if (!game) return;
     try {
-      persist({ human: match.human, game, waitAfterUndo: game.position.turn !== match.human ? true : undefined });
+      persist({ ...match, game, waitAfterUndo: game.position.turn !== match.human ? true : undefined });
       cancel();
       cpuFailed = false;
       selected = null;
@@ -198,16 +206,18 @@ export function mountCpu(root: HTMLElement, { onBack }: CpuOptions = {}): () => 
 
   function continueCpu() {
     if (!match?.waitAfterUndo) return;
-    try { persist({ human: match.human, game: match.game }); }
+    try { persist({ ...match, waitAfterUndo: undefined }); }
     catch { note = "保存继续状态失败，请重试。"; }
     render();
     maybePlay();
   }
 
-  function start(seat: string) {
+  function start(container: HTMLElement) {
     cancel();
+    const human = seatField(container).value === "black" ? "black" : "red";
+    const level = levelField(container).value;
     try {
-      persist({ human: seat === "black" ? "black" : "red", game: new XiangqiGame() });
+      persist({ human, difficulty: isCpuDifficulty(level) ? level : defaultCpuDifficulty, game: new XiangqiGame() });
       cpuFailed = false;
       source = preferredCpu;
       selected = null;
@@ -215,6 +225,14 @@ export function mountCpu(root: HTMLElement, { onBack }: CpuOptions = {}): () => 
     } catch { note = "人机开局未保存。请重试。"; }
     render();
     maybePlay();
+  }
+
+  function confirmNewGame() {
+    cancel();
+    seatField(dialog).value = match?.human ?? seatField(setup).value;
+    levelField(dialog).value = match?.difficulty ?? levelField(setup).value;
+    dialog.showModal();
+    render();
   }
 
   async function saveRecord() {
@@ -250,11 +268,11 @@ export function mountCpu(root: HTMLElement, { onBack }: CpuOptions = {}): () => 
     switch (target.dataset.xqCpu) {
       case "back": onBack?.(); break;
       case "start":
-        if (!existing) { start(get<HTMLSelectElement>(".xq-cpu-setup select").value); break; }
         // A corrupted save still requires the same overwrite confirmation.
-        cancel(); dialog.showModal(); render(); break;
-      case "new": cancel(); dialog.showModal(); render(); break;
-      case "confirm": dialog.close(); start(dialog.querySelector("select")!.value); break;
+        if (existing) confirmNewGame(); else start(setup);
+        break;
+      case "new": confirmNewGame(); break;
+      case "confirm": dialog.close(); start(dialog); break;
       case "cancel": dialog.close(); break;
       case "undo": undo(); break;
       case "continue": continueCpu(); break;
