@@ -44,7 +44,7 @@ git diff --check
 
 成功记录只有日期与棋谱编号，原子写入本机 `games.sqlite` 的 `shogi_daily_public_game` 表。同一天重复写入保留先成功的记录，旧日期也无法覆盖较新记录。此表独立于棋谱与每日诘将棋的备份格式，旧版本可继续打开原存档。回滚时撤销此功能提交即可，测试与生产存档均可保留。
 
-Windows 实测用应用相同 User-Agent 从公开目录识别到 62 个合集、733 局，三页目录加一页命中的合集，解析出单局编号 `72686`。原站响应仅在内存用于验证。实际 SQLite 执行同日、较旧日和翌日写入验证通过。合成专项与既有每日题共 10 项通过，前端生产构建、Cargo 锁文件解析和差异检查通过。Windows 原生 IPC、系统浏览器跳转与实际导出导入仍待统筹复验，Android 与 macOS 也待测。
+Windows 实测用应用相同 User-Agent 从公开目录识别到 62 个合集、733 局，三页目录加一页命中的合集，解析出单局编号 `72686`。原站响应仅在内存用于验证。实际 SQLite 执行同日、较旧日和翌日写入验证通过。合成专项与既有每日题共 10 项通过。Android ARM64 真机验证了真实抽取、同日限制、重启、跨天保留和系统浏览器跳转。Windows 和 macOS 原生浏览器跳转与原站实际导出后导入待验。 [真机验收](../android.md#2026-12-05-四引擎真机回归)
 
 ```powershell
 pnpm exec tsx --test --test-concurrency=2 tests/daily-public-game.test.ts tests/daily.test.ts

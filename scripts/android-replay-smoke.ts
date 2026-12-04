@@ -161,9 +161,16 @@ try {
     if (!(await visible('[data-action="review-line"][data-variation=""]'))) await action("toggle-moves");
     await tap('[data-action="review-line"][data-variation=""]');
     assert.equal(await count('.review-moves [data-ply="4"]'), 1);
+    const activeBefore = await invoke<string[]>("active_games");
+    const cpuOccupied = activeBefore.some(raw => JSON.parse(raw).mode === "cpu");
     await action("review-continue");
-    await wait(() => visible("#review-continue-form"), "continue dialog");
+    if (cpuOccupied) {
+      await expectText("#choice", /已有一局未完的人机对弈/);
+    } else {
+      await wait(() => visible("#review-continue-form"), "continue dialog");
+    }
     await action("cancel-choice");
+    assert.deepEqual(await invoke<string[]>("active_games"), activeBefore);
     await action("review-back");
     const replay = new Replay(record);
     for (const data of [exportOriginalKifu(replay), exportOriginalCsa(replay)]) {

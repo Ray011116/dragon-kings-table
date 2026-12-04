@@ -137,6 +137,8 @@ foreach ($day in 10..21) { pnpm exec tsx $smoke $exe "2026-12-$day" }
 
 ### 起始座位专项
 
+2026-12-05 集成版通过 Windows WebView2 和 Android ARM64 真机。西家起局后 CPU 先行，切桌继续后座位仍为西家。真机同时验了取消覆盖、旧东家档、轮庄、东风与半庄的终场排名与复盘。 [真机验收](../android.md#2026-12-05-四引擎真机回归)
+
 Windows TypeScript 静态检查、座位／备份／旧档专项与 Chrome 六组竖屏检查通过。覆盖三个赛制四种座位、CPU 东家先行、东家旧档、v3 续局／归档复盘／备份校验、西家半庄的连庄换庄与跨南场、返回赛制后保留座位及取消不写原档。原生 Windows 冒烟已增加西家开局和重启，使用集成后的 Windows Tauri Debug 可执行文件和 WebView2 运行本节的 `windows-match-smoke.ts`。Windows 原生与 Android 真机待统筹。
 
 ```powershell

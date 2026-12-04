@@ -2,7 +2,7 @@
 
 ## 五桌版接手
 
-2026-12-04。换到 Mac 后从 GitHub 的 `main` 接手，以本页为入口。当前五桌版本为 `0.9.1`。Windows 和 Android 已验收五桌整包，受验构建提交为 `1b3ef83`。五桌版的 macOS 原生验收待执行，旧版 Universal 打包记录见本页下方。 [Windows 验收](windows.md) · [Android 真机验收](android.md)
+2026-12-05。换到 Mac 后从 GitHub 的 `main` 接手，以本页为入口。当前五桌版本为 `0.9.1`。Windows 和 Android 的构建提交与覆盖范围分别记录在平台文档。五桌版的 macOS 原生验收待执行，旧版 Universal 打包记录见本页下方。 [Windows 验收](windows.md) · [Android 真机验收](android.md)
 
 先准备 Xcode、Node.js、pnpm 和 Rust。已克隆仓库的 Mac 在仓库根目录执行以下命令。新机器先克隆仓库，再执行同一组命令。 [项目仓库](https://github.com/Ray011116/dragon-kings-table) · [macOS 构建说明](../../README.md#macos-development)
 
@@ -20,13 +20,13 @@ bash scripts/package-macos.sh
 ```
 
 1. 启动 Universal `.app`，验证五桌各自的对弈、练习、棋谱，以及切桌后的菜单和窗口标题。设置里切换中、日、英和默认棋桌，重启复查。先在 Apple Silicon 原生执行，具备条件时再记录 Intel 或 Rosetta 的结果。
-2. 将棋包自带 YaneuraOu MaterialLv1。首次运行后，在 `~/Library/Application Support/com.ray011116.dragon-kings-table/engines/` 配置适合 Mac 架构的 `stockfish`、`katago/katago` 和 `katago/model.txt.gz`、`pikafish/pikafish` 和 `pikafish/pikafish.nnue`。棋谱分析页会提示缺失文件的位置。分别验证人机应手、保存棋谱、打开复盘分析和试走。当前围棋人机为九路。 [Stockfish 项目配置](roadmap/chess.md) · [KataGo 项目配置](roadmap/go.md) · [Pikafish 项目配置](roadmap/xiangqi.md)
+2. 将棋包自带 YaneuraOu MaterialLv1。首次运行后，在 `~/Library/Application Support/com.ray011116.dragon-kings-table/engines/` 配置适合 Mac 架构的 `stockfish`、`katago/katago` 和 `katago/model.txt.gz`、`pikafish/pikafish` 和 `pikafish/pikafish.nnue`。棋谱分析页会提示缺失文件的位置。分别验证人机应手、保存棋谱、打开复盘分析和试走。围棋同屏、人机新局和重开均为 19 路，另测旧小盘续局和棋谱。 [Stockfish 项目配置](roadmap/chess.md) · [KataGo 项目配置](roadmap/go.md) · [Pikafish 项目配置](roadmap/xiangqi.md)
 3. 用隔离的测试数据验证旧棋谱、两种续局和备份恢复。换机时从设置的「本机档案」导出将棋与另外四桌的 JSON。围棋、国际象棋、中国象棋的独立人机续局仍在各自的 WebView 本机存储里，需要带走时先保存到棋谱，导入后可复盘。
 4. 记录实际构建提交、macOS 版本、运行架构、引擎和权重版本、通过项及待复测项。将新结果补到本页。
 
 ## 验收后的开发顺序
 
-Mac 先复验同屏与人机悔棋、棋谱试走撤回、三个入口的局势分析和下一手推荐，以及人机难度。围棋人机首开和重开要能选 9／13／19 路。将棋课程与关键手复练按主线计划推进，日本麻将的后续范围是每日何切和三家 CPU 对弈。 [最新产品计划](roadmap/table-product-plan.md#真机验收后的执行顺序) · [分桌路线图](roadmap/README.md) · [Android 交接](android.md)
+Mac 先复验同屏与人机悔棋、棋谱试走撤回、三个入口的局势分析和下一手推荐，以及人机难度。将棋「今日一局」验收手动抽取、同日上限、重启保留和系统浏览器打开原站，随后用官方单局导出文件测试 App 导入。日麻验收三种赛制和自选座位。剩余的将棋、围棋教学和关键手复练按首版范围推进。 [首版收尾计划](roadmap/table-product-plan.md#2026-12-05-首版收尾范围) · [分桌路线图](roadmap/README.md) · [Android 交接](android.md)
 
 ## 历史验证
 

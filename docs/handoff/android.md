@@ -1,10 +1,24 @@
 # Android 验证交接
 
+## 2026-12-05 四引擎真机回归
+
+荣耀 PNM-AN10，Android 17、ARM64、4 KiB 页，原生 WebView 竖屏视口为 360 × 806。使用提交 `241e3f3` 构建独立 Debug 包 `com.ray011116.dragon_kings_table.dec05qa`，应用名为「竜王の卓」。签名已核对。正常安装的应用 ID 和存档均未写入。
+
+- **将棋。** 从真实在线目录手动抽取一局，核对同日限制、重启、跨天未抽时保留，以及系统浏览器收到对应单局链接。KIF、CSA 使用本机样本验证导入。YaneuraOu 断网完成六手整局分析，进后台后暂停，回来继续。曲线标出第 3 手，可从落子前续弈。回到原谱和重新进棋谱库后，报告与原谱均可读。
+- **围棋。** 19 路人机通过标准与入门难度，KataGo 实战与复盘返回目差、胜率及合法推荐。旧 9 路 SGF 可打开、分析、选边对 CPU 试走并恢复整局报告。同屏停着、标死子与悔棋通过。
+- **国际象棋和中国象棋。** Stockfish 和皮卡鱼验证人机应手、同屏与人机分析和推荐。棋谱复盘、选边试走、悔棋及既有导入通过。另测国际象棋翻转棋盘与当前 FEN，以及中国象棋编号 ICCS 和红黑方走法比较。
+- **日本麻将。** 验证东一局、东风、半庄、西家开局由 CPU 先行动、取消覆盖、切桌回来恢复牌局、轮庄、终场排名与两种赛制归档读取。
+- **离线练习。** 覆盖将棋诘题与全套教学（含中飞车、三间飞车）、围棋征子与引征、中国象棋和国际象棋基础练习，以及日麻原有练习入口。
+
+隔离制品为 `src-tauri/target/p7/Dragon-Kings-Table_Android_ARM64_four-engines-dec05qa-241e3f3-debug.apk`，SHA-256 为 `5c2c27ca3375385856d741c916ede5975fec7438cd88342c71e25fb6c97295df`。用 `scripts/android-shogi-public-game-smoke.ts`、`scripts/shogi-game-analysis-android-smoke.ts --native`、`scripts/android-engine-play-smoke.ts`、`scripts/android-replay-smoke.ts`、`scripts/android-local-play-smoke.ts`、`scripts/android-practice-smoke.ts` 和 `scripts/android-mahjong-match-smoke.ts` 复验。各脚本前三个位置参数均为 ADB 路径、设备序列号和 QA 应用 ID，额外开关放最后。
+
+发版待验为正常应用 ID 的覆盖升级、16 KiB 页设备兼容、长局资源及高字号布局。ShogiGame 原站实际导出文件后再导入，以及五桌 macOS 原生验收仍待执行。
+
 ## 将棋整局分析模拟器回归
 
 2026-12-04，`c59aa40` 的隔离标准测试包在 Android 17 模拟器上通过新回归。断网由内置 Worker 分析六手，在第二手后切到后台，返回后完成。第 3 手仍跳到落子前并可续弈。回到原谱后再回列表、重新打开同一个棋谱，评分曲线和六条评分全部保留。
 
-隔离包的应用 ID 为 `com.ray011116.dragon_kings_table.replayqa`，位于 `src-tauri/target/p7/Dragon-Kings-Table_Android_ARM64_standard-replayqa-c59aa40-debug.apk`，SHA-256 为 `98bac99cc762b90a5d1450a2f055ef33aa39009999d4415f93d478c1bf67f3ac`。包签名验证通过。源工作树的正常应用 ID 与普通 APK 已恢复为测试前状态。实体手机仍待统一验收。
+隔离包的应用 ID 为 `com.ray011116.dragon_kings_table.replayqa`，位于 `src-tauri/target/p7/Dragon-Kings-Table_Android_ARM64_standard-replayqa-c59aa40-debug.apk`，SHA-256 为 `98bac99cc762b90a5d1450a2f055ef33aa39009999d4415f93d478c1bf67f3ac`。包签名验证通过。源工作树的正常应用 ID 与普通 APK 已恢复为测试前状态。更新构建的原生引擎真机结果见上节。
 
 2026-12-04，Android 17 x86_64 模拟器以 ARM64 转译运行 `14675de` 的标准 Debug APK，使用离线 Worker。测试整局六手，第一手后切后台暂停，回前台续完。核对先手视角曲线、关键手跳转、选第 3 手在落子前续弈、保留前两手作为规则历史，以及返回后报告和原谱仍在。五桌基础导航、三种语言及离线人机也通过。实体 ARM64 的新构建、原生整局分析和长局资源统一待验。 [整局分析回归](../../scripts/shogi-game-analysis-android-smoke.ts)
 

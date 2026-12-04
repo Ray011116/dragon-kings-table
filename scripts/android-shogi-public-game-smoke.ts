@@ -21,6 +21,21 @@ const saved = (app: Awaited<ReturnType<typeof openAndroidTest>>) =>
   app.invoke<DrawnGame | null>("read_daily_public_game");
 
 let app = await openAndroidTest(adb, serial, pkg, activity);
+if (process.argv.includes("--verify-link")) {
+  try {
+    await selected(app);
+    const previous = await saved(app);
+    assert(previous, "Draw a game before testing the source link.");
+    await app.tap(source);
+    const url = "https://shogigame.org/kifu/" + previous.id;
+    await wait(() => app.adb("shell", "dumpsys", "activity", "activities").includes(url),
+      "system browser receives the drawn game's URL");
+    console.log("PASS Android opens the saved game in the system browser");
+  } finally {
+    app.close();
+  }
+  process.exit(0);
+}
 let game: DrawnGame;
 try {
   await selected(app);

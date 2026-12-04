@@ -9,7 +9,7 @@ assert(adb && serial && pkg, "Pass adb, device serial and the disposable QA pack
 const activity = "com.ray011116.dragon_kings_table.MainActivity";
 const savedKey = "dragon-kings-table.variant.mahjong";
 const app = await openAndroidTest(adb, serial, pkg, activity);
-const { desk, tap, visible, expectText, evaluate, key } = app;
+const { desk, tap, visible, expectText, evaluate, invoke, key } = app;
 const cmd = (name: string) => tap(`[data-mj="${name}"]`);
 const save = () => evaluate<string | null>(`localStorage.getItem("${savedKey}")`);
 const match = <T>(read: (state: Record<string, unknown>) => T) => wait(async () => {
@@ -44,10 +44,14 @@ async function load(mode: "east" | "south", hands: number) {
 try {
   await app.offline();
   await play();
-  const existing = await visible('[data-mj="new"]');
-  if (existing) await cmd("new");
-  await cmd("start:east-one");
-  if (existing) await cmd("confirm-start");
+  await wait(() => visible('[data-mj="new"], [data-mj="start:east-one"]'), "Mahjong save has loaded");
+  if (await visible('[data-mj="new"]')) {
+    await cmd("new");
+    await cmd("start:east-one");
+    await cmd("confirm-start");
+  } else {
+    await cmd("start:east-one");
+  }
   await match(state => state.version === 1);
   await cmd("new");
   const original = await save();
@@ -77,16 +81,24 @@ try {
   const continued = await save();
   await desk("mahjong");
   await tap('main [data-action="desk-resume"]');
+  await cmd("resume");
   assert(continued);
-  assert.deepEqual(JSON.parse((await save())!).hands, JSON.parse(continued).hands);
+  const resumedTurns = JSON.parse((await save())!).hands[1].turns;
+  const previousTurns = JSON.parse(continued).hands[1].turns;
+  assert.deepEqual(resumedTurns.slice(0, previousTurns.length), previousTurns);
 
   for (const [mode, hands, label] of [["east",4,/东风局复盘/], ["south",8,/半庄.*复盘/]] as const) {
     await load(mode, hands);
     await cmd("advance-hand");
     await match(state => state.finished === true);
     await expectText('[aria-label="终场排名"] h2', /终场排名/);
+    const title = mode === "east" ? "东风局" : "南风局（半庄）";
+    const archived = await wait(async () => {
+      const rows = await invoke<{ id: number; title: string }[]>("list_table_records", { variant:"mahjong" });
+      return rows.find(row => row.title === title);
+    }, title + " archived");
     await tap('[data-record-tool="library"]');
-    await tap("[data-table-open]");
+    await tap(`[data-table-open="${archived.id}"]`);
     await expectText(".mj-header h1", label);
     await expectText(".mj-replay-state", /决策前/);
     await tap('[data-mj-replay="reveal"]');
@@ -118,6 +130,7 @@ try {
   const westSave = await save();
   await desk("mahjong");
   await tap('main [data-action="desk-resume"]');
+  await cmd("resume");
   await expectText(".mj-seat-0 .mj-seat-head", /西家你/);
   assert.equal(JSON.parse((await save())!).initialSeat, JSON.parse(westSave!).initialSeat);
   console.log("PASS Mahjong formats, West-seat opening, save retention, dealer rotation, CPU turn, ranking and both archived replays");

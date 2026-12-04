@@ -9,7 +9,7 @@ import { iccsPoint } from "../src/variants/xiangqi/record";
 import { legalMoves } from "../src/variants/xiangqi/rules";
 import { connectToApp, openPort, wait } from "./windows-app-test";
 
-const [adbPath, serial, packageName] = process.argv.slice(2);
+const [adbPath, serial, packageName, activity = "com.ray011116.dragon_kings_table.MainActivity"] = process.argv.slice(2);
 assert(adbPath && serial && packageName, "Pass adb, a native ARM64 device serial, and the fresh test package.");
 const adb = (...args: string[]) => execFileSync(adbPath, ["-s", serial, ...args], {
   encoding: "utf8", timeout: 15_000, windowsHide: true,
@@ -19,7 +19,7 @@ const port = await openPort();
 let connected: Awaited<ReturnType<typeof connectToApp>> | undefined;
 try {
   adb("shell", "am", "force-stop", packageName);
-  adb("shell", "am", "start", "-n", packageName + "/.MainActivity");
+  adb("shell", "am", "start", "-n", packageName + "/" + activity);
   const pid = await wait(async () => {
     try { return adb("shell", "pidof", packageName).split(/\s+/)[0]; }
     catch { return undefined; }

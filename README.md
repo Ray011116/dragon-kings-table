@@ -1,6 +1,6 @@
 # Dragon King’s Table · 竜王の卓
 
-An offline board game app for shogi, Go, chess, xiangqi and riichi mahjong. The app targets Windows, Android and macOS.
+A board game app for shogi, Go, chess, xiangqi and riichi mahjong, with offline play. The app targets Windows, Android and macOS.
 
 See the [platform handoff](docs/handoff/README.md) for the latest verification results and follow-up checks.
 When switching to a Mac, start with the [macOS handoff](docs/handoff/macos.md).
@@ -12,12 +12,14 @@ Use the table name in the desktop sidebar or the phone’s top bar to switch gam
 | Table | Play | Practice |
 | --- | --- | --- |
 | Shogi | Local two-player and CPU | Tsume, daily puzzles, endgames, rules, tactics, castles, openings and middlegame decisions |
-| Go | Local and CPU play on 9×9, 13×13 and 19×19 | Liberties, captures, eyes, ko, passing and dead-stone confirmation |
+| Go | Local and CPU play on 19×19, with support for existing smaller-board games and records | Liberties, captures, eyes, ko, passing, dead-stone confirmation and ladders |
 | Chess | Local two-player and CPU | Checkmate and endgame exercises, castling, en passant and promotion |
 | Xiangqi | Local two-player and CPU | Daily mates, checks and endgames, and interactive beginner rules |
-| Riichi mahjong | East 1, an East match, or an East–South half game against three local CPUs | Offline discard and call exercises, and beginner rules |
+| Riichi mahjong | East 1, an East match, or an East–South half game against three local CPUs, with a choice of starting seat | Offline discard and call exercises, and beginner rules |
 
 Shogi, Go, chess and xiangqi offer single-move undo in local and CPU play. If undo returns to the computer's turn, resume explicitly. Each of the four tables offers CPU difficulty settings.
+
+Shogi's **今日一局** draws from ShogiGame's public directory when you click, with one successful draw per device per local day. The previous selection stays visible until the next successful draw. Open the game on ShogiGame to export its KIF or CSA file for local replay. [Public game directory](https://shogigame.org/collections)
 
 Use **保存本局棋谱** for an in-progress snapshot and **本桌棋谱** to replay local records. Completed games are archived automatically. The library accepts PGN or FEN for chess, a documented SGF mainline subset for Go, and ICCS moves with optional turn numbers and line comments for xiangqi. Saved chess and xiangqi games can be exported as PGN and ICCS files. Riichi replays show the human player's information at each decision. Shogi, Go, chess and xiangqi let you choose either side against a computer from a replay position. In Go, you can also choose a side after previewing a KataGo variation. [Library and review handoff](docs/handoff/roadmap/library-and-review.md)
 

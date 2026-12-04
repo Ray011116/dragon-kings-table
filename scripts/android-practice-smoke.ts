@@ -18,7 +18,7 @@ const [adb, serial, pkg] = process.argv.slice(2);
 assert(adb && serial && pkg, "Pass adb, device serial and the disposable QA package.");
 const online = process.argv.includes("--published-daily");
 const app = await openAndroidTest(adb, serial, pkg, "com.ray011116.dragon_kings_table.MainActivity");
-const { tap, desk, invoke, input, expectText, text, visible, page, key } = app;
+const { tap, desk, invoke, input, expectText, text, visible, page, key, count } = app;
 const action = (id: string) => tap(`[data-action="${id}"]`);
 const failures: string[] = [];
 async function check(label: string, run: () => Promise<void>) {
@@ -92,6 +92,7 @@ async function verifyOfflinePractice() {
     await invoke("fill_daily_challenges", { date:daily.date, candidates:[daily] });
     await open("shogi", "daily");
     await tap('[data-action="daily-start"][data-id="shogigame-android-qa-daily"]');
+    if ((await text(".training-detail"))?.includes("已完成")) await action("training-retry");
     await shogiMove(position, right);
     await expectText(".training-detail", /解出|完成|答对|将死/);
   });
@@ -130,6 +131,28 @@ async function verifyOfflinePractice() {
       await expectText("[data-go-lesson-feedback]", [/找到了/, /整串提走/, /两个真眼/, /是假眼/, /回提成功/, /死子确认/][index]!);
       await tap('[data-go-cmd="retry-lesson"]');
     }
+  });
+
+  await check("Go ladder and ladder breaker", async () => {
+    const point = (index: number) => tap(`[data-go-lesson-board] [data-go-point="${index}"]`);
+    const command = (name: string) => tap(`[data-go-cmd="${name}"]`);
+    const feedback = "[data-go-lesson-feedback]";
+    await input("[data-go-lesson]", "10");
+    await point(40);
+    await expectText(feedback, /先堵住下边/);
+    await command("retry-lesson");
+    await point(48);
+    await command("show-lesson-move");
+    await point(41);
+    for (let step = 0; step < 13; step++) await command("show-lesson-move");
+    await point(80);
+    assert.equal(await count("[data-go-lesson-board] .go-stone.go-c2"), 0);
+
+    await command("next-lesson");
+    await point(48);
+    for (let step = 0; step < 10; step++) await command("show-lesson-move");
+    await point(69);
+    await expectText(feedback, /三口气/);
   });
 
   await check("Chess rules and tactics, hint, answer, retry and promotion", async () => {
