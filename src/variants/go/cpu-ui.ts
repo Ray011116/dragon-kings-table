@@ -3,10 +3,10 @@ import { android } from "../../platform";
 import { playBasic, selectGoCpu } from "./basic-cpu";
 import { boardHtml, button, counts, moveBoardFocus, stats, toggleZoom } from "./board-ui";
 import { advanceCpuMatch, cpuDifficultyNames, createCpuOpponent, createKataGoPlayer, goCpuStorageKey, isCpuTurn,
-  newCpuMatch, restoreCpuMatch, saveCpuMatch, type CpuDifficulty, type CpuMatch } from "./cpu";
+  newCpuMatch, restoreCpuMatch, saveCpuMatch, undoCpuMatch, type CpuDifficulty, type CpuMatch } from "./cpu";
 import { describeRecord, gameResult, names } from "./record";
 import { coordinateOf } from "./review-analysis";
-import { black, createGame, saveGame, score, sizes, white, type Action, type Color, type Size } from "./rules";
+import { black, canUndoTurn, createGame, saveGame, score, sizes, white, type Action, type Color, type Size } from "./rules";
 
 export interface GoCpuOptions {
   onBack?: () => void;
@@ -124,16 +124,20 @@ export function mountCpu(root: HTMLElement, options: GoCpuOptions = {}): () => v
     let actions = button("start-cpu", "开始对弈", true);
     if (match) {
       heading = review ? "确认死子" : game.phase !== "play" ? gameResult(game, evaluated) :
+        match.paused ? "电脑落子已暂停" :
         computer ? (state.status === "thinking" ? "电脑思考中…" : "轮到电脑") : `轮到你 · ${names[match.human]}`;
       description = `你执${match.human === black ? "黑" : "白"}。 ` +
-        (review ? "双方已停着。请标记死子后确认数子，电脑不独立判定死活。" :
+        (match.paused ? "轮到电脑。请选择继续对弈。" :
+          review ? "双方已停着。请标记死子后确认数子，电脑不独立判定死活。" :
           game.phase === "play" && game.passes ? `${names[game.turn === black ? white : black]}已停着。` :
           game.phase === "play" && game.last !== null ? "上一手 " + coordinateOf(game.last, game.size) + "。" : "") +
         " 黑贴 3¾ 子（白贴 7.5 目）。";
       actions = review ? button("score-cpu", "确认数子", true) :
         game.phase !== "play" ? "" :
+        match.paused ? button("continue-cpu", "继续对弈", true) :
         computer ? (state.status === "error" ? button("retry-cpu", "重试电脑落子", true) : "") :
         button("pass-cpu", "停着") + button("resign-cpu", "认输");
+      if (canUndoTurn(game)) actions += button("undo-cpu", "悔棋一手");
       actions += button("save-cpu", saving ? "正在保存…" : "保存人机棋谱") + button("new-cpu", "重新开局");
     }
     controls.innerHTML = `<div class="go-status" role="status"><h2>${heading}</h2><p>${description}</p></div>
@@ -151,6 +155,29 @@ export function mountCpu(root: HTMLElement, options: GoCpuOptions = {}): () => v
     try { persist(advanceCpuMatch(match, ...actions)); }
     catch (error) { message = error instanceof Error ? error.message : String(error); }
     render();
+    maybePlay();
+  }
+  function undo() {
+    const previous = match && undoCpuMatch(match);
+    if (!previous) return;
+    try {
+      persist(previous);
+      opponent.reset();
+      cursor = previous.game.last ?? center(previous.game.size);
+      message = "已撤回一手。";
+    } catch (error) {
+      message = error instanceof Error ? error.message : String(error);
+    }
+    render();
+  }
+  function continuePlay() {
+    if (!match?.paused) return;
+    try { persist({ ...match, paused: false }); }
+    catch (error) {
+      message = error instanceof Error ? error.message : String(error);
+      render();
+      return;
+    }
     maybePlay();
   }
   function start({ human, size, difficulty }: Setup) {
@@ -216,6 +243,8 @@ export function mountCpu(root: HTMLElement, options: GoCpuOptions = {}): () => v
         break;
       }
       case "accept-resign": dialog.close(); act({ type: "resign" }); break;
+      case "undo-cpu": undo(); break;
+      case "continue-cpu": continuePlay(); break;
       case "pass-cpu": act({ type: "pass" }); break;
       case "score-cpu": act({ type: "confirm", color: black }, { type: "confirm", color: white }); break;
       case "retry-cpu": message = ""; opponent.reset(); maybePlay(); break;

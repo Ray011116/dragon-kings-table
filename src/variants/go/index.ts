@@ -4,7 +4,7 @@ import { boardHtml, button, counts, moveBoardFocus, stats, toggleZoom } from "./
 import { mountLessons } from "./lesson-ui";
 import { mountCpu } from "./cpu-ui";
 import {
-  applyAction, black, createGame, other, restoreGame, saveGame, score, sizes, white,
+  applyAction, black, canUndoTurn, createGame, other, restoreGame, saveGame, score, sizes, undoLastTurn, white,
   type Action, type Game, type Size,
 } from "./rules";
 import { gameResult, isFinished, names, replayRecord } from "./record";
@@ -90,6 +90,7 @@ export function mount(root: HTMLElement, slot: Slot): () => void {
         description = game.phase === "scored" ? "双方已确认死子，数子完毕。" : `${names[game.turn]}认输，对局结束。`;
         actions = "";
       }
+      if (canUndoTurn(game)) actions += button("undo", "悔棋一手");
     }
     controls.innerHTML = `<div class="go-status" role="status"><h2>${game?.phase === "play" ? `<i class="go-turn go-c${game.turn}"></i>` : ""}${heading}</h2>
       <p>${description}</p></div>
@@ -134,6 +135,15 @@ export function mount(root: HTMLElement, slot: Slot): () => void {
     const error = applyAction(game, action);
     if (error) { showMessage(error); return; }
     if (!persist(game)) game = restoreGame(stored!);
+    render();
+  }
+  function undo() {
+    const previous = game && undoLastTurn(game);
+    if (!previous) return;
+    if (persist(previous)) {
+      cursor = previous.last ?? Math.floor(previous.size * previous.size / 2);
+      message = "已撤回一手。";
+    }
     render();
   }
   let closeLessons: (() => void) | undefined;
@@ -182,6 +192,7 @@ export function mount(root: HTMLElement, slot: Slot): () => void {
         break;
       }
       case "accept-resign": dialog.close(); act({ type: "resign" }); break;
+      case "undo": undo(); break;
       case "pass": case "resume": act({ type: target.dataset.goCmd }); break;
       case "agree-1": case "agree-2": act({ type: "confirm", color: target.dataset.goCmd === "agree-1" ? black : white }); break;
       case "zoom": toggleZoom(view, target); break;

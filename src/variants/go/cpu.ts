@@ -1,18 +1,18 @@
 import { readReviewResult, searchInput } from "./review-analysis";
-import { applyAction, black, createGame, restoreGame, saveGame, white, type Action, type Color, type Game, type Size } from "./rules";
+import { applyAction, black, createGame, restoreGame, saveGame, undoLastTurn, white, type Action, type Color, type Game, type Size } from "./rules";
 
 export const goCpuStorageKey = "dragon-kings-table.variant.go.cpu";
 
 export const cpuDifficultyNames = { beginner: "入门", standard: "标准" } as const;
 export type CpuDifficulty = keyof typeof cpuDifficultyNames;
-export interface CpuMatch { id: string; human: Color; difficulty: CpuDifficulty; game: Game }
+export interface CpuMatch { id: string; human: Color; difficulty: CpuDifficulty; game: Game; paused: boolean }
 
 export function newCpuMatch(human: Color, size: Size = 9, difficulty: CpuDifficulty = "standard"): CpuMatch {
-  return { id: crypto.randomUUID(), human, difficulty, game: createGame(size) };
+  return { id: crypto.randomUUID(), human, difficulty, game: createGame(size), paused: false };
 }
 
-export function saveCpuMatch({ id, human, difficulty, game }: CpuMatch): string {
-  return JSON.stringify({ version: 2, id, human, difficulty, game: saveGame(game) });
+export function saveCpuMatch({ id, human, difficulty, game, paused }: CpuMatch): string {
+  return JSON.stringify({ version: 2, id, human, difficulty, game: saveGame(game), paused });
 }
 
 export function restoreCpuMatch(raw: string): CpuMatch | null {
@@ -24,7 +24,9 @@ export function restoreCpuMatch(raw: string): CpuMatch | null {
     if (!game || (data.version === 1 && game.size !== 9)) return null;
     const difficulty = data.version === 1 ? "standard" : data.difficulty;
     if (difficulty !== "standard" && difficulty !== "beginner") return null;
-    return { id: data.id, human: data.human, difficulty, game };
+    const paused = data.version === 1 || data.paused === undefined ? false : data.paused;
+    if (typeof paused !== "boolean" || (paused && (game.phase !== "play" || game.turn === data.human))) return null;
+    return { id: data.id, human: data.human, difficulty, game, paused };
   } catch {
     return null;
   }
@@ -97,7 +99,7 @@ export function createCpuOpponent(options: {
 
   async function play() {
     const original = match();
-    if (!original || !isCpuTurn(original) || state.status !== "idle") return;
+    if (!original || original.paused || !isCpuTurn(original) || state.status !== "idle") return;
     const { id, game: { moves, turn } } = original;
     const requestId = nextId();
     const request = pending = new AbortController();
@@ -134,5 +136,10 @@ export function advanceCpuMatch(match: CpuMatch, ...actions: Action[]): CpuMatch
     const error = applyAction(game, action);
     if (error) throw new Error(error);
   }
-  return { ...match, game };
+  return { ...match, game, paused: false };
+}
+
+export function undoCpuMatch(match: CpuMatch): CpuMatch | null {
+  const game = undoLastTurn(match.game);
+  return game ? { ...match, game, paused: game.phase === "play" && game.turn !== match.human } : null;
 }
