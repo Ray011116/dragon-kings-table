@@ -2,13 +2,34 @@
 
 ## 每日何切
 
-- 从「国士之桌 → 练习 → 每日何切」或人机桌内打开。六道原创题按设备本地日期每天轮换，进入后保留题面直至退出。同一天重新打开仍是同一道，断网可答，可重做。不需要下载外部题库。
+- 从「国士之桌 → 练习 → 每日何切」或人机桌内打开。设备本地日期 2026-12-09 及以前沿用原六题映射，12-10 起按十二道原创题循环，先出六道新题，再出原六题。进入后保留题面直至退出，同一天重新打开仍是同一道。断网可答，可重做，答题进度仅保留在当前练习。
 - 点一张手牌弃出后，按向听数、可见有效张数排序。并列首选均被接受。展示进张牌和各牌未见张数，未见张数是按公开信息计算的上限。牌局中打开练习会暂停电脑，返回续弈。
-- Windows x64 在 360 像素断网 WebView2 验证了练习页入口、桌内入口、揭晓、重做、原局恢复与既有 SQLite 牌谱。专项覆盖日期轮换、跨年、夏令时、题面合法性和全部可答弃牌。Android 真机和 macOS 待测。
+- 每题验证了门前十四张、合法弃牌全集和可见牌每种最多四张。对每种弃牌用 majiang-core 1.4.1 逐种尝试未见牌，核对向听、有效牌种和未见张数，并断言下表的全部首选。另验日期切换、跨年、夏令时及四张已见的牌不记入有效张。与麻将和备份相关的专项共 65 项通过；全仓 305 项通过、4 项按条件跳过，前端构建通过。
+- Windows x64 Tauri Debug 原生构建通过。360 像素断网 WebView2 用模拟本地日期复跑了旧日期 12-04 及 12-10 至 12-21 的整轮题目，验证两个入口、逐一接受全部并列首选、重做、同日重开题面一致、退出续弈与读取原有 SQLite 棋谱。日期模拟只作用于测试应用。此轮 Android 真机、macOS 和 Windows 安装包待测。
+
+| 首轮日期 | 局面重点 | 牌效首选 | 向听 | 有效张 |
+| --- | --- | --- | ---: | ---: |
+| 12-10 | 两面与边张，边张所缺牌四张已见 | 东 | 1 | 20 |
+| 12-11 | 五连形与两组边张 | 一筒、二筒、八筒、九筒 | 1 | 11 |
+| 12-12 | 暗刻保留两面听 | 发 | 0 | 6 |
+| 12-13 | 五连形转听，两种进张的剩余张数不同 | 南 | 0 | 3 |
+| 12-14 | 五对子，比较单张成为对子的机会 | 白 | 1 | 8 |
+| 12-15 | 国士无双单骑 | 四索 | 0 | 3 |
+| 12-16 | 两面听，牌河各扣一张 | 一筒 | 0 | 6 |
+| 12-17 | 两组搭子保留进张 | 中 | 1 | 27 |
+| 12-18 | 七对子两种单骑并列 | 东、南 | 0 | 3 |
+| 12-19 | 复合搭子与可见进张 | 南 | 2 | 47 |
+| 12-20 | 牌河打破弃牌并列 | 九筒 | 2 | 49 |
+| 12-21 | 对子和顺子争用同一张牌，三种弃牌并列 | 三筒、六筒、七索 | 1 | 5 |
 
 ```powershell
-pnpm exec tsx --test tests/variant-mahjong-daily.test.ts
-pnpm exec tsx scripts/analysis/mahjong/windows-daily-practice-smoke.ts src-tauri/target/debug/dragon-kings-table.exe
+pnpm exec tsx --test tests/variant-mahjong-daily.test.ts tests/variant-mahjong.test.ts tests/variant-backup-format.test.ts
+pnpm test
+pnpm tauri build --debug --no-bundle
+$smoke = 'scripts/analysis/mahjong/windows-daily-practice-smoke.ts'
+$exe = 'src-tauri/target/debug/dragon-kings-table.exe'
+pnpm exec tsx $smoke $exe 2026-12-04
+foreach ($day in 10..21) { pnpm exec tsx $smoke $exe "2026-12-$day" }
 ```
 
 ## 东一局、东风局与半庄

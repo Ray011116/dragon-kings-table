@@ -3,16 +3,20 @@ import { test } from 'node:test';
 import { createDailyPractice, dailyDiscardPuzzle } from '../src/variants/mahjong/daily-practice';
 import { practiceAnswer, practiceDiscards, practicePuzzles } from '../src/variants/mahjong/practice';
 import { concealed } from '../src/variants/mahjong/round';
-import { Shoupai } from '../src/variants/mahjong/vendor/core.js';
+import { Shoupai, xiangting } from '../src/variants/mahjong/vendor/core.js';
 
 const december = (day: number, hour = 12) => new Date(2026, 11, day, hour);
+const legacyHands = [
+  'm123456p789s23z11p1', 'm12378p456s12378z7', 'm112233p4488s66z12',
+  'm23456p2234s4578z2', 'm1248p234569s345m6', 'm33456p33456s337s7',
+];
 
 test('mahjong daily discard rotates by local calendar day across midnight and month boundaries', () => {
   const first = dailyDiscardPuzzle(december(4));
   assert.deepEqual(dailyDiscardPuzzle(december(4, 0)), first);
   assert.deepEqual(dailyDiscardPuzzle(december(4, 23)), first);
   assert.notEqual(dailyDiscardPuzzle(december(5, 0)).puzzle, first.puzzle);
-  assert.equal(dailyDiscardPuzzle(december(10)).puzzle, first.puzzle);
+  assert.equal(dailyDiscardPuzzle(december(16)).puzzle, first.puzzle);
   assert.equal(dailyDiscardPuzzle(december(3)).puzzle, dailyDiscardPuzzle(december(9)).puzzle);
   assert.deepEqual(dailyDiscardPuzzle(new Date(2027, 0, 1, 0)), dailyDiscardPuzzle(december(32)));
   assert.equal(dailyDiscardPuzzle(december(32)).dateLabel, '2027-01-01');
@@ -26,10 +30,43 @@ test('mahjong daily discard rotates by local calendar day across midnight and mo
   assert.throws(() => dailyDiscardPuzzle(new Date(NaN)), RangeError);
 });
 
-test('each original daily puzzle is a legal closed hand with visible counts and a discard result', () => {
-  const puzzles = Array.from({length:6}, (_, i) => dailyDiscardPuzzle(december(4 + i)).puzzle);
-  assert.equal(new Set(puzzles.map(puzzle => puzzle.ownHand)).size, 6);
-  for (const puzzle of puzzles) {
+test('historical dates keep the six legacy positions and the expansion rotates twelve distinct hands', () => {
+  for (let day = -100; day < 10; day++) {
+    const legacyIndex = ((day - 4) % 6 + 6) % 6;
+    assert.equal(dailyDiscardPuzzle(december(day)).puzzle.ownHand, legacyHands[legacyIndex]);
+  }
+  const pool = Array.from({length:12}, (_, i) => dailyDiscardPuzzle(december(10 + i)).puzzle);
+  assert.equal(new Set(pool.map(puzzle => puzzle.ownHand)).size, 12);
+  assert.deepEqual(pool.slice(6).map(puzzle => puzzle.ownHand), legacyHands);
+  assert.notEqual(dailyDiscardPuzzle(december(9, 23)).puzzle, pool[0]);
+  for (const [index, puzzle] of pool.entries()) {
+    assert.equal(dailyDiscardPuzzle(december(10 + index, 0)).puzzle, puzzle);
+    assert.equal(dailyDiscardPuzzle(december(10 + index, 23)).puzzle, puzzle);
+    assert.equal(dailyDiscardPuzzle(december(22 + index)).puzzle, puzzle);
+  }
+});
+
+const ruleChecks = [
+  [10, ['z1'], 1, 20],
+  [11, ['p1', 'p2', 'p8', 'p9'], 1, 11],
+  [12, ['z6'], 0, 6],
+  [13, ['z2'], 0, 3],
+  [14, ['z5'], 1, 8],
+  [15, ['s4'], 0, 3],
+  [16, ['p1'], 0, 6],
+  [17, ['z7'], 1, 27],
+  [18, ['z1', 'z2'], 0, 3],
+  [19, ['z2'], 2, 47],
+  [20, ['p9'], 2, 49],
+  [21, ['p3', 'p6', 's7'], 1, 5],
+] as const;
+
+const tileKinds = Array.from('mpsz').flatMap(suit =>
+  Array.from({length:suit === 'z' ? 7 : 9}, (_, index) => suit + (index + 1)));
+
+for (const [day, best, shanten, copies] of ruleChecks) {
+  test(`daily discard 2026-12-${day} checks every legal discard and all effective tile kinds`, () => {
+    const {puzzle} = dailyDiscardPuzzle(december(day));
     assert.ok(!practicePuzzles.some(practice => practice.ownHand === puzzle.ownHand));
     const hand = Shoupai.fromString(puzzle.ownHand);
     const tiles = concealed(hand);
@@ -44,15 +81,36 @@ test('each original daily puzzle is a legal closed hand with visible counts and 
       assert.ok(counts.get(tile)! <= 4, `too many copies of ${tile}`);
     }
     const legal = practiceDiscards(puzzle);
-    assert.equal(legal.length, new Set(tiles).size);
+    assert.deepEqual([...legal].sort(), [...new Set(tiles)].sort());
     const options = practiceAnswer(puzzle, legal[0]!)!;
     assert.deepEqual(options.rows.map(row => row.tile).sort(), [...new Set(tiles.map(tile => tile.slice(0, 2)))].sort());
+    assert.deepEqual(options.best.map(row => row.tile).sort(), best);
+    assert.equal(options.best[0]!.value.shanten, shanten);
+    assert.equal(options.best[0]!.value.effectiveCopies, copies);
     for (const row of options.rows) {
-      assert.ok(row.value.shanten >= 0);
-      assert.equal(row.value.effectiveCopies, row.value.effectiveTiles.reduce((sum, tile) => sum + tile.unseen, 0));
-      for (const tile of row.value.effectiveTiles) assert.equal(tile.unseen, 4 - (counts.get(tile.tile) ?? 0));
+      const discard = legal.find(tile => tile.startsWith(row.tile))!;
+      const after = hand.clone().dapai(discard);
+      const beforeDraw = xiangting(after);
+      const effective = tileKinds.map(tile => ({tile, unseen:4 - (counts.get(tile) ?? 0)}))
+        .filter(({tile, unseen}) => unseen > 0 && xiangting(after.clone().zimo(tile)) < beforeDraw);
+      assert.ok(beforeDraw >= 0);
+      assert.equal(row.value.shanten, beforeDraw);
+      assert.deepEqual(row.value.effectiveTiles, effective);
+      assert.equal(row.value.effectiveCopies, effective.reduce((sum, tile) => sum + tile.unseen, 0));
     }
+  });
+}
+
+test('four tied discards remain accepted and a fully visible tile adds no effective copies', () => {
+  const tied = dailyDiscardPuzzle(december(11)).puzzle;
+  for (const discard of ['p1', 'p2', 'p8', 'p9']) {
+    assert.equal(practiceAnswer(tied, discard)?.isBest, true);
   }
+  const exhausted = dailyDiscardPuzzle(december(10)).puzzle;
+  assert.ok(!practiceAnswer(exhausted, 'z1_')!.chosen.value.effectiveTiles.some(tile => tile.tile === 'p7'));
+  const withOneUnseen = {...exhausted, indicator:'z7'};
+  assert.deepEqual(practiceAnswer(withOneUnseen, 'z1_')!.chosen.value.effectiveTiles.find(tile => tile.tile === 'p7'),
+    {tile:'p7', unseen:1});
 });
 
 test('daily efficiency counts visible copies and keeps equal best discards tied', () => {

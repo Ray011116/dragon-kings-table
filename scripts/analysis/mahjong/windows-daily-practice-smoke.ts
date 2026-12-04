@@ -8,8 +8,9 @@ import { practiceAnswer, practiceDiscards } from '../../../src/variants/mahjong/
 import { closeWindow, connectToApp, openPort, spawnPreview, switchTable, wait } from '../../windows-app-test';
 import { fixtureSave } from './fixture';
 
-const exe = process.argv[2];
+const [exe, localDate] = process.argv.slice(2);
 assert(exe, 'Pass the Tauri Debug executable with the daily route connected');
+if (localDate !== undefined) assert.match(localDate, /^\d{4}-\d{2}-\d{2}$/);
 const profile = await mkdtemp(join(tmpdir(), 'dkt-mahjong-daily-'));
 const port = await openPort();
 const app = spawnPreview(resolve(exe), profile, port);
@@ -22,6 +23,17 @@ try {
   await w.call('Network.emulateNetworkConditions', {offline:true, latency:0, downloadThroughput:0, uploadThroughput:0});
   await w.call('Emulation.setDeviceMetricsOverride', {width:360, height:780, deviceScaleFactor:1, mobile:true});
   await wait(() => w.evaluate('!navigator.onLine && innerWidth === 360'), '360px offline WebView');
+  if (localDate) {
+    await w.evaluate(`(() => {
+      const RealDate = window.Date;
+      const date = new RealDate(${JSON.stringify(localDate + 'T12:00:00')});
+      if (!Number.isFinite(+date)) throw new Error('Invalid smoke date');
+      window.Date = new Proxy(RealDate, {
+        construct(target, args) { return new target(...(args.length ? args : [+date])); },
+        get(target, property) { return property === 'now' ? () => +date : Reflect.get(target, property); },
+      });
+    })()`);
+  }
 
   const key = 'dragon-kings-table.variant.mahjong';
   const raw = fixtureSave();
@@ -35,9 +47,10 @@ try {
   const result = () => w.text('.mj-practice-answer');
   const currentDate = await w.evaluate<number>('Date.now()');
   const {puzzle, dateLabel} = dailyDiscardPuzzle(new Date(currentDate));
+  if (localDate) assert.equal(dateLabel, localDate);
   const legal = practiceDiscards(puzzle);
   const first = practiceAnswer(puzzle, legal[0]!)!;
-  const best = legal.find(discard => discard.slice(0, 2) === first.best[0]!.tile)!;
+  const best = first.best.map(row => legal.find(discard => discard.slice(0, 2) === row.tile)!);
 
   assert.equal(await snapshot(), raw);
   await wait(async () => (await w.text('.mj-practice-heading h1')) === '每日何切', 'daily puzzle opens');
@@ -45,12 +58,18 @@ try {
   assert.equal(await w.count('.mj-rack .mj-tile'), 14);
   assert.equal(await result(), null);
   assert.ok(await w.evaluate('document.documentElement.scrollWidth <= 360'));
-  await act('tile:' + best);
-  assert.match(await result() ?? '', first.best.length > 1 ? /选中了并列首选/ : /选中了牌效首选/);
-  assert.ok(await w.evaluate('document.documentElement.scrollWidth <= 360'));
-  await act('retry');
-  assert.equal(await result(), null);
-  assert.equal(await w.text('.mj-practice-heading time'), dateLabel);
+  const visibleHand = () => w.evaluate<string[]>(`Array.from(document.querySelectorAll('.mj-rack .mj-tile'),
+    button => button.getAttribute('data-mj-practice'))`);
+  const hand = await visibleHand();
+  for (const discard of best) {
+    await act('tile:' + discard);
+    assert.match(await result() ?? '', best.length > 1 ? /选中了并列首选/ : /选中了牌效首选/);
+    assert.ok(await w.evaluate('document.documentElement.scrollWidth <= 360'));
+    await act('retry');
+    assert.equal(await result(), null);
+    assert.equal(await w.text('.mj-practice-heading time'), dateLabel);
+    assert.deepEqual(await visibleHand(), hand);
+  }
   await sleep(1000);
   assert.equal(await snapshot(), raw);
   assert.equal(await w.evaluate<string>(`document.querySelector('[data-mj-practice="back"]').click();
@@ -63,10 +82,13 @@ try {
   await w.click('main [data-route="variant-daily-discard"]');
   await wait(async () => (await w.text('.mj-practice-heading h1')) === '每日何切', 'daily puzzle from practice menu');
   assert.equal(await w.text('.mj-practice-heading time'), dateLabel);
+  assert.deepEqual(await visibleHand(), hand);
+  await act('tile:' + best.at(-1)!);
+  assert.match(await result() ?? '', /选中了/);
   await act('back');
   await wait(() => w.count('.shell[data-page="practice"][data-desk="mahjong"]'), 'daily practice returns to the Mahjong practice menu');
   await closeWindow(app);
-  process.stdout.write('PASS Mahjong daily discard, 360px offline native, answer and retry, original round and SQLite replay\n');
+  process.stdout.write(`PASS Mahjong daily discard ${dateLabel}, 360px offline native, ${best.length} best choices, original round and SQLite replay\n`);
 } finally {
   clearTimeout(watchdog);
   client?.ws.close();
