@@ -125,6 +125,50 @@ test("high Mino develops an existing Mino and blocks the bishop when a knight dr
   assert.equal(goldCapture.hand(BLACK).count("knight"), 1);
 });
 
+test("Yagura reaches the same gold castle in either quiet order and prepares for an eighth-file attack", () => {
+  const lesson = lessons.find(item => item.id === "opening-yagura")!;
+  const [gold, shift, enter, prepare, exchange, capture] = lesson.steps;
+  assert.equal(lesson.steps.length, 6);
+  assert(gold?.reply && gold.mistake && shift?.reply && enter && prepare?.reply && prepare.mistake && exchange?.reply && capture);
+  const play = (position: Position, usi: string) => {
+    const move = findLegalMove(position, usi);
+    assert(move, usi);
+    return afterMove(position, move);
+  };
+  const prefix = ["7g7f", "8c8d", "6g6f", "3c3d", "7i6h", "7a6b", "5g5f", "5c5d", "6h7g", "4c4d",
+    "6i7h", "4a3b", "4i5h", "5a4a", "5i6i", "6a5b", "8h7i", "3a4b", "7i6h", "7c7d"];
+  const start = prefix.reduce(play, readPosition(InitialPositionSFEN.STANDARD));
+  let position = start;
+  for (const step of [gold, shift, enter]) {
+    assert.equal(position.sfen, step.initial);
+    position = play(position, step.accepted[0]!);
+    if (step.reply) position = play(position, step.reply);
+  }
+  for (const [file, rank, type] of [[8, 8, "king"], [7, 7, "silver"], [7, 8, "gold"], [6, 7, "gold"],
+    [6, 8, "bishop"], [2, 8, "rook"], [7, 6, "pawn"], [6, 6, "pawn"]] as const) {
+    const piece = position.board.at(new Square(file, rank));
+    assert.equal(piece?.color, BLACK);
+    assert.equal(piece?.type, type);
+  }
+  const alternate = [gold.mistake.usi, gold.reply, gold.accepted[0]!, shift.reply, enter.accepted[0]!].reduce(play, start);
+  assert.equal(alternate.sfen, position.sfen);
+
+  const urgent = readPosition(prepare.initial);
+  const rookOnEightSix = [prepare.mistake.usi, prepare.reply, exchange.accepted[0]!, exchange.reply].reduce(play, urgent);
+  const target = new Square(8, 6);
+  assert.equal(rookOnEightSix.board.at(target)?.type, "rook");
+  assert.equal(rookOnEightSix.board.at(target)?.color, WHITE);
+  assert(!rookOnEightSix.board.hasPower(target, BLACK));
+  position = urgent;
+  for (const step of [prepare, exchange, capture]) {
+    assert.equal(position.sfen, step.initial);
+    position = play(position, step.accepted[0]!);
+    if (step.reply) position = play(position, step.reply);
+  }
+  assert.equal(position.board.at(target)?.type, "silver");
+  assert.equal(position.hand(BLACK).count("rook"), 1);
+});
+
 test("fourth-file rook lesson derives its four frames from a legal opening and both plans are playable", () => {
   const lesson = lessons.find(item => item.id === "opening-against-fourth-file")!;
   function follow(initial: Position, moves: readonly string[]) {

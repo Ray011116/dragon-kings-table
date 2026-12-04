@@ -20,6 +20,12 @@ pnpm exec tsx scripts/shogi-game-analysis-android-smoke.ts <adb> <模拟器序�
 
 阶段 1 的逐手评分探针和第 2 批的桌面整局复盘都已在 Windows 上通过真实 YaneuraOu 验证。后续顺序见[总计划](README.md)。
 
+## 矢仓入门
+
+从「练习 → 将棋教程 → 矢仓入门」进入。先从标准开局可达的原创局面走出 6七金、7九玉、8八玉，完成 8八玉、7七银和 6七／7八双金的金矢仓。对方保持同样的两步边步时，可以先走 7九玉，再补 6七金。最后换到八筋急攻的局部例图，先补 7七银，再体验示范的步交换和用银吃飞车。如果先移玉，八筋交换后就没有棋子能在 8六吃回飞车。[将棋日本系列的矢仓构形](https://www.jti.co.jp/culture/shogi/guide/08/index.html) · [真田圭一的急战矢仓](https://book.mynavi.jp/bookstore-info_books_detail/?id=37628)
+
+课程身份为 `opening-yagura@1`，复用现有课程进度和重练。规则专项从标准开局逐手重放，验证两种平静手顺得到同一棋形，并对照急攻局部中先走玉和先补银的结果。`pnpm exec tsx --test --test-concurrency=2 tests/p3-training.test.ts` 的 14 项测试全部通过，`pnpm exec tsc --noEmit` 和 `git diff --check` 通过。Windows 原生回归已补进现有脚本，待统筹安排构建时段，Android 真机待验。
+
 ## 高美浓围入门
 
 从「练习 → 将棋教程 → 高美浓围入门」进入。先从标准开局可达的美浓围开始，按 4六步、4七金、3六步、3七桂走成带桂的高美浓。2八玉、3八银和 4九金留在原位，5八金前移，补住玉斜前方。前三次后手应答为固定的教学例着。最后换到原创局部例图，后手的 5五角和持驹桂形成直接威胁。若先走 5六步，后手打 3六桂王手后，3七步不能离开角线；先走 4六步便能挡住角线。若后手先用角吃 4六步，后续还可以用 4七金照应 3六。[菅井龙也的美浓斜角防守](https://book.mynavi.jp/shogi/detail/id=143567) · [带 3七桂的高美浓形态](https://book.mynavi.jp/bookstore-info_books_detail/id=50443)
