@@ -1,3 +1,5 @@
+import type { DailyPublicDraw } from "./daily-public-game";
+import { dailyPublicGameHTML } from "./daily-public-game-ui";
 import { boardHTML, escapeHTML, type Source } from "./board-ui";
 import type { ReviewAnalysis } from "./cpu";
 import { levels, modeNames, type Game, type Mode } from "./game";
@@ -45,7 +47,7 @@ export function historyDeleteHTML(record: HistoryEntry): string {
 }
 
 export function historyHTML({ entries, mode, favoritesOnly, offset, more, busy, error }: HistoryView,
-  kifu: KifuImportView, editing: boolean): string {
+  kifu: KifuImportView, editing: boolean, dailyPublic: DailyPublicDraw): string {
   const disabled = busy || kifu.busy || editing;
   const disabledAttr = disabled ? " disabled" : "";
   const filter = ([undefined, "local", "cpu"] as const).map(value =>
@@ -67,6 +69,7 @@ export function historyHTML({ entries, mode, favoritesOnly, offset, more, busy, 
   }).join("");
 
   return heading("本机棋谱") + `<div class="history-view">
+    ${dailyPublicGameHTML(dailyPublic)}
     <section class="panel kifu-import"><h2>导入棋谱</h2>
     <div class="actions">${button("kifu-open", "选择棋谱文件", { disabled })}
     <button class="button" type="button" data-action="kifu-paste" aria-expanded="${kifu.pasteOpen}" aria-controls="kifu-paste-form"${disabledAttr}>粘贴棋谱</button></div>

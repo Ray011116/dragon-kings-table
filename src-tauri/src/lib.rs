@@ -3,6 +3,7 @@ mod android_engine;
 mod archive;
 mod chess_review;
 mod daily;
+mod daily_game;
 mod games;
 pub mod p0;
 mod record_file;
@@ -25,6 +26,7 @@ pub fn run_with_data(ui_check: Option<std::path::PathBuf>, test_data: Option<std
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_clipboard_manager::init())
+        .plugin(tauri_plugin_opener::Builder::new().open_js_links_on_click(false).build())
         .manage(p0::UiCheck(ui_check))
         .manage(games::TestData(test_data))
         .manage(cpu.clone())
@@ -55,6 +57,10 @@ pub fn run_with_data(ui_check: Option<std::path::PathBuf>, test_data: Option<std
             daily::fill_daily_challenges,
             daily::fetch_daily_page,
             daily::save_daily_challenge,
+            daily_game::fetch_public_game_directory,
+            daily_game::read_daily_public_game,
+            daily_game::save_daily_public_game,
+            daily_game::open_daily_public_game,
             archive::export_archive,
             archive::preview_archive,
             archive::import_archive,

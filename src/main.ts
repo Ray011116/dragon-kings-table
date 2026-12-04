@@ -7,6 +7,7 @@ import { openArchiveFile, openRecordFile, saveArchiveFile, saveRecordFile } from
 import { archiveHTML, fileNoticeHTML, type ArchiveView, type FileNotice } from "./archive-ui";
 import { dailyPlies, isPublishedDaily, publishedDate, type DailyChallenge } from "./daily";
 import { fetchDailyChallenges } from "./online-daily";
+import { DailyPublicDraw, type PublicGame } from "./daily-public-game";
 import { clockText, escapeHTML, type Source } from "./board-ui";
 import { analyzePosition, analyzeReview, searchCpu, type MatchAdvice } from "./cpu";
 import {
@@ -92,6 +93,13 @@ let history: HistoryView = { entries: [], favoritesOnly: false, offset: 0, more:
 let recordEditing = false;
 let recordNotice: FileNotice | undefined;
 const kifuImport: KifuImportView = { busy: false, pasteOpen: false, draft: "", error: "" };
+const dailyPublicGame = new DailyPublicDraw({
+  fetch: (page, collection) => invoke<string>("fetch_public_game_directory", { page, collection: collection ?? null }),
+  read: () => invoke<PublicGame | null>("read_daily_public_game"),
+  commit: game => invoke<PublicGame>("save_daily_public_game", { game }),
+});
+let dailyPublicDay = "";
+let dailyPublicRollover: number | undefined;
 const training = new Training(root, draw, () => ++request);
 let dailyView: { date: string; controller: AbortController; challenges?: DailyChallenge[]; error: string } | undefined;
 
@@ -272,7 +280,8 @@ function draw() {
       reviewHTML(replay, selection, targets, movesExpanded, exportBusy, exportFormat, recordEditing,
         canContinueReplay(), positionReviewAnalysis ? reviewAnalysis : undefined, reviewGame) + "</div>";
   } else if (route === "history") {
-    content = fileNoticeHTML(recordNotice) + historyHTML(history, kifuImport, recordEditing);
+    dailyPublicDay = dailyPublicGame.day;
+    content = fileNoticeHTML(recordNotice) + historyHTML(history, kifuImport, recordEditing, dailyPublicGame);
   } else if (route === "settings") {
     content = settingsHTML(preferences, preferencesFailed);
   } else if (route === "archive") {
@@ -618,6 +627,7 @@ async function navigate(target: Route, nextDesk = desk): Promise<boolean> {
   clearSelection();
   gameNotice = "";
   route = target;
+  refreshDailyPublicGame();
   if (route === "history") void loadHistory(history.mode, history.offset);
   else if (route === "daily") void loadDaily();
 
@@ -774,6 +784,37 @@ function startDaily(date: string | undefined, id: string | undefined) {
     view.error = "无法打开每日题。 " + String(error);
     draw();
   }
+}
+
+function refreshDailyPublicGame() {
+  window.clearTimeout(dailyPublicRollover);
+  if (desk !== "shogi" || route !== "history") return;
+  const now = new Date();
+  const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).getTime();
+  dailyPublicRollover = window.setTimeout(refreshDailyPublicGame, Math.max(1, midnight - now.getTime()) + 50);
+  const previous = dailyPublicGame.previous;
+  void dailyPublicGame.refresh().catch(() => {}).then(() => {
+    if (desk === "shogi" && route === "history" && !replay &&
+        (dailyPublicDay !== dailyPublicGame.day || previous !== dailyPublicGame.previous)) drawAfterChoice();
+  });
+}
+
+function requestDailyPublicGame() {
+  if (desk !== "shogi" || route !== "history" || replay || dailyPublicGame.pending) return;
+  const pending = dailyPublicGame.draw();
+  drawAfterChoice();
+  void pending.then(() => {
+    if (desk === "shogi" && route === "history" && !replay) drawAfterChoice();
+  });
+}
+
+function openDailyPublicGame() {
+  const selected = dailyPublicGame.previous;
+  if (!selected || desk !== "shogi" || route !== "history" || replay) return;
+  void invoke("open_daily_public_game", { id: selected.id }).catch(() => {
+    dailyPublicGame.notice = "无法打开系统浏览器，请稍后重试。";
+    if (desk === "shogi" && route === "history" && !replay) drawAfterChoice();
+  });
 }
 
 async function loadHistory(mode: Mode | undefined, offset: number, favoritesOnly = history.favoritesOnly) {
@@ -1306,6 +1347,8 @@ root.addEventListener("click", event => {
     case "history-refresh": void loadHistory(history.mode, history.offset); break;
     case "history-prev": void loadHistory(history.mode, Math.max(0, history.offset - historyPageSize)); break;
     case "history-next": void loadHistory(history.mode, history.offset + historyPageSize); break;
+    case "daily-public-draw": requestDailyPublicGame(); break;
+    case "daily-public-open": openDailyPublicGame(); break;
     case "kifu-open": void openImportedRecord(); break;
     case "kifu-paste":
       kifuImport.pasteOpen = !kifuImport.pasteOpen;
@@ -1520,11 +1563,13 @@ document.addEventListener("visibilitychange", () => {
   if (document.hidden) suspend();
   else {
     refreshDaily();
+    refreshDailyPublicGame();
     if (game || replay) drawAfterChoice();
   }
 });
 window.addEventListener("focus", () => {
   refreshDaily();
+  refreshDailyPublicGame();
   if (reviewAnalysis.enabled || reviewGame) drawAfterChoice();
 });
 if (mobile) {

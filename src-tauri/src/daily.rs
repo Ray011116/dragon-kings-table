@@ -6,7 +6,7 @@ use tauri::AppHandle;
 
 const SOURCE: &str = "https://shogigame.org";
 const MAX_PAGE_BYTES: usize = 512 * 1024;
-static DAILY_HTTP: OnceLock<Result<reqwest::Client, reqwest::Error>> = OnceLock::new();
+static SHOGIGAME_HTTP: OnceLock<Result<reqwest::Client, reqwest::Error>> = OnceLock::new();
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Puzzle {
@@ -32,7 +32,7 @@ impl Challenge {
     pub(crate) fn published(&self) -> bool { self.puzzle.id.starts_with("shogigame-") }
 }
 
-fn valid_date(date: &str) -> bool {
+pub(crate) fn valid_date(date: &str) -> bool {
     let bytes = date.as_bytes();
     if bytes.len() != 10 || !bytes.iter().enumerate().all(|(index, byte)| {
         if matches!(index, 4 | 7) { *byte == b'-' } else { byte.is_ascii_digit() }
@@ -165,21 +165,27 @@ pub(crate) async fn fetch_daily_page(date: String, id: Option<String>) -> Result
         Some(_) => return Err("每日题编号无效".into()),
         None => format!("/puzzles/daily/{date}"),
     };
-    let client = DAILY_HTTP.get_or_init(|| reqwest::Client::builder()
+    fetch_source_page(&path, MAX_PAGE_BYTES, "每日题").await
+}
+
+pub(crate) async fn fetch_source_page(path: &str, limit: usize, label: &str) -> Result<String, String> {
+    let client = SHOGIGAME_HTTP.get_or_init(|| reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
+        .retry(reqwest::retry::never())
         .timeout(Duration::from_secs(8))
         .user_agent(concat!("Dragon-Kings-Table/", env!("CARGO_PKG_VERSION")))
         .build()).as_ref().map_err(|error| error.to_string())?;
-    let mut response = client.get(format!("{SOURCE}{path}")).send().await.map_err(|error| error.to_string())?;
+    let mut response = client.get(format!("{SOURCE}{path}")).send().await.map_err(|_| "无法连接 shogigame.org，请检查网络后重试。".to_string())?;
+    if response.status() == reqwest::StatusCode::TOO_MANY_REQUESTS { return Err("rate-limited".into()); }
     if !response.status().is_success() {
-        return Err(format!("题源返回 HTTP {}", response.status().as_u16()));
+        return Err(format!("{label}来源返回 HTTP {}。", response.status().as_u16()));
     }
     let mut body = Vec::new();
-    while let Some(chunk) = response.chunk().await.map_err(|error| error.to_string())? {
-        if body.len() + chunk.len() > MAX_PAGE_BYTES { return Err("每日题页面超出大小限制".into()); }
+    while let Some(chunk) = response.chunk().await.map_err(|_| "读取 shogigame.org 失败，请检查网络后重试。".to_string())? {
+        if body.len() + chunk.len() > limit { return Err(format!("{label}页面超出大小限制。")); }
         body.extend_from_slice(&chunk);
     }
-    String::from_utf8(body).map_err(|_| "每日题页面编码无效".into())
+    String::from_utf8(body).map_err(|_| format!("{label}页面编码无效。"))
 }
 
 #[tauri::command]
