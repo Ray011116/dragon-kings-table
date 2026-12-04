@@ -297,6 +297,66 @@ test("fourth-file ranging rook develops Mino or guards the eighth file according
   }
 });
 
+test("bishop-exchange opening replays the exchange, rook retreat, and early eighth-file push", () => {
+  const lesson = lessons.find(item => item.id === "opening-bishop-exchange")!;
+  const [guard, prepare, recapture, retreat, earlyPush] = lesson.steps;
+  assert.equal(lesson.topic, "opening");
+  assert.equal(lesson.steps.length, 5);
+  assert(guard?.reply && guard.mistake && prepare?.reply && recapture && retreat?.mistake && earlyPush);
+
+  const play = (position: Position, usi: string) => {
+    const move = findLegalMove(position, usi);
+    assert(move, usi);
+    return afterMove(position, move);
+  };
+  const prefix = ["7g7f", "8c8d", "2g2f", "4a3b", "6i7h", "8d8e"];
+  const start = prefix.reduce(play, readPosition(InitialPositionSFEN.STANDARD));
+  assert.equal(start.sfen, guard.initial);
+  const bishopUp = play(start, guard.accepted[0]!);
+  const beforeTrade = play(bishopUp, guard.reply);
+  assert.equal(beforeTrade.sfen, prepare.initial);
+  assert.equal(beforeTrade.hand(BLACK).count("bishop"), 0);
+  assert.equal(beforeTrade.hand(WHITE).count("bishop"), 0);
+  const horse = [prepare.accepted[0]!, prepare.reply].reduce(play, beforeTrade);
+  assert.equal(horse.sfen, recapture.initial);
+  assert.equal(horse.board.at(new Square(7, 7))?.type, "horse");
+  assert.equal(horse.hand(BLACK).count("bishop"), 0);
+  assert.equal(horse.hand(WHITE).count("bishop"), 1);
+  const exchanged = play(horse, recapture.accepted[0]!);
+  for (const color of [BLACK, WHITE]) assert.equal(exchanged.hand(color).count("bishop"), 1);
+  assert.equal(exchanged.board.at(new Square(7, 7))?.type, "silver");
+  assert.equal(exchanged.board.at(new Square(2, 8))?.type, "rook");
+  assert.equal(exchanged.board.at(new Square(8, 2))?.type, "rook");
+
+  const secondFile = ["3a4b", "2f2e", "9c9d", "2e2d", "2c2d", "2h2d", "P*2c"].reduce(play, exchanged);
+  assert.equal(secondFile.sfen, retreat.initial);
+  const exposed = [retreat.mistake.usi, "B*4e"].reduce(play, secondFile);
+  assert(exposed.board.hasPower(new Square(2, 7), WHITE));
+  const bishopDropAttacks = (position: Position, target: Square) =>
+    [...legalMoves(position)]
+      .filter(move => move.usi.startsWith("B*"))
+      .some(move => afterMove(position, move).board.hasPower(target, WHITE));
+  for (const [usi, rank] of [["2d2e", 5], ["2d2f", 6], ["2d2g", 7]] as const) {
+    assert(bishopDropAttacks(play(secondFile, usi), new Square(2, rank)), usi);
+  }
+  assert.deepEqual(retreat.accepted, ["2d2h"]);
+  const safe = play(secondFile, retreat.accepted[0]!);
+  assert(!bishopDropAttacks(safe, new Square(2, 8)));
+
+  const withoutGuard = [guard.mistake.usi, "8e8f", "8g8f", "8b8f"].reduce(play, start);
+  assert.equal(withoutGuard.board.at(new Square(8, 6))?.type, "rook");
+  assert(![...legalMoves(withoutGuard)].some(move => move.to.sfen === "8f"));
+  const pushed = play(bishopUp, "8e8f");
+  assert.equal(pushed.sfen, earlyPush.initial);
+  assert.deepEqual(earlyPush.accepted, ["8g8f", "7g8f"]);
+  for (const [capture, response] of [["8g8f", "7g8f"], ["7g8f", "8g8f"]] as const) {
+    const taken = play(pushed, capture);
+    assert.equal(taken.hand(BLACK).count("pawn"), 1);
+    const tookRook = ["8b8f", response].reduce(play, taken);
+    assert.equal(tookRook.hand(BLACK).count("rook"), 1);
+  }
+});
+
 test("middlegame threat lesson requires defense against a mate in one or permits a safe rook capture", () => {
   const lesson = lessons.find(item => item.id === "middlegame-immediate-threat")!;
   const [defend, attack] = lesson.steps;
