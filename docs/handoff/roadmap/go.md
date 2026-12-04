@@ -332,3 +332,25 @@ pnpm exec tsx scripts/analysis/go/android/protocol-probe.ts requests > (Join-Pat
 目标机启动命令为 `katago analysis -config analysis.cfg -model model.txt.gz`，stdin 输入 `analysis-requests.ndjson`，stdout 保留 JSON Lines，stderr 单独记录。可在主机用 `pnpm exec tsx scripts/analysis/go/android/protocol-probe.ts check <stdout 文件>` 核对九个响应的手番、候选合法性和访问预算。样例覆盖三个尺寸、两种手番和含一次停着的历史，沿用情境超级劫、中国数子、白贴 7.5 目、黑方评分及 128 visits。 [上游 JSON analysis 协议](https://github.com/lightvector/KataGo/blob/v1.18.1/docs/Analysis_Engine.md)
 
 同版官方 Windows Eigen AVX2 与相同权重实跑九个请求，各根均为 128 visits，均返回有访问数的合法候选。围棋协议与规则测试 26 项通过，全仓 259 项通过、2 项跳过。Android 候选已完成交叉构建和 ELF 静态核验。Android 启动、打包后 16 KiB 设备实跑、延迟、内存、耗电与长局稳定性待统筹验证。
+
+## 本机棋谱整局分析
+
+在「围棋 → 棋谱」打开 9／13／19 路棋谱，点「整局分析」。从开局按正谱顺序每批扫描最多六个局面，每个局面最多 32 visits。曲线随各批更新，点曲线或移动对应滑块可浏览该局面，所选点会显示黑方目差和访问数。可边扫边走谱。
+
+获分的相邻两根局面以该手行棋方为视角计算目差变化，选出估计损失至少 3 目且幅度最大的最多三手。点关键手回到落子前，随后可在原有试走区选双方手动、执黑或执白，也可以点「比较正谱下一手」，以同一着前历史和 128 visits 预算复核推荐与实走。扫描是低预算的相邻局面变化估计，单手比较使用着前的候选或同预算限定补搜。
+
+单次停着仍在搜索历史中。双方停着进入确认、终局、争议续弈以及超过现有 2,048 手搜索上限的局面留空。搜索失败、无效或缺失回应也留空，曲线在这些位置断开。「暂停扫描」、后台、单手分析或进入试走会取消当前批次，继续时从未完成的批次开始。切换棋谱或离开复盘结束本轮。扫描结果随当前复盘在内存保留，SQLite 正谱及两个对弈槽不写入分析或试走内容。
+
+```powershell
+pnpm exec tsx --test tests/variant-go-whole-game.test.ts tests/variant-go-review.test.ts tests/variant-go-compare.test.ts
+pnpm exec tsx --test --test-concurrency=2 tests/*.test.ts
+pwsh -NoProfile -Command '$env:CARGO_BUILD_JOBS="2"; cargo test --locked --manifest-path src-tauri/Cargo.toml table_analysis::tests'
+pwsh -NoProfile -Command '$env:CARGO_BUILD_JOBS="2"; pnpm exec tauri build --debug --no-bundle'
+$stage = Join-Path $env:TEMP 'dragon-table-katago-v1.18.1'
+$engineDir = Join-Path $stage 'engine'
+$weights = Join-Path $stage 'kata1-b6c96-s175395328-d26788732.txt.gz'
+pnpm exec tsx tests/variant-go-whole-game.ui.ts src-tauri/target/debug/dragon-kings-table.exe $engineDir $weights
+pnpm exec tsx tests/variant-go-compare.ui.ts src-tauri/target/debug/dragon-kings-table.exe $engineDir $weights
+```
+
+前端专项 14 项、Rust 规范与请求专项 4 项通过。此前执行的 `pnpm test` 全仓 318 项通过、4 项跳过，Windows x64 原生调试构建通过。360 像素宽断网 WebView2 使用官方 KataGo v1.18.1 Eigen AVX2 和 g170 b6c96 权重，来源及 SHA-256 见本文第一节。九路实测先在缺资源时得到提示，安装后从含停着正谱获得每根 32 次访问的结果，第一批完成即可浏览曲线，关键手能跳到着前、复核单手并进入手动或原生人机试走。十九路实测后台与手动暂停、换谱取消和成功的迟到回应隔离。两份 SQLite 棋谱及两个续局槽逐字节一致。Android 真机、macOS、正式发行包与长谱性能待验。
