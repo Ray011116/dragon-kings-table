@@ -1,16 +1,17 @@
-import { desktopReviewAnalysis } from "../../platform";
 import { basicMove, defaultCpuDifficulty, engineMove } from "./cpu";
-import { searchPosition } from "./engine-search";
+import { searchPosition, type PikafishAvailability } from "./engine-search";
 import type { Move, XiangqiGame } from "./rules";
 
 const basic = "基础电脑";
-export const preferredCpu = desktopReviewAnalysis ? "皮卡鱼优先" : basic;
+export function cpuPreference(available: PikafishAvailability): string {
+  return available === null ? "正在检查皮卡鱼…" : available ? "皮卡鱼优先" : basic;
+}
 
-export async function searchCpu(game: XiangqiGame, signal: AbortSignal, difficulty = defaultCpuDifficulty):
+export async function searchCpu(game: XiangqiGame, signal: AbortSignal, usePikafish: boolean, difficulty = defaultCpuDifficulty):
   Promise<{ move: Move | null; source: string } | null> {
   if (signal.aborted) return null;
   let source = basic;
-  if (desktopReviewAnalysis) {
+  if (usePikafish) {
     try {
       const lines = await searchPosition(game.history.map(ply => ply.move), signal);
       if (signal.aborted) return null;

@@ -2,7 +2,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { RecordSlot } from "../record-slot";
 import { boardMarkup, createPoints, drawPoints, focusPoint } from "./board";
 import { cpuDifficulties, cpuStorageKey, defaultCpuDifficulty, isCpuDifficulty, restoreCpu, saveCpu, type CpuMatch } from "./cpu";
-import { preferredCpu, searchCpu } from "./cpu-search";
+import { cpuPreference, searchCpu } from "./cpu-search";
+import { watchPikafish } from "./engine-search";
 import { liveAnalysisMarkup, mountLiveAnalysis } from "./live-analysis";
 import { describeRecord, resultText, sideText } from "./record";
 import { XiangqiGame, inCheck, legalMoves, type Move, type Side } from "./rules";
@@ -65,8 +66,10 @@ export function mountCpu(root: HTMLElement, { onBack }: CpuOptions = {}): () => 
   let cursor = 64;
   let note = "";
   let archiveNote = "";
-  let source = preferredCpu;
-  const analysis = mountLiveAnalysis(get(".xq-live-analysis"), () =>
+  let source: string | null = null;
+  const events = new AbortController();
+  const engineAvailable = watchPikafish(events.signal, () => { render(); maybePlay(); });
+  const analysis = mountLiveAnalysis(get(".xq-live-analysis"), engineAvailable, () =>
     match && ready() && !pending && match.game.position.turn === match.human ? match.game : null,
     render, "开局后，轮到你时可分析。");
 
@@ -129,8 +132,8 @@ export function mountCpu(root: HTMLElement, { onBack }: CpuOptions = {}): () => 
       cpuDifficulties[match.difficulty] + " · " + match.game.history.length + " 手" : "红方先行";
     get(".xq-status h2").textContent = ending ? resultText(ending) : !match ? "准备开始" :
       humanTurn ? "轮到你" + (checked ? " · 应将" : "") : match.waitAfterUndo ? "等待继续电脑落子" :
-      pending ? "电脑思考中…" : paused ? "电脑已暂停" : "轮到电脑";
-    get("[data-xq-cpu-source]").textContent = "对手 · " + source;
+      pending ? "电脑思考中…" : paused ? "电脑已暂停" : engineAvailable() === null ? "正在检查皮卡鱼…" : "轮到电脑";
+    get("[data-xq-cpu-source]").textContent = "对手 · " + (source ?? cpuPreference(engineAvailable()));
     get("[data-xq-cpu-note]").textContent = [note, archiveNote].filter(Boolean).join(" ");
     setup.hidden = match !== null;
     button("new").hidden = !match;
@@ -177,13 +180,15 @@ export function mountCpu(root: HTMLElement, { onBack }: CpuOptions = {}): () => 
 
   const ready = () => !disposed && !paused && !document.hidden && !dialog.open;
   function maybePlay() {
-    if (!match || match.game.result || match.waitAfterUndo || match.human === match.game.position.turn || pending || cpuFailed || !ready()) return;
+    const available = engineAvailable();
+    if (!match || match.game.result || match.waitAfterUndo || match.human === match.game.position.turn ||
+        pending || cpuFailed || !ready() || available === null) return;
     const current = match;
     const request = new AbortController();
     pending = request;
-    source = preferredCpu;
+    source = null;
     render();
-    void searchCpu(current.game, request.signal, current.difficulty).then(reply => {
+    void searchCpu(current.game, request.signal, available, current.difficulty).then(reply => {
       if (!reply || pending !== request || match !== current || !ready()) return;
       pending = null;
       source = reply.source;
@@ -205,7 +210,7 @@ export function mountCpu(root: HTMLElement, { onBack }: CpuOptions = {}): () => 
       cpuFailed = false;
       selected = null;
       cursor = 64;
-      source = preferredCpu;
+      source = null;
       note = "已撤回最后一手。";
     } catch { note = "悔棋保存失败，棋局仍停在当前一手。请重试。"; }
     render();
@@ -226,7 +231,7 @@ export function mountCpu(root: HTMLElement, { onBack }: CpuOptions = {}): () => 
     try {
       persist({ human, difficulty: isCpuDifficulty(level) ? level : defaultCpuDifficulty, game: new XiangqiGame() });
       cpuFailed = false;
-      source = preferredCpu;
+      source = null;
       selected = null;
       cursor = 64;
     } catch { note = "人机开局未保存。请重试。"; }
@@ -258,7 +263,6 @@ export function mountCpu(root: HTMLElement, { onBack }: CpuOptions = {}): () => 
     }
   }
 
-  const events = new AbortController();
   const options = { signal: events.signal };
   view.addEventListener("click", event => {
     const target = event.target instanceof Element ? event.target.closest("button") : null;

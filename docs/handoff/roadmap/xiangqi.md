@@ -223,7 +223,7 @@ pnpm exec tsx tests/xiangqi-trial-windows-smoke.ts src-tauri/target/debug/dragon
 
 在「中国象棋 → 同屏对弈」或「人机对弈」的「局势分析」点「分析并推荐下一手」。同屏可分析任一方的行棋回合，人机仅在玩家手番开放。最多显示三条经桌规验证的候选，分数固定为红方视角，分别显示 cp、将杀或未返回评分。棋盘轮廓标出推荐的起点与落点，玩家可照常选择任意合法着。分析不会落子，也不会写入续局或棋谱。
 
-复用复盘的 `xiangqi_review_search`、`cancel_table_analysis` 和候选校验，传入当前局面的完整 ICCS 历史。落子、撤回、打开重开确认、离桌或转入后台都会清除旧标记并取消请求，过期结果被丢弃。人机玩家落子时先取消分析，再调度电脑应手，原生象棋搜索也按互斥锁顺序执行。缺少可用皮卡鱼时，界面会报告分析不可用。此时同屏继续按桌规走子，人机继续使用基础电脑。本功能目前使用 Windows/macOS 桌面分析接口，Android 显示分析暂不可用。
+复用复盘的 `xiangqi_review_search`、`cancel_table_analysis` 和候选校验，传入当前局面的完整 ICCS 历史。落子、撤回、打开重开确认、离桌或转入后台都会清除旧标记并取消请求，过期结果被丢弃。人机玩家落子时先取消分析，再调度电脑应手，原生象棋搜索也按互斥锁顺序执行。缺少可用皮卡鱼时，界面会报告分析不可用。此时同屏继续按桌规走子，人机继续使用基础电脑。移动端取用方式见下节。
 
 Windows x64 调试版、360 像素 WebView2 断网实测通过。用下节的官方 Pikafish 2026-09-06 Windows x86-64 universal 与匹配 NNUE，复用单线程、16 MiB Hash、30,000 节点和 MultiPV 3，验证两桌推荐、原续局字节一致、电脑应手和旧棋谱候选试走。用没有引擎的原生程序另测了错误提示、同屏走子与基础电脑回退。Chromium 模拟 IPC 验证了黑方评分翻转、将杀、非法候选过滤、撤回及后台取消、过期回包和电脑回合禁用分析。macOS、Android 真机和正式安装包未实测。
 
@@ -241,6 +241,30 @@ pnpm exec tsx tests/xiangqi-live-analysis-windows-smoke.ts $exe
 ```
 
 象棋专项 49 项通过，全仓 250 项通过、1 项外置 Stockfish 测试跳过。Vite 生产构建、Tauri 调试构建及原有 Windows 人机悔棋和复盘试走回归通过。
+
+## Android 皮卡鱼能力接入
+
+Android 打开同屏、人机或棋谱复盘时调用 `xiangqi_pikafish_available`。只有返回布尔值 `true` 才启用原生皮卡鱼分析及电脑应手。查询期间仍可打开棋谱、旧续局和手动试走，电脑回合待本次查询完成后调度。返回 `false` 或接口缺失时显示本机暂无可用引擎，实战人机和复盘的人机试走使用原档位的基础电脑。查询为真、搜索失败时，人机仍回退到基础电脑，分析显示失败原因。
+
+同屏与人机分析、棋谱分析和试走共用原生 `xiangqi_review_search` 和 `cancel_table_analysis`。启用时继续发送完整 ICCS 历史，经过桌规校验才提交一手。探测回复到达时重新检查回合、页面和撤回暂停状态。已有续局和棋谱格式保持兼容，装带引擎的预览包后可重新打开旧档并使用新能力。Windows 与 macOS 使用原有桌面路径。
+
+Chromium 模拟了 Android 能力为真、为假及旧桥接缺少探测命令。覆盖旧续局与棋谱、延迟探测时的后台和卸载、一次一手、悔棋暂停、实战分析和棋谱试走。Windows 模拟验证桌面不调用 Android 专用探测。象棋专项 50 项通过，全仓 251 项通过、1 项外置 Stockfish 测试跳过，Vite 生产构建通过。Android 引擎实际版本、权重、预算、预览包安装和设备性能由公共原生接入线验证，本次未连接设备。
+
+Windows x64 的 Tauri 调试构建通过。使用下节的 Pikafish 2026-09-06 与同包 NNUE，复跑了 360 像素 WebView2 离线实战分析和棋谱试走，并在安装引擎前验证无引擎回退。沿用 Windows 单线程、16 MiB Hash、30,000 节点和 MultiPV 3，评估仍为红方视角。
+
+```powershell
+$env:XIANGQI_REPLAY_BROWSER = 'C:/Program Files/Google/Chrome/Application/chrome.exe'
+pnpm exec tsx --test tests/variant-xiangqi-replay-browser.test.ts
+pnpm exec tsx --test tests/variant-xiangqi*.test.ts
+pnpm test
+pnpm build
+pnpm tauri build --debug --no-bundle
+$exe = 'src-tauri/target/debug/dragon-kings-table.exe'
+pnpm exec tsx tests/xiangqi-live-analysis-windows-smoke.ts $exe --without-engine
+# 将官方 pikafish.exe 和 pikafish.nnue 放入 src-tauri/target/debug/engine/pikafish/ 后再运行
+pnpm exec tsx tests/xiangqi-live-analysis-windows-smoke.ts $exe
+pnpm exec tsx tests/xiangqi-trial-windows-smoke.ts $exe
+```
 
 ## 官方引擎与权重
 
