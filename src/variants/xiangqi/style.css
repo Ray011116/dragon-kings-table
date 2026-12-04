@@ -126,8 +126,11 @@
 .xq-replay .xq-replay-controls button:disabled { opacity: .45; cursor: default; }
 .xq-replay .xq-analysis { border-top: 1px solid var(--xq-line); padding: 12px 0; }
 .xq-replay .xq-analysis-controls { display: flex; flex-wrap: wrap; gap: 6px; }
+.xq-replay [data-xq-trial-setup] { flex: 1 0 100%; margin-bottom: 2px; }
+.xq-replay [data-xq-trial-seat] { width: 100%; color-scheme: dark; font: inherit; min-height: 40px; }
+.xq-replay .xq-analysis-controls button:disabled { opacity: .45; cursor: default; }
 .xq-replay .xq-analysis p { color: var(--xq-muted); font-size: 13px; line-height: 1.5; margin: 8px 0 0; overflow-wrap: anywhere; }
-.xq-replay .xq-analysis [data-xq-analysis-status]:empty { display: none; }
+.xq-replay .xq-analysis :is([data-xq-analysis-status], [data-xq-trial-status]):empty { display: none; }
 .xq-replay .xq-candidates li { align-items: center; justify-content: space-between; gap: 8px; padding: 8px 0; }
 .xq-replay .xq-candidates li + li { border-top: 1px solid var(--xq-line); }
 .xq-replay .xq-candidates small { color: var(--xq-muted); }

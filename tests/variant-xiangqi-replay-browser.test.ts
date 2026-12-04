@@ -1,11 +1,10 @@
 import assert from "node:assert/strict";
-import { execFile } from "node:child_process";
+import { spawn } from "node:child_process";
 import { mkdtemp, rm } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { test } from "node:test";
-import { promisify } from "node:util";
 import { build } from "vite";
 
 const browser = process.env.XIANGQI_REPLAY_BROWSER;
@@ -185,6 +184,92 @@ void (async () => { try {
   eq(cancelled[3], searches[4].requestId, "unmount cancels active search");
   eq(saved.length, 16, "engine trials do not change saved records");
 
+  const trial = command => get("[data-xq-" + command + "]");
+  const trialBoard = () => get(".xq-round").textContent;
+  release = mountReplay(root, raw);
+  ply(9).click();
+  trial("branch").click();
+  eq(trial("branch-undo").disabled, true, "undo stops at the mainline root");
+  const repeatTail = JSON.parse(raw).moves.slice(9);
+  for (const [from, to] of repeatTail) { point(from).click(); point(to).click(); }
+  eq(status(), "和棋 · 四次重复", "trial inherits prior mainline repetitions");
+  trial("branch-undo").click();
+  eq(status(), "红方行棋", "terminal trial can be undone");
+  const [repeatFrom, repeatTo] = repeatTail.at(-1);
+  point(repeatFrom).click(); point(repeatTo).click();
+  eq(status(), "和棋 · 四次重复", "trial undo rebuilds repetition history");
+  trial("return").click();
+  eq(ply(9).getAttribute("aria-current"), "step", "return preserves exact replay cursor");
+  eq(status(), "黑方行棋", "return restores mainline turn");
+  release();
+
+  const desktop = import.meta.env.TAURI_ENV_PLATFORM === "windows";
+  release = mountReplay(root, importRecord("b2b9 a9b9"));
+  const openingSearch = searches.length;
+  trial("trial-seat").value = "black";
+  trial("branch").click();
+  if (desktop) {
+    eq(searches[openingSearch].moves.length, 0, "computer Red can open the trial");
+    searches[openingSearch].resolve(["bestmove b2e2"]);
+  }
+  await tick();
+  eq(trialBoard().includes("+1 手 红方"), true, "computer Red played one move");
+  trial("branch-undo").click();
+  eq(status(), "等待继续电脑落子", "undo pauses computer at trial root");
+  window.dispatchEvent(new Event("pagehide"));
+  window.dispatchEvent(new Event("pageshow"));
+  await tick();
+  eq(trialBoard().includes("+1 手"), false, "foreground does not clear undo pause");
+  const resumedSearch = searches.length;
+  trial("branch-continue").click();
+  if (desktop) searches[resumedSearch].resolve(["bestmove b2e2"]);
+  await tick();
+  eq(trialBoard().includes("+1 手 红方"), true, "explicit continue plays the restored turn");
+  eq(trial("trial-status").textContent.includes(desktop ? "皮卡鱼" : "基础电脑"), true, "actual engine label");
+  trial("return").click();
+  eq(trialBoard().includes("初始局面"), true, "return to original opening");
+
+  ply(1).click();
+  trial("trial-seat").value = "red";
+  const blackSearch = searches.length;
+  trial("branch").click();
+  if (desktop) {
+    const hidden = searches[blackSearch];
+    eq(hidden.moves.join(" "), "b2b9", "computer Black gets arbitrary mainline prefix");
+    window.dispatchEvent(new Event("pagehide"));
+    eq(cancelled.at(-1), hidden.requestId, "trial cancels CPU search when entering background");
+    window.dispatchEvent(new Event("pageshow"));
+    const pending = searches[blackSearch + 1];
+    hidden.resolve(["bestmove a9b9"]);
+    await tick();
+    eq(text(1), "炮", "old CPU response cannot land during replacement search");
+    trial("return").click();
+    eq(cancelled.at(-1), pending.requestId, "return cancels CPU search");
+    pending.resolve(["bestmove a9b9"]);
+  } else {
+    await tick();
+    eq(trialBoard().includes("+1 手 黑方"), true, "basic CPU also plays Black");
+    trial("return").click();
+  }
+  await tick();
+  eq(text(1), "炮", "CPU trial leaves the record unchanged");
+  eq(ply(1).getAttribute("aria-current"), "step", "CPU trial preserves the anchor");
+  eq(root.scrollWidth <= root.clientWidth, true, "trial controls fit a 304px host");
+  trial("trial-seat").value = "black";
+  trial("branch").click();
+  point(0).click(); point(1).click();
+  const undoneSearch = searches.at(-1);
+  trial("branch-undo").click();
+  if (desktop) {
+    eq(undoneSearch.moves.join(" "), "b2b9 a9b9", "CPU sees the latest trial move");
+    eq(cancelled.at(-1), undoneSearch.requestId, "undo cancels the trial reply");
+    undoneSearch.resolve(["bestmove b0c2"]);
+  }
+  await tick();
+  eq(trialBoard().includes("+1 手"), false, "late reply cannot restore a move after undo");
+  eq(status(), "黑方行棋", "undoing the human move gives the turn back to the player");
+  release();
+
   const initialSlot = importRecord("b2b9 a9b9");
   let liveWrites = 0;
   const RealDate = Date;
@@ -309,7 +394,10 @@ void (async () => { try {
 } catch (error) {
   result.textContent = error.message;
   result.dataset.result = "fail";
-} })();
+} })().finally(() => fetch("/result", {
+  method: "POST",
+  body: JSON.stringify({ outcome: result.dataset.result, detail: result.textContent }),
+}));
 `;
 
 test("Chromium plays Xiangqi exercises and reviews, and verifies CPU lifecycle on Android and Windows", { skip: !browser, timeout: 45000 }, async t => {
@@ -336,8 +424,22 @@ async function verifyBrowser(platform: string): Promise<void> {
   assert.ok(css);
   files.set("/", '<!DOCTYPE html><html lang="zh-CN"><meta charset="utf-8"><link rel="stylesheet" href="' + css +
     '"><main></main><output></output><script type="module" src="/fixture.js"></script></html>');
+  type Outcome = { outcome: string; detail: string };
+  let report!: (result: Outcome) => void;
+  let fail!: (error: unknown) => void;
+  const done = new Promise<Outcome>((resolve, reject) => { report = resolve; fail = reject; });
   const server = createServer((req, res) => {
     const path = req.url ?? "/";
+    if (path === "/result" && req.method === "POST") {
+      req.setEncoding("utf8");
+      let body = "";
+      req.on("data", chunk => { body += chunk; });
+      req.on("end", () => {
+        res.writeHead(204).end();
+        try { report(JSON.parse(body)); } catch (error) { fail(error); }
+      });
+      return;
+    }
     const body = files.get(path);
     res.writeHead(body === undefined ? 404 : 200, {
       "Content-Security-Policy": "default-src 'self'; style-src 'self'",
@@ -350,11 +452,24 @@ async function verifyBrowser(platform: string): Promise<void> {
     await new Promise<void>((ok, reject) => { server.once("error", reject); server.listen(0, "127.0.0.1", ok); });
     const address = server.address();
     assert.ok(address && typeof address === "object");
-    const { stdout } = await promisify(execFile)(browser!, [
-      "--headless", "--disable-gpu", "--no-first-run", "--no-default-browser-check", "--dump-dom",
-      "--virtual-time-budget=2000", "--user-data-dir=" + profile, "http://127.0.0.1:" + address.port,
-    ], { timeout: 15000, windowsHide: true });
-    assert.match(stdout, /<output data-result="pass"><\/output>/, stdout.match(/<output[^>]*>.*?<\/output>/)?.[0] ?? stdout);
+    const child = spawn(browser!, [
+      "--headless", "--disable-gpu", "--no-first-run", "--no-default-browser-check",
+      "--user-data-dir=" + profile, "http://127.0.0.1:" + address.port,
+    ], { stdio: "ignore", windowsHide: true });
+    child.once("error", fail);
+    const closed = new Promise<void>(resolve => child.once("close", () => {
+      fail(new Error("Chromium exited before reporting the test result"));
+      resolve();
+    }));
+    const timeout = setTimeout(() => fail(new Error("Chromium never reported the test result")), 15000);
+    try {
+      const result = await done;
+      assert.equal(result.outcome, "pass", result.detail);
+    } finally {
+      clearTimeout(timeout);
+      child.kill();
+      await closed;
+    }
   } finally {
     server.closeAllConnections();
     server.close();
