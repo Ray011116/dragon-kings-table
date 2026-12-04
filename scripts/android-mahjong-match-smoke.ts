@@ -37,14 +37,17 @@ async function load(mode: "east" | "south", hands: number) {
   await desk("shogi");
   await evaluate(`localStorage.setItem("${savedKey}", ${JSON.stringify(drawnMatch(mode, hands))})`);
   await play();
+  await cmd("resume");
   await wait(() => visible(".mj-result h2"), "return to saved settlement");
 }
 
 try {
   await app.offline();
   await play();
-  if (await visible('[data-mj="new"]')) await cmd("new");
+  const existing = await visible('[data-mj="new"]');
+  if (existing) await cmd("new");
   await cmd("start:east-one");
+  if (existing) await cmd("confirm-start");
   await match(state => state.version === 1);
   await cmd("new");
   const original = await save();
@@ -52,9 +55,11 @@ try {
   assert.equal(await save(), original);
   await cmd("new");
   await cmd("start:south");
+  await cmd("confirm-start");
   await match(state => state.mode === "south");
   await cmd("new");
   await cmd("start:east");
+  await cmd("confirm-start");
   await match(state => state.mode === "east");
 
   await load("east", 1);

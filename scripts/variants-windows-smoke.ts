@@ -111,6 +111,7 @@ await launch(async w => {
     }
     if (id === "mahjong") {
       // Play only the East seat. The other seats use the app's normal timers and AI.
+      await w.click('[data-mj="resume"]');
       await wait(() => w.evaluate(`(() => {
         if (document.querySelector(".mj-result")) return true;
         const hand = document.querySelector(".mj-hand");

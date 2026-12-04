@@ -237,9 +237,11 @@ try {
   await tap('.desk-bottom [data-route="home"]');
   await openMode("mahjong", "variant-play");
   const mahjongSnapshot = () => web!.evaluate<string | null>('localStorage.getItem("dragon-kings-table.variant.mahjong")');
-  if (await mahjongSnapshot() !== null) await tap('[data-mj="new"]');
+  const existingMahjong = await mahjongSnapshot() !== null;
+  if (existingMahjong) await tap('[data-mj="new"]');
   await wait(async () => await web!.count('[data-mj^="start:"]') === 3, "three Mahjong formats");
   await tap('[data-mj="start:south"]');
+  if (existingMahjong) await tap('[data-mj="confirm-start"]');
   const deal = await wait(mahjongSnapshot, "initial Mahjong deal saved");
   assert.equal(JSON.parse(deal).mode, "south");
   await tap('button[data-mj^="discard:"]:enabled');

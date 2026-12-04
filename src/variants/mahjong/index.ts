@@ -1,8 +1,10 @@
 import './mahjong.css';
+import { isTauri } from '@tauri-apps/api/core';
+import { getCurrentWindow } from '@tauri-apps/api/window';
 import libraryLicense from './vendor/LICENSE.txt?raw';
-import { Round, concealed, cpuMove, isMatchMode, matchModes, seats, waits, type Move } from './round';
+import { Round, concealed, cpuMove, isMatchMode, matchModes, seats, waits, type MatchMode, type Move } from './round';
 import { meldName, meldText, tileFace, tileName } from './tiles';
-import { boardPanel, names, rankingPanel, resultPanel } from './table-view';
+import { boardPanel, names, rankingPanel, resultPanel, resumeSummary } from './table-view';
 import { practiceDiscards, practiceHtml, practicePuzzles } from './practice';
 import { callPracticeHtml, callPracticeView, callPuzzleCount } from './call-practice';
 import { beginnerChoices, beginnerCount, beginnerHtml } from './beginner';
@@ -52,8 +54,8 @@ function instruction(r: Round, pickingRiichi: boolean) {
   if (r.phase === 'fulou' && r.kan) return names[seat] + '明杠，等待岭上摸牌';
   if (seat !== r.humanSeat) return names[seat] + (r.phase === 'fulou' ? '鸣牌后选牌' : '正在选牌');
   if (r.phase === 'fulou') return '鸣牌完成，请打一张牌';
-  if (r.moves(0).includes('win')) return '可以自摸，或继续打牌';
-  if (r.board.shoupai[0]!.lizhi) return '已立直，请打出摸入的牌';
+  if (r.moves(r.humanSeat).includes('win')) return '可以自摸，或继续打牌';
+  if (r.board.shoupai[r.humanSeat]!.lizhi) return '已立直，请打出摸入的牌';
   return '轮到你，请打一张牌';
 }
 
@@ -87,11 +89,15 @@ export function mount(root: HTMLElement, slot: Slot, exercise?: { kind: Training
   const host = document.createElement('div');
   host.className = 'mj-table';
   root.replaceChildren(host);
+  const doc = host.ownerDocument, view = doc.defaultView;
   let round: Round | null = null, storageError = '', readError = false, invalidSave = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
-  let overwrite = false, riichi = false, disposed = false;
+  let awaitingResume = false, chooseFormat = false, riichi = false, disposed = false;
+  let pendingMode: MatchMode | undefined, startError = '';
   let practice = exercise ? startPractice(exercise.kind) : null;
   let showRules = false;
+  let focused = true;
+  let stopWindowFocus: (() => void) | undefined;
 
   function save() {
     try { slot.write(round!.serialize(), round!.finished); storageError = '' }
@@ -103,6 +109,7 @@ export function mount(root: HTMLElement, slot: Slot, exercise?: { kind: Training
       readError = false;
       round = raw === null ? null : Round.restore(raw);
       invalidSave = raw !== null && round === null;
+      awaitingResume = round !== null && !round.finished;
     } catch { readError = true }
   }
   function advance(human: Move) {
@@ -112,6 +119,31 @@ export function mount(root: HTMLElement, slot: Slot, exercise?: { kind: Training
     riichi = false;
     save();
     paint();
+  }
+  function startMatch(mode: MatchMode) {
+    const next = new Round(undefined, mode);
+    try { slot.write(next.serialize()); }
+    catch { startError = '新局未保存。请重试开局。'; return; }
+    round = next;
+    awaitingResume = chooseFormat = invalidSave = riichi = false;
+    pendingMode = undefined;
+    startError = '';
+  }
+  function scheduleCpu() {
+    clearTimeout(timer);
+    if (disposed || doc.hidden || !focused || storageError || practice || awaitingResume || chooseFormat || !round) return;
+    const options = round.moves(round.humanSeat);
+    if (options.length === 1 && options[0] === 'pass') {
+      timer = setTimeout(() => {
+        if (focused && !doc.hidden) advance('pass');
+      }, round.phase === 'dapai' ? 460 : 270);
+    }
+  }
+  function onBlur() { focused = false; scheduleCpu() }
+  function onFocus() { focused = true; scheduleCpu() }
+  function onVisibilityChange() {
+    if (doc.hidden) scheduleCpu();
+    else onFocus();
   }
   function paint() {
     clearTimeout(timer);
@@ -123,18 +155,34 @@ export function mount(root: HTMLElement, slot: Slot, exercise?: { kind: Training
     }
     const subtitle = round ? ' · ' + matchModes[round.mode].label : '';
     const header = `<header class="mj-header"><div><h1>日本麻将</h1><p>四人立直${subtitle}</p></div>
-      ${!overwrite ? `<div class="mj-heading-controls">${button('daily', '每日何切')}${button('beginner', '新手规则')}${button('practice', '离线何切')}${button('naki', '离线何鸣')}${round ? button('new', '重新开局') : ''}</div>` : ''}</header>`;
+      ${!chooseFormat && !pendingMode ? `<div class="mj-heading-controls">${button('daily', '每日何切')}${button('beginner', '新手规则')}${button('practice', '离线何切')}${button('naki', '离线何鸣')}${round && !awaitingResume && !storageError ? button('new', '重新开局') : ''}</div>` : ''}</header>`;
     if (readError) {
       host.innerHTML = header + `<p role="alert">未能读取本局存档。</p>${button('reload','重试读取')}`;
       return;
     }
-    if (overwrite || !round) {
-      const message = invalidSave ? '<p role="alert">无法恢复此存档。选择赛制并开局会覆盖当前续局存档。</p>'
-        : overwrite ? '<p>选择赛制后重新洗牌，当前续局存档将被替换。</p>' : '';
-      host.innerHTML = header + `<section class="mj-confirm"><h2>选择赛制并开局</h2>${message}
+    const newError = startError ? `<p role="alert">${startError}</p>` : '';
+    if (pendingMode) {
+      host.innerHTML = header + `<section class="mj-confirm" aria-labelledby="mj-overwrite-heading">
+        <h2 id="mj-overwrite-heading">覆盖存档并开新局？</h2>
+        <p>新赛制为${matchModes[pendingMode].label}。确认后会替换当前续局存档。</p>${newError}
+        <div class="mj-controls">${round ? button('cancel','保留本局',true) : ''}
+          ${button('back-format','返回选赛制',!round)}${button('confirm-start','确认覆盖并开局')}</div></section>`;
+      host.querySelector<HTMLElement>(round ? '[data-mj="cancel"]' : '[data-mj="back-format"]')?.focus();
+      return;
+    }
+    if (chooseFormat || !round) {
+      const message = invalidSave ? '<p role="alert">无法恢复当前存档。开新局前会请你确认是否覆盖。</p>'
+        : chooseFormat ? '<p>选好赛制后，再确认是否覆盖当前续局存档。</p>' : '';
+      host.innerHTML = header + `<section class="mj-confirm"><h2>${round || invalidSave ? '选择新赛制' : '选择赛制并开局'}</h2>${message}${newError}
       <div class="mj-controls">${Object.entries(matchModes).map(([mode, format]) => button('start:' + mode, format.label)).join('')}
       ${round ? button('cancel','保留本局',true) : ''}</div></section>`;
       host.querySelector<HTMLButtonElement>('[data-mj="cancel"]')?.focus();
+      return;
+    }
+    if (awaitingResume) {
+      host.innerHTML = header + `<section class="mj-confirm" aria-labelledby="mj-resume-heading">
+        <h2 id="mj-resume-heading">有一场未完成的对局</h2>${resumeSummary(round)}
+        <div class="mj-controls">${button('resume','继续本局',true)}${button('new','另开一局')}</div></section>`;
       return;
     }
     host.innerHTML = header + (storageError ? `<div class="mj-error" role="alert">${storageError} ${button('retry','重试保存')}</div>` : '') +
@@ -142,10 +190,7 @@ export function mount(root: HTMLElement, slot: Slot, exercise?: { kind: Training
       (round.ended && !round.finished && !storageError ? `<div class="mj-controls">${button('advance-hand','继续比赛',true)}</div>` : '') +
       boardPanel(round.tableView(round.humanSeat), round.ended ? undefined : round.board.lunban, round.phase === 'dapai') + handPanel(round, riichi) + rules();
     host.querySelector<HTMLDetailsElement>('.mj-rules')!.open = showRules;
-    const options = round.moves(round.humanSeat);
-    if (!storageError && options.length === 1 && options[0] === 'pass') {
-      timer = setTimeout(() => { if (!disposed) advance('pass') }, round.phase === 'dapai' ? 460 : 270);
-    }
+    scheduleCpu();
   }
   function practiceClick(action: string) {
     if (!practice) return;
@@ -188,29 +233,53 @@ export function mount(root: HTMLElement, slot: Slot, exercise?: { kind: Training
       host.querySelector<HTMLElement>('.mj-practice-heading h1')?.focus();
       return;
     }
-    if (id === 'new') overwrite = true;
-    else if (id === 'cancel') overwrite = false;
-    else if (id.startsWith('start:') && !readError && (overwrite || !round)) {
+    if (id === 'resume') awaitingResume = false;
+    else if (id === 'new') chooseFormat = true;
+    else if (id === 'cancel' || id === 'back-format') {
+      pendingMode = undefined;
+      startError = '';
+      if (id === 'cancel') chooseFormat = false;
+    }
+    else if (id.startsWith('start:') && !readError && !pendingMode && (chooseFormat || !round)) {
       const mode = id.slice(6);
       if (!isMatchMode(mode)) return;
-      round = new Round(undefined, mode); overwrite = false; invalidSave = false; riichi = false; save();
+      if (round || invalidSave) pendingMode = mode;
+      else startMatch(mode);
     }
+    else if (id === 'confirm-start' && pendingMode) startMatch(pendingMode);
     else if (id === 'reload') load();
     else if (id === 'retry') save();
-    else if (round && !storageError && !overwrite) {
+    else if (round && !storageError && !chooseFormat && !awaitingResume) {
       if (id === 'advance-hand' && round.ended && !round.finished) { round.advanceHand(); save() }
       else if (id === 'toggle-riichi') riichi = !riichi;
       else { advance(id as Move); return }
     }
     paint();
+    if (id === 'cancel') host.querySelector<HTMLElement>(awaitingResume ? '[data-mj="resume"]' : '[data-mj="new"]')?.focus();
   }
   if (!exercise) load();
   host.addEventListener('click', click);
+  doc.addEventListener('visibilitychange', onVisibilityChange);
+  view?.addEventListener('blur', onBlur);
+  view?.addEventListener('focus', onFocus);
+  if (isTauri()) {
+    // A native window can regain focus before the embedded document does.
+    void getCurrentWindow().onFocusChanged(({payload}) => {
+      if (!disposed) (payload ? onFocus : onBlur)();
+    }).then(unlisten => {
+      if (disposed) unlisten();
+      else stopWindowFocus = unlisten;
+    }).catch(() => {});
+  }
   paint();
   return () => {
     disposed = true;
     clearTimeout(timer);
     host.removeEventListener('click', click);
+    doc.removeEventListener('visibilitychange', onVisibilityChange);
+    view?.removeEventListener('blur', onBlur);
+    view?.removeEventListener('focus', onFocus);
+    stopWindowFocus?.();
     host.remove();
   };
 }

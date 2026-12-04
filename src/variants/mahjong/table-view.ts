@@ -1,10 +1,20 @@
-import { seats, type MatchPlace, type Settlement } from './round';
+import { matchModes, seats, type MatchPlace, type Round, type Settlement } from './round';
 import type { SeatBoard } from './decision-view';
 import { label, meldTiles, revealHand, smallTile } from './tiles';
 
 export const names = ['东家', '南家', '西家', '北家'];
 const fmt = (n: number) => n.toLocaleString('zh-CN');
 const signed = (n: number) => (n > 0 ? '+' : '') + fmt(n);
+
+export function resumeSummary(round: Round) {
+  const scores = round.scores;
+  return `<div class="mj-resume-summary">
+    <p class="mj-resume-position"><strong>${matchModes[round.mode].label}</strong><span>${round.handLabel}${round.honba ? '' : ' · 0 本场'}</span></p>
+    <p>${round.ended ? '本局已结算，等待继续比赛。' : '对局进行中。'}${round.pot ? ` 立直供托 ${fmt(round.pot)} 点。` : ''}</p>
+    <div class="mj-balances" aria-label="四家当前分数">${seats.map(seat =>
+      `<div><span>${names[seat]}${seat === round.humanSeat ? ' · 你' : ''}</span><b>${fmt(scores[seat]!)}</b></div>`).join('')}</div>
+  </div>`;
+}
 
 export function boardPanel(board: SeatBoard, activeSeat?: number, highlightDiscard = false) {
   const playerSeat = board.playerSeat ?? 0;

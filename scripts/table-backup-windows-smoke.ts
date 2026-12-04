@@ -199,6 +199,8 @@ async function goStart(view: Client, size: 9 | 13) {
 }
 
 async function mahjongDecision(view: Client) {
+  if (await view.count('[data-mj="resume"]')) await view.click('[data-mj="resume"]');
+  if (await view.count('[data-mj="start:east-one"]')) await view.click('[data-mj="start:east-one"]');
   await wait(() => view.count(choice), "human Mahjong decision");
 }
 

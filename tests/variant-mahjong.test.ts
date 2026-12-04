@@ -7,7 +7,45 @@ import { callPracticeHtml, callPracticeRound, callPracticeView } from '../src/va
 import { practiceAnswer, practiceDiscards, practiceHtml, practicePuzzles } from '../src/variants/mahjong/practice';
 import { Shoupai, xiangting } from '../src/variants/mahjong/vendor/core.js';
 import { describeRecord, replayHtml } from '../src/variants/mahjong/replay';
+import { resumeSummary } from '../src/variants/mahjong/table-view';
 import { fixtureSave, fixtureWall, wall } from '../scripts/analysis/mahjong/fixture';
+
+test('resume summary reads legacy scores and riichi deposit without changing the saved hand', () => {
+  const round = new Round(wall(['m123456p123s34z55'], 'z7m9'));
+  round.step(['riichi:z7_', 'pass', 'pass', 'pass']);
+  round.step(['pass', 'pass', 'pass', 'pass']);
+  const raw = round.serialize();
+  const restored = Round.restore(raw)!;
+  const summary = resumeSummary(restored);
+  assert.match(summary, /东一局 · 0 本场/);
+  assert.match(summary, /立直供托 1,000 点/);
+  assert.match(summary, /东家 · 你<\/span><b>24,000/);
+  assert.equal(restored.serialize(), raw);
+});
+
+test('resume summary restores the settled East Four and playable South One states of a half-game', () => {
+  const layout = wall();
+  const round = new Round(layout, 'south');
+  for (let hand = 0; hand < 4; hand++) {
+    if (hand) round.advanceHand(layout);
+    while (!round.ended) {
+      const seat = round.board.lunban;
+      round.step(seats.map(s => round.phase !== 'dapai' && s === seat
+        ? `discard:${round.board.shoupai[s]!._zimo}_` : 'pass'));
+    }
+  }
+  const eastFour = resumeSummary(Round.restore(round.serialize())!);
+  assert.match(eastFour, /东四局 · 3 本场/);
+  assert.match(eastFour, /本局已结算，等待继续比赛/);
+  assert.match(eastFour, /南家 · 你/);
+  round.advanceHand(layout);
+  const restored = Round.restore(round.serialize())!;
+  assert.equal(restored.mode, 'south');
+  const southOne = resumeSummary(restored);
+  assert.match(southOne, /南风局（半庄）.*南一局 · 4 本场/s);
+  assert.match(southOne, /对局进行中/);
+  assert.match(southOne, /东家 · 你/);
+});
 
 test('beginner discard lesson applies both legal choices on different practice rounds', () => {
   const r = beginnerRound(0);
