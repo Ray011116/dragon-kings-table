@@ -133,6 +133,16 @@ try {
       await choose(lesson.id);
       for (const [index, step] of lesson.steps.entries()) {
         const position = readPosition(step.initial);
+        if (step.mistake) {
+          await play(findLegalMove(position, step.mistake.usi)!);
+          await notice(step.mistake.explanation);
+          assert.equal(await visible('[data-action="training-step"]'), 0);
+        }
+        if (lesson.id === "opening-boat" && index === 3) {
+          await play(findLegalMove(position, "8f8g")!);
+          await notice("这一步可以走");
+          assert(!(await completed()).includes(lesson.id + "@" + lesson.version));
+        }
         if (lesson.id === "opening-mino" && index === 0) {
           await play(findLegalMove(position, "3h4h")!);
           await notice("这一步可以走");
@@ -164,7 +174,7 @@ try {
       }
       await hasProgress(lesson);
       if (lesson.id === "tactic-pawn") await screenshot("lesson");
-      if (["tactic-interpose", "opening-mino", "opening-against-fourth-file"].includes(lesson.id)) {
+      if (["tactic-interpose", "opening-mino", "opening-against-fourth-file", "opening-boat"].includes(lesson.id)) {
         await action("training-retry");
         await wait(async () => (await client.text(".training-detail h2"))?.includes(`第 1 / ${lesson.steps.length} 步`), "restart " + lesson.id);
       }
@@ -224,7 +234,7 @@ try {
   const courses = [...rules, ...lessons];
   const report = { puzzlesSolved: puzzles.length, alternativeSolution: true,
     lessonSteps: courses.reduce((total, lesson) => total + lesson.steps.length, 0), coursesCompleted: courses.length,
-    interpositionAndRetry: true, minoAndRetry: true, fourthFileRookAndRetry: true,
+    interpositionAndRetry: true, minoAndRetry: true, fourthFileRookAndRetry: true, boatAndRetry: true,
     endgamesPlayed: 5, endgamesWon: 1, nativeEndgameResponses: 4, persistedCompletions: marks.length,
     migratedFrom: original?.version, preservedMatchRows: after.games.length,
     openedPreservedGame: Boolean(ongoing), openedPreservedReplay: Boolean(finished), offline: true, evidence };

@@ -279,7 +279,7 @@ export class Training {
   private playLesson(current: LessonSession, move: Move) {
     const step = current.content.steps[current.index]!;
     if (!step.accepted.includes(move.usi)) {
-      current.message = "这一步可以走。再看看当前练习的目标。";
+      current.message = step.mistake?.usi === move.usi ? step.mistake.explanation : "这一步可以走。再看看当前练习的目标。";
     } else {
       current.position = afterMove(current.position, move);
       current.last = move;
