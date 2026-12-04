@@ -139,6 +139,7 @@ function mountCpuView(root: HTMLElement, exit?: () => void): () => void {
         <div class="ch-scroll ch-cpu-moves">${game.moves.map((move, index) =>
           `<button type="button" data-chess-cpu-action="seek-${index + 1}" aria-current="${game.cursor === index + 1 ? "step" : "false"}">${index + 1}. ${move.san}</button>`).join("")}</div>
         <div class="ch-choices">
+          ${button("undo", "悔棋一步", !game.canUndo())}
           ${game.outcome ? "" : button("pause", paused ? "继续对局" : "暂停电脑")}
           ${playable && game.currentClaim() ? button("claim", "申请和棋") : ""}
           ${button("archive", archived ? "终局已归档" : savingArchive ? "正在归档…" : "保存到本桌棋谱",
@@ -170,9 +171,11 @@ function mountCpuView(root: HTMLElement, exit?: () => void): () => void {
       if (!disposed && session === current) archiveStatus = "归档失败。 " + String(error);
     } finally {
       savingArchive = false;
-      if (!disposed && session?.game === current.game) render();
-      // A manual snapshot may have been stored while the game reached a terminal move.
-      if (!disposed && !terminal && session?.game === current.game && session.game.outcome && !session.archived) void archive();
+      if (!disposed) {
+        render();
+        // The current game may have ended while a manual or superseded snapshot was saving.
+        if (session?.game.outcome && !session.archived && (!terminal || session.game !== current.game)) void archive();
+      }
     }
   }
 
@@ -265,6 +268,17 @@ function mountCpuView(root: HTMLElement, exit?: () => void): () => void {
       settingUp = action === "new";
       render();
       return schedule();
+    }
+    if (action === "undo" && game.canUndo()) {
+      // Give the undone line its own identity so a previous archive cannot update it.
+      const next = { ...session, game: ChessMatch.load(game.save()), paused: true, archived: false };
+      next.game.undo();
+      stop();
+      if (!write(next)) return render();
+      selected = null;
+      promotions = [];
+      engineError = archiveStatus = "";
+      return render('[data-chess-cpu-action="pause"]');
     }
     if (action === "pause" || action === "basic") {
       stop();

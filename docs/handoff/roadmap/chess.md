@@ -183,3 +183,21 @@ pnpm exec tsx tests/chess-compare-windows-smoke.ts $env:CHESS_PROBE_STOCKFISH
 ```
 
 2026-12-03，Windows 11 x64 原生 Debug、WebView2 和官方 Stockfish 19 实测通过。使用官方通用 Windows EXE，SHA-256 为 `45bc8e4969147db9c2eb533810637994619bff0eacc81ccfd9854394901bcbd0`。原生脚本覆盖缺引擎路径、断网时使用基础电脑、Stockfish 对弈的白黑两色、暂停后丢弃真实旧应手、关闭再开后续局、复盘回到最新、同屏隔离、将死后 SQLite 自动归档和打开棋谱。专项 4 项通过，全量 232 项通过、1 项跳过，前端生产与原生 Debug 构建通过。旧新手规则与真实 Stockfish 逐手比较的 Windows 原生回归通过。Android 目标前端生产构建通过，Android 真机与 macOS 尚未验证。[人机测试](../../../tests/variant-chess-cpu.test.ts) · [Windows 原生脚本](../../../tests/chess-cpu-windows-smoke.ts)
+
+## 对局单步悔棋
+
+进入「国际象棋 → 同屏对弈」或「国际象棋 → 人机对弈」，在最新局面点击「悔棋一步」。每次撤销最后一手，恢复行棋方、易位权、吃过路兵状态、计数与赛果，并立刻更新续局。申请或协议和棋本身也算一步操作，撤回后可以在原局面继续。人机悔棋后进入暂停，点击「继续对局」才恢复，轮到电脑时从恢复的局面重新搜索。若 Stockfish 正在计算，已启动的搜索会在预算内结束，旧结果不会落子。终局可撤回并重走，棋谱库中的快照继续保留。查看本局旧手时须回到最新才可悔棋。
+
+规则状态沿用 chess.js 1.4.0 的撤着及本桌的重复局面计数，使用既有续局格式。归档复盘及归档试走的撤回另行交付。
+
+```powershell
+$env:CHESS_PROBE_STOCKFISH = 'D:/engines/stockfish.exe'
+pnpm exec tsx --test tests/variant-chess.test.ts tests/variant-chess-cpu.test.ts tests/variant-chess-replay.test.ts
+pnpm test
+$env:TAURI_ENV_PLATFORM = 'windows'
+pnpm build
+cargo build --offline --locked --features tauri/custom-protocol --manifest-path src-tauri/Cargo.toml
+pnpm exec tsx tests/chess-cpu-windows-smoke.ts $env:CHESS_PROBE_STOCKFISH
+```
+
+2026-12-04，专项 26 项通过，`pnpm test` 在指定真实引擎后 247 项通过、1 项可选中国象棋浏览器测试跳过。Windows x64 前端生产构建和 Tauri Debug 原生构建通过。WebView2 原生脚本覆盖同屏撤销及续局、人机撤回电脑着法后显式继续、撤回正在等电脑应手的人类着法并重启续局、将死撤回、SQLite 归档响应迟到和旧终局棋谱回放。使用上节同一官方 Stockfish 19 通用 Windows EXE 与校验值，单线程、30,000 节点。macOS 和 Android 悔棋交互待实测。

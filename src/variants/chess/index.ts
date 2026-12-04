@@ -212,7 +212,8 @@ function mountChess(root: HTMLElement, options: { slot?: Slot; record?: ArchiveC
           : game.live ? button("draw", "和棋", !active || game.moves.length < 2) : button("live", "返回实战")}</div></section>
         <aside class="ch-panel"><h2>${record ? "主线棋谱" : "本局棋谱"}</h2>
         <div class="ch-nav">${button("first", "开局", !!branch || game.cursor === 0)}${button("back", "上手", !!branch || game.cursor === 0)}
-        ${button("next", "下手", !!branch || game.live)}${button("live", record ? "末手" : "最新", !!branch || game.live)}</div>
+        ${button("next", "下手", !!branch || game.live)}${button("live", record ? "末手" : "最新", !!branch || game.live)}
+        ${record ? "" : button("undo", "悔棋一步", unreadable || !game.canUndo())}</div>
         <div class="ch-scroll">${score ? `<table><thead><tr><th>回合</th><th>白方</th><th>黑方</th></tr></thead><tbody>${score}</tbody></table>`
           : `<p class="ch-empty">${record ? "本谱只记录初始局面。" : "白方先行，走棋后在此逐手复盘。"}</p>`}</div>
         ${branch ? `<h2 class="ch-branch-heading">试走变化</h2><p class="ch-variation">${subline || "请选择棋子开始试走。"}</p>` : ""}
@@ -355,7 +356,8 @@ function mountChess(root: HTMLElement, options: { slot?: Slot; record?: ArchiveC
       unreadable = false;
       focusSquare = "e2";
       changed();
-    } else if (cmd === "agree" && !record && game.agree()) changed();
+    } else if (cmd === "undo" && !record && !unreadable && game.undo()) changed();
+    else if (cmd === "agree" && !record && game.agree()) changed();
     else if (cmd?.startsWith("promote-") && playing()?.play(cmd.slice(8))) changed();
     else if (!record && (cmd === "claim" || cmd?.startsWith("claim-")) && game.claim(cmd === "claim" ? null : cmd.slice(6))) changed();
     else if (cmd === "retry") { persist(); render(); }
