@@ -1,5 +1,7 @@
 # 中国象棋开发交接
 
+Android ARM64 提供可选皮卡鱼原生预览和能力查询。普通 APK 仍可使用基础电脑，业务入口待统筹接线。 [构建与 IPC](../android.md#arm64-皮卡鱼原生预览)
+
 基线提交 `158a29d`。阶段 1 已于 2026-12-03 在 Windows x64 实测，待统筹验收。后续顺序和跨玩法接口见[总计划](README.md)。
 
 ## 阶段 2 · 棋谱导入与回看
@@ -247,6 +249,7 @@ pnpm exec tsx tests/xiangqi-live-analysis-windows-smoke.ts $exe
 | 文件 | SHA-256 |
 | --- | --- |
 | `Pikafish.2026-09-06.7z` | `41952bbfe2520faceb5902c69e6ab4845cc999841d2b49a95cc1be7867a25e5b` |
+| `Pikafish-Android-arm64-universal` | `6c06b8752e10c1ed605fa836d2c9bbf885e9c402b216023040ddf4586f4320b1` |
 | `pikafish.nnue`（50,706,378 字节） | `7d13d73569a9b571ba0eb20cf1596247bc2a42738967e61afef6482b231e900e` |
 | `Pikafish-Windows-x86-64-universal.exe` | `0d57d64c212e78f96cba9e5e4f140d8872f8faa42ea631a27ab6c5db08509da3` |
 | `Pikafish-MacOS-universal` | `3a11f9034ef723bb4068e4cf88a79a12d99507474ba118fa916ec2cecd4f4abe` |

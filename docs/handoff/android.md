@@ -74,3 +74,34 @@ Windows WebView2 以官方 Stockfish 19 通过原生 IPC 回归，覆盖缺文�
 Android 17 x86_64 模拟器通过 ARM64 转译成功安装预览包，原生目录里有可执行文件，但该 ELF 在转译下直接运行返回 139。预览只在首选 ABI 为 `arm64-v8a` 且页大小为 4 KiB 的设备启用。在这类实体设备补测冷启动 UCI、断网推荐、限定搜索、杀进程后重新启动，以及应用内对弈和复盘。普通包已验证能力查询返回 `false`，四桌基础 CPU 可用。
 
 含 ABI 检查的 Stockfish 预览在同一模拟器安装通过，能力查询返回 `false`。Windows 与 Android 的验证脚本分别为 `pnpm exec tsx scripts/chess-stockfish-windows-smoke.ts <官方 stockfish.exe 路径>` 与 `pnpm exec tsx scripts/android-engine-ipc-smoke.ts <adb> <序列号> <包名> stockfish <available 或 absent>`。
+
+## ARM64 皮卡鱼原生预览
+
+用同一个 Android 打包脚本选择皮卡鱼。普通 APK 继续用 `pnpm tauri android build --debug --target aarch64 --apk`。预览脚本在结束后会恢复普通 APK 和 Gradle 配置。同一工作树中请串行执行构建。
+
+```powershell
+./scripts/package-android-engine.ps1 -Pikafish
+./scripts/package-android-engine.ps1 -PikafishArchive <官方Pikafish.2026-09-06.7z路径>
+./scripts/package-android-engine.ps1 -Stockfish -Pikafish
+```
+
+前两行为单引擎构建的两种方式。预览输出为 `src-tauri/target/p7/Dragon-Kings-Table_Android_ARM64_Pikafish-debug.apk`，也可组合 Stockfish 或 YaneuraOu。预览沿用普通包的应用 ID `com.ray011116.dragon_kings_table`。 [打包脚本](../../scripts/package-android-engine.ps1)
+
+- 固定官方 `Pikafish-2026-09-06` 及源码提交 `4c17cee11f888ae1d48a9494f2e2239f019f0a1f`。归档、`Pikafish-Android-arm64-universal` 和 `pikafish.nnue` 分别核对 SHA-256。APK 含 GPLv3 引擎许可、作者名单、对应源码地址及独立的 NNUE 许可。商业使用权重须获许可。 [官方归档](https://github.com/official-pikafish/Pikafish/releases/download/Pikafish-2026-09-06/Pikafish.2026-09-06.7z) · [固定版本源码](https://github.com/official-pikafish/Pikafish/tree/4c17cee11f888ae1d48a9494f2e2239f019f0a1f) · [权重许可](https://github.com/official-pikafish/Networks#nnue-license) · [固定哈希](roadmap/xiangqi.md#官方引擎与权重)
+- 可执行文件安装为 `nativeLibraryDir/libdkt_pikafish.so`。首次搜索从签名 APK 读取约 50.7 MB 权重，流式核对 SHA-256 与长度后替换应用缓存 `dkt-pikafish/pikafish.nnue`，再将绝对路径传给 UCI `EvalFile`。后续按缓存大小及校验记录复用文件。将棋和象棋共用 Kotlin 权重准备函数，各用自己的缓存目录，进程入口都来自 APK 原生安装目录。官方 ELF 有 4 KiB 对齐的 `PT_LOAD` 段，非 4 KiB 页系统返回不可用。 [Android 页大小要求](https://developer.android.com/guide/practices/page-sizes)
+- 新增 `invoke<boolean>("xiangqi_pikafish_available")`。Android 检查设备首选 ABI、安装后的程序、执行权限、页大小及 APK 中的权重资源，查询过程不解包权重、不启动进程。普通 APK 返回 `false`。Windows/macOS 检查既有引擎目录中的程序与权重。业务 UI 由统筹接线，查询或搜索失败可使用现有基础电脑。
+- `invoke<string[]>("xiangqi_review_search", { moves, requestId })` 保持原接口。使用标准起局、完整 ICCS 历史、单线程、16 MiB 哈希、30,000 节点和 MultiPV 3。输出保留引擎行棋方视角的分值，业务层可换算为红方视角。取消仍用 `cancel_table_analysis`，在准备权重期间收到取消则会在启动引擎前退出。围棋的引擎定位和协议未改动。
+
+### 验收
+
+2026-12-04 在 Windows 11 x64、Android Studio JBR、SDK 37 和 NDK 30.0.16248370 构建并复核 ARM64 Debug APK。三个 APK 均验签通过。普通包无皮卡鱼资源，预览含 ABI 检查和原生库提取配置，包内引擎和权重的哈希与官方资源一致，权重元数据也与文件一致。损坏归档被拒绝，Gradle 和普通 APK 保留，暂存资源已清理。
+
+| 调试 APK | SHA-256 |
+| --- | --- |
+| 普通 | `ade2c9dea635faf7afc56ae55b1dd622eb6429da3ca968580afc634cad900386` |
+| Pikafish | `07a7c711ffcf47a5b19861be72814874982c22ee1b11695608620430a1975514` |
+| Stockfish 与 Pikafish | `4d479897772c09b480eeff2be235122a8b4b8721e4a485b1f9ade74dbdb4e2f6` |
+
+Windows WebView2 调试构建用官方 Windows 皮卡鱼和相同权重通过 IPC 回归。样例返回三条有分候选和 `bestmove b0c2 ponder b7d7`，验证了缺程序、缺权重、取消以及权重移除后的能力查询。Stockfish 现有 IPC 回归也通过。TypeScript 测试 244 项通过、1 项条件跳过，Rust 测试 26 项通过，前端生产构建通过。
+
+Windows IPC 可用 `pnpm exec tsx scripts/xiangqi-pikafish-windows-smoke.ts <官方Windows程序路径> <权重路径>` 复验。Android 由统筹串行验收。先验证普通 APK 能力为 `false` 及基础电脑应手，再验证 4 KiB 页 ARM64 上的预览包能力为 `true`。离线提交 `["b2b9","a9b9","h2e2","h9g7"]` 和唯一 `requestId`，应返回 3 条有分候选与合法 `bestmove`，随后检查缓存复用、删除缓存后从 APK 恢复和取消。记录真机 ABI、页大小和冷启动耗时，x86_64 模拟器上的 ARM64 转译另行记录。 [Windows IPC 脚本](../../scripts/xiangqi-pikafish-windows-smoke.ts)
