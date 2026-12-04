@@ -155,6 +155,26 @@ pnpm tauri build --debug --no-bundle
 pnpm exec tsx tests/xiangqi-practice-windows-smoke.ts src-tauri/target/debug/dragon-kings-table.exe
 ```
 
+### 低兵对单将 · 例胜与例和
+
+从「中国象棋 → 同屏对弈 → 解将与残局练习」的「选择练习」打开「低兵对单将 · 红先例胜」或「低兵对单将 · 黑先例和」。两题使用同一个原创摆法，红帅在 `e0`，红兵在 `d8`，黑将在 `d7`。只改变当前手番。
+
+- **红先例胜**。低兵左右横移到 `c8` 或 `e8` 都控制 `d8`，红帅同时封住 `e7`。黑将没被将军，但已无合法着法，按困毙判黑负。把兵推进 `d9` 则会放出 `d8`，练习会指出黑将的反例应手。
+- **黑先例和**。`d7d8` 吃兵是黑方唯一的合法着。吃兵后穷举出 27 个可达的棋面及手番，每个局面均有合法着，双方都无法将军。点「固定示范 · 走一轮」会重放 `e0f0 d8d7 f0e0 d7d8`，每轮四手，到相同棋面与手番第四次出现才由本桌判和。示范没有长将，本桌若在重复区间中仅一方步步将军则判该方负。
+
+这组题用具体摆法对照手番对结果的影响。困毙负和无法分胜负时判和可见世界象棋联合会竞赛规则第 3 条。应用练习中，吃兵后实际走到四次重复才显示终局。 [世界象棋规则，第 3 条](https://www.wxf-xiangqi.org/images/wxf-rules/2018_World_XiangQi_Rules_English2018.pdf#page=15)
+
+题目只用本桌走法与终局判定，无需联网或引擎，练习进度仅留在当次画面。此为当前经典内容的最后一组，后续以对弈和棋谱体验回归为主。象棋专项 57 项通过，含 304 像素 Chromium 交互，TypeScript 静态检查通过。Windows 原生窄屏冒烟脚本已加入两题，待统筹分配构建窗口。Android 真机、macOS 和正式安装包未测。
+
+```powershell
+$env:XIANGQI_REPLAY_BROWSER = 'C:/Program Files/Google/Chrome/Application/chrome.exe'
+pnpm exec tsx --test --test-concurrency=2 tests/variant-xiangqi*.test.ts
+pnpm exec tsc --noEmit
+# 仅在统筹分配原生时段后执行
+cmd /d /c 'set CARGO_BUILD_JOBS=2&& pnpm tauri build --debug --no-bundle'
+pnpm exec tsx tests/xiangqi-practice-windows-smoke.ts src-tauri/target/debug/dragon-kings-table.exe
+```
+
 ## 阶段 4 · 新手规则
 
 入口为「中国象棋 → 新手规则」。用选择器在三道原创小局面间切换。先选指定红子，再点落点。错着保留原题，可看原因后继续尝试，或点「重试」回到题首。正确着法在棋盘上实际走出，并用同一套桌规验证。课程与每日杀局、解将与残局练习共用桌内练习挂载和返回流程，课程状态留在当前画面。

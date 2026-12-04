@@ -1,10 +1,11 @@
 import { iccsPoint } from "./record";
+import { endgamePairAnswers, endgamePairPosition, playDrawRound, playEndgamePair } from "./endgame-pair";
 import { assessCheck, checkingMateMoves } from "./mate-drill";
 import { openingLesson, playOpeningStep } from "./opening-lesson";
 import { XiangqiGame, afterLegalMove, inCheck, legalMoves, mateInOne, opening, type Move, type Piece, type Position } from "./rules";
 
-export type Exercise = "defend" | "mate" | "three-mate" | "opening";
-export type Phase = "defend" | "first-check" | "finish" | "attack" | "opening" | "solved" | "retry";
+export type Exercise = "defend" | "mate" | "three-mate" | "opening" | "endgame-win" | "endgame-draw";
+export type Phase = "defend" | "first-check" | "finish" | "attack" | "opening" | "endgame" | "draw-demo" | "solved" | "retry";
 export const threeMateLimit = 3;
 
 export const exerciseTitle: Record<Exercise, string> = {
@@ -12,10 +13,17 @@ export const exerciseTitle: Record<Exercise, string> = {
   mate: "车先将，兵马收官",
   "three-mate": "三步连将 · 兵马逼将",
   opening: "中炮对屏风马",
+  "endgame-win": "低兵对单将 · 红先例胜",
+  "endgame-draw": "低兵对单将 · 黑先例和",
 };
+
+export function isEndgamePair(exercise: Exercise): boolean {
+  return exercise === "endgame-win" || exercise === "endgame-draw";
+}
 
 export function exercisePosition(exercise: Exercise): Position {
   if (exercise === "opening") return opening();
+  if (isEndgamePair(exercise)) return endgamePairPosition(exercise === "endgame-win" ? "red" : "black");
   const board = Array<Piece | null>(90).fill(null);
   if (exercise === "three-mate") {
     board[iccsPoint("d0")] = { side: "red", kind: "general" };
@@ -50,6 +58,7 @@ function forcedReply(position: Position): Move | undefined {
 }
 
 export function exerciseAnswers(exercise: Exclude<Exercise, "opening">, position: Position, phase: Phase, remaining = threeMateLimit): Move[] {
+  if (isEndgamePair(exercise)) return endgamePairAnswers(position);
   if (exercise === "defend") return [...legalMoves(position)].filter(move => move[1] === iccsPoint("e7"));
   if (exercise === "three-mate") return checkingMateMoves(position, remaining);
   if (phase === "finish") return mateInOne(position);
@@ -62,7 +71,8 @@ export class ExerciseGame {
 
   constructor(readonly exercise: Exercise) {
     this.game = new XiangqiGame(exercisePosition(exercise));
-    this.phase = exercise === "mate" ? "first-check" : exercise === "three-mate" ? "attack" : exercise;
+    this.phase = exercise === "mate" ? "first-check" : exercise === "three-mate" ? "attack" :
+      exercise === "opening" || exercise === "defend" ? exercise : "endgame";
   }
 
   get redMovesLeft(): number {
@@ -101,6 +111,12 @@ export class ExerciseGame {
 
   play(move: Move): { legal: boolean; text: string } {
     if (this.phase === "solved" || this.phase === "retry") return { legal: false, text: "请重试练习。" };
+    if (this.phase === "draw-demo") return { legal: false, text: "请点击按钮继续固定示范。" };
+    if (this.phase === "endgame") {
+      const result = playEndgamePair(this.game, move);
+      if (this.game.history.length) this.phase = this.exercise === "endgame-win" ? "solved" : "draw-demo";
+      return result;
+    }
     if (this.phase === "opening") {
       const result = playOpeningStep(this.game, move);
       if (this.game.history.length === openingLesson.length) this.phase = "solved";
@@ -133,5 +149,13 @@ export class ExerciseGame {
     }
     this.phase = "retry";
     return { legal: true, text: notation + "未将死黑将。应封住黑将所有退路，再将军。" };
+  }
+
+  continueDraw(): string {
+    if (this.phase !== "draw-demo") return "固定示范还未开始。";
+    const result = playDrawRound(this.game);
+    if (!result.played) this.phase = "retry";
+    else if (this.game.result) this.phase = "solved";
+    return result.text;
   }
 }

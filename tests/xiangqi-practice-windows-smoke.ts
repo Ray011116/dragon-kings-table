@@ -129,6 +129,27 @@ try {
   await action("retry");
   assert.match(await text(practice + " .xq-round") ?? "", /1 \/ 6 手 · 红方/);
   assert.equal(await text(`${practice} [data-xq-point="${iccsPoint("h2")}"]`), "炮");
+
+  await chooseExercise("endgame-win");
+  assert.equal(await text(practice + " .xq-round"), "红方先行");
+  await move(practice, "d8", "d9");
+  assert.match(await feedback() ?? "", /黑方还可走将4退1/);
+  await action("answers");
+  assert.match(await text(practice + " .xq-record") ?? "", /兵六平七、兵六平五/);
+  await move(practice, "d8", "e8");
+  assert.equal(await text(practice + " .xq-round"), "红方胜 · 困毙");
+  await chooseExercise("endgame-draw");
+  assert.equal(await text(practice + " .xq-round"), "黑方先行");
+  await move(practice, "d7", "d8");
+  assert.match(await feedback() ?? "", /吃掉红兵.*棋局仍可走/);
+  assert.match(await text(practice + " [data-xq-draw-rule]") ?? "", /第四次.*长将判负/);
+  for (const count of [2, 3, 4]) {
+    await action("draw-round");
+    assert.match(await feedback() ?? "", new RegExp("第 " + count + " 次出现"));
+  }
+  assert.equal(await text(practice + " .xq-round"), "和棋 · 四次重复");
+  assert.equal(await count(practice + ' [data-xq-practice="draw-round"]:not([hidden])'), 0);
+  assert.equal(await evaluate("document.documentElement.scrollWidth <= innerWidth"), true);
   await action("return");
   assert.equal(await count(practice), 0);
   assert.equal(await slot(), current);
@@ -189,7 +210,7 @@ try {
   assert.deepEqual(await archived(), [current]);
   assert.equal(await slot(), current);
   await closeWindow(app);
-  console.log("PASS: offline 320px opening lesson and rule lessons, existing mate drills and daily, unchanged live slot and SQLite archive");
+  console.log("PASS: offline 320px endgame pair, opening and rule lessons, existing mate drills and daily, unchanged live slot and SQLite archive");
 } finally {
   browser?.ws.close();
   if (app.exitCode === null) app.kill();

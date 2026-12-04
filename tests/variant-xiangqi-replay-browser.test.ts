@@ -333,6 +333,25 @@ void (async () => { try {
   eq(openingStep(), "练习完成", "alternating six moves complete the opening lesson");
   eq(practiceHint().includes("两匹正马"), true, "final explanation names the screen horses");
   eq(root.scrollWidth <= root.clientWidth, true, "opening fits a 304px host");
+  exercise.value = "endgame-win";
+  exercise.dispatchEvent(new Event("change", { bubbles: true }));
+  eq(openingStep(), "红方先行", "same-board win begins with Red");
+  practiceMove(12, 3);
+  eq(practiceHint().includes("黑方还可走将4退1"), true, "forcing the pawn forward leaves a concrete escape");
+  practiceMove(12, 11);
+  eq(openingStep(), "红方胜 · 困毙", "sideways soldier locks the palace without check");
+  exercise.value = "endgame-draw";
+  exercise.dispatchEvent(new Event("change", { bubbles: true }));
+  eq(openingStep(), "黑方先行", "same-board draw begins with Black");
+  practiceMove(21, 12);
+  eq(openingStep(), "仅余将帅 · 固定重复示范", "capture itself is not yet a table draw");
+  for (const count of [2, 3, 4]) {
+    practiceButton("draw-round").click();
+    eq(practiceHint().includes("第 " + count + " 次出现"), true, "fixed demo counts each occurrence");
+  }
+  eq(openingStep(), "和棋 · 四次重复", "table adjudicates on the fourth occurrence");
+  eq(practice.querySelector("[data-xq-draw-rule]").textContent.includes("长将判负"), true, "draw lesson states the perpetual-check rule");
+  eq(root.scrollWidth <= root.clientWidth, true, "endgame pair fits a 304px host");
   practiceButton("return").click();
   eq(point(54).getAttribute("aria-pressed"), "true", "three-move drill preserves live selection");
   eq(liveWrites, 0, "three-move drill leaves the game slot untouched");
