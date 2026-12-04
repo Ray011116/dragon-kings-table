@@ -34,6 +34,20 @@ pnpm exec tsc --noEmit
 git diff --check
 ```
 
+## 中盘判断 · 攻防速度
+
+从「练习 → 将棋教程 → 中盘 → 攻防速度」进入。第一幅原创局部图里，后手一旦拿到手番，可以走 1八龙或 1八角成将死。先手没有王手，可以用 3七金或 4九金吃掉 3八龙，化解两条将死路线。第二幅图保留 1八龙的威胁，先手却能立即用 9二打金、8二打金或 8二银成将死。8二银不成也是王手，但后手还有 9二玉一着。[将棋信息局的速度计算](https://book.mynavi.jp/shogi/detail/id=131683) · [国际将棋论坛的攻防讲解](https://isf.shogi.or.jp/event/y2021/entry-368.html)
+
+第二幅的错着 9三打金可以形成必至。测试遍历后手全部合法应手，后手若没有直接将死先手，先手下一手均可将死。实战后手会抢先用 1八龙结束对局。课程 ID 为 `middlegame-attack-defense-speed`，沿用既有离线进度与重练。
+
+Windows 轻量训练专项 18 项通过，TypeScript 检查与差异检查通过。原生交互待统筹验收。可先用 3七金吃龙，再试 9三打金查看反馈，改走 8二银成完成。重练时用 4九金吃龙，再任选一个打金将死。
+
+```powershell
+pnpm exec tsx --test --test-concurrency=2 tests/p3-training.test.ts
+pnpm exec tsc --noEmit
+git diff --check
+```
+
 ## 四间飞车的振飞车方序盘
 
 从「练习 → 将棋教程 → 序盘 → 四间飞车 · 振飞车方的序盘」进入。课程身份为 `opening-fourth-file-rook@1`。执先手从标准开局可达的原创局面走出 6八飞。如果后手以 5二金开始布阵，示范把玉移到 2八，再用 3八银和原位 4九金组成片美浓。如果后手改推 8五步，则先走 7七角守住 8六。若这时先走 4八玉，示范的八筋步交换会让后手飞车深入 8六。两条路线的后手着法均为固定示范。[宫本广志的四间飞车序盘讲解](https://book.mynavi.jp/shogi/detail/?id=143964) · [井出隼平谈对急战时的吃步选择](https://book.mynavi.jp/shogi/detail/id=89567)

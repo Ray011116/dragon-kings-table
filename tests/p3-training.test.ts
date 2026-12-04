@@ -346,6 +346,57 @@ test("middlegame threat lesson requires defense against a mate in one or permits
 });
 
 
+test("attack-defense speed lesson compares a defended threat, hisshi, and immediate mate", () => {
+  const lesson = lessons.find(item => item.id === "middlegame-attack-defense-speed")!;
+  const [defend, attack] = lesson.steps;
+  assert.equal(lesson.topic, "middlegame");
+  assert.equal(lesson.steps.length, 2);
+  assert(defend && attack?.mistake);
+
+  const play = (position: Position, usi: string) => {
+    const move = findLegalMove(position, usi);
+    assert(move, usi);
+    return afterMove(position, move);
+  };
+  const isMate = (position: Position) => position.checked && legalMoves(position).next().done === true;
+  const asWhite = (sfen: string) => readPosition(sfen.replace(" b ", " w "));
+
+  const threatened = readPosition(defend.initial);
+  assert(!threatened.checked);
+  assert(![...legalMoves(threatened)].some(move => afterMove(threatened, move).checked));
+  assert(isMate(play(asWhite(defend.initial), "3h1h")));
+  assert(isMate(play(asWhite(defend.initial), "4e1h+")));
+  assert.deepEqual(defend.accepted, ["3g3h", "4i3h"]);
+  for (const usi of defend.accepted) {
+    const captured = play(threatened, usi);
+    assert.equal(captured.hand(BLACK).count("rook"), 1);
+    assert.equal(analyzeMate(captured, WHITE, 1).status, "no-mate", usi);
+  }
+
+  const race = readPosition(attack.initial);
+  assert(!race.checked);
+  const matingMoves = [...legalMoves(race)]
+    .filter(move => isMate(afterMove(race, move)))
+    .map(move => move.usi);
+  assert.deepEqual([...attack.accepted].sort(), matingMoves.sort());
+  assert.equal(matingMoves.length, 3);
+  const ordinaryCheck = play(race, "8c8b");
+  assert(ordinaryCheck.checked);
+  assert.deepEqual([...legalMoves(ordinaryCheck)].map(move => move.usi), ["9a9b"]);
+
+  const slower = play(race, attack.mistake.usi);
+  assert(!slower.checked);
+  assert(isMate(play(slower, "3h1h")));
+  const replies = [...legalMoves(slower)];
+  assert(replies.some(move => move.usi === "9a8a"), "white can try to move the king");
+  for (const reply of replies) {
+    const next = afterMove(slower, reply);
+    if (!isMate(next)) {
+      assert.equal(analyzeMate(next, BLACK, 1).status, "mate", reply.usi);
+    }
+  }
+});
+
 test("boat castle lesson forms from a legal opening and demonstrates the attack on 8g", () => {
   const lesson = lessons.find(item => item.id === "opening-boat")!;
   const [first, second, formation, attack] = lesson.steps;
