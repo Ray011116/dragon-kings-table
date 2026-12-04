@@ -3,7 +3,7 @@ import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { closeWindow, connectToApp, openPort, spawnPreview, wait } from '../../windows-app-test';
+import { closeWindow, connectToApp, openPort, spawnPreview, switchTable, wait } from '../../windows-app-test';
 import { fixtureSave } from './fixture';
 
 const exe = process.argv[2];
@@ -24,7 +24,8 @@ try {
   const key = 'dragon-kings-table.variant.mahjong';
   const raw = fixtureSave();
   await w.evaluate(`localStorage.setItem(${JSON.stringify(key)}, ${JSON.stringify(raw)})`);
-  await w.click('main .card[data-route="mahjong"]');
+  await switchTable(w, 'mahjong');
+  await w.click('main .card[data-route="variant-play"]');
   await w.click('[data-mj="naki"]');
   const snapshot = () => w.evaluate<string>(`localStorage.getItem(${JSON.stringify(key)})`);
   const control = (id: string) => w.click(`[data-mj-practice="${id}"]`);
@@ -57,6 +58,7 @@ try {
   await w.click('[data-table-open]');
   await wait(async () => (await w.text('.mj-replay-state'))?.includes('决策前'), 'migrated SQLite record opens');
   await w.click('[data-record-tool="live"]');
+  await w.click('[data-mj="resume"]');
   await wait(() => w.count('.mj-board'), 'live board after leaving replay');
   await wait(async () => await snapshot() !== raw, 'resumed CPU advances original snapshot');
   await closeWindow(app);

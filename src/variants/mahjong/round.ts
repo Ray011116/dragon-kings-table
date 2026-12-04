@@ -138,6 +138,7 @@ export class Round {
   private get log() { return this.engine._paipu.log.at(-1)! }
   private get deal() { return (this.log[0] as {qipai: Deal}).qipai }
   get humanSeat() { return this.board.player_id.indexOf(0) as Seat }
+  get honba() { return this.deal.changbang }
   get handLabel() {
     const {zhuangfeng, jushu, changbang} = this.deal;
     return '东南西北'[zhuangfeng] + '一二三四'[jushu]! + '局' + (changbang ? ` · ${changbang} 本场` : '');

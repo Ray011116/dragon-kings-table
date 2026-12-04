@@ -104,6 +104,8 @@
 .mj-table .mj-waits { margin-top: 8px; color: var(--mj-gold); font-size: 13px; }
 .mj-table .mj-result, .mj-table .mj-confirm { margin-bottom: 12px; border-color: #9e855e; }
 .mj-table .mj-result p, .mj-table .mj-confirm p, .mj-table .mj-rules p { color: #d5d4c5; margin: 7px 0; font-size: 14px; }
+.mj-table .mj-resume-position { display: flex; gap: 6px 16px; flex-wrap: wrap; }
+.mj-table .mj-resume-position strong { color: var(--mj-gold); }
 .mj-table .mj-result .mj-indicators { justify-content: flex-start; }
 .mj-table .mj-balances { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 6px; margin-top: 12px; }
 .mj-table .mj-balances div { display: grid; color: #d0d0c0; border-top: 1px solid #656752; padding-top: 6px; font-size: 12px; }
@@ -166,6 +168,7 @@
   .mj-table .mj-small { width: 19px; height: 26px; font-size: 12px; }
   .mj-table .mj-seat-head { margin-bottom: 5px; }
   .mj-table .mj-hand-head { justify-content: flex-start; }
+  .mj-table .mj-resume-summary .mj-balances { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .mj-table .mj-button { min-height: 44px; }
   .mj-table .mj-replay-nav { display: grid; }
   .mj-table .mj-replay-nav select { min-height: 44px; }

@@ -74,6 +74,7 @@ try {
   assert.equal(await snapshot(), raw);
   assert.equal(await w.evaluate<string>(`document.querySelector('[data-mj-practice="back"]').click();
     localStorage.getItem(${JSON.stringify(key)})`), raw);
+  await w.click('[data-mj="resume"]');
   await wait(async () => await snapshot() !== raw, 'original CPU advances after return');
   await w.click('[data-record-tool="library"]');
   await w.click('[data-table-open]');

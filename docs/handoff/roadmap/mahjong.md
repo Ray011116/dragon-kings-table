@@ -34,16 +34,23 @@ foreach ($day in 10..21) { pnpm exec tsx $smoke $exe "2026-12-$day" }
 
 ## 东一局、东风局与半庄
 
-- 在「国士之桌 → 人机对弈」首次开局或点击「重新开局」后，可选东一局、东风局或南风局（半庄）。已有对局直接续局，打开重开选择后可以保留原局。玩家从东家开始，之后随庄家轮换座风，玩家的牌河保持在自己一侧。
+- 在「国士之桌 → 人机对弈」打开未完局时，先显示赛制、局次、本场、四家分数和当前座风。有立直供托时显示金额。若本局已经结算，点击「继续本局」后可以回到结算画面，再继续比赛。摘要与每日何切期间暂停电脑。
+- 首次开局或选择「另开一局」「重新开局」后，可选东一局、东风局或南风局（半庄）。已有存档时还需点击「确认覆盖并开局」，返回选赛制、保留本局或退出棋桌都保留原档。新局保存成功后才切换到新牌桌。窗口失去焦点或隐藏时暂停等待中的电脑动作，回到前台后恢复。
+- 玩家从东家开始，之后随庄家轮换座风，玩家的牌河保持在自己一侧。
 - 东一局维持单局结算。东风局打东场，半庄打东、南两场。每局显示结算后点击「继续比赛」，进入下一局或终场排名。沿用 majiang-core 1.4.1 的点数、连庄、飞负提前结束和末局止连规则。禁加场，终场供托归首位。各家从 25,000 点开始。[规则库](https://github.com/kobalab/majiang-core/tree/v1.4.1)
 - 原东一局 v1 档可继续使用。东风和半庄使用 v2 保存每局牌山和动作，重放恢复轮庄、座风、本场和供托。完成比赛后归档到 SQLite，可在玩家视角跳到任一已记录的决策。四桌备份同时接受两种麻将档。
-- Windows x64 已通过 TypeScript 全仓测试和 Tauri Debug 构建。麻将与备份专项合计 48 项通过。360 像素断网 WebView2 验证了三个选项、取消重开、重启续局、庄家轮换后玩家仍可出牌、终场排名和真实 SQLite 牌谱。规则专项用固定牌山完成东风四局和半庄八局，另验连庄、供托和点数守恒。macOS、Android 真机与安装包待测。
+- Windows x64 Tauri Debug 与前端构建通过。麻将与备份专项通过 67 项，全仓通过 316 项、按条件跳过 4 项。固定牌山规则用例覆盖东风四局、半庄八局、连庄、供托、点数守恒与 128 局电脑压力回归。
+- 360 像素断网 WebView2 验证了 v1/v2 续局摘要、正常重启、返回或取消不改旧档、确认保存失败后重试、东四局跨入南一局且重启后仍可出牌、东风局终场排名与真实 SQLite 牌谱。后台测试用 Windows 原生最小化，恢复窗口后用 WebView2 调试协议归还焦点，核对 CPU 复动及中断测试进程后仍能读取原进度。每日何切以 12-11 的四解并列题验证桌内与练习入口、作答、重做和恢复原局。此轮 Android 真机、macOS 与 Windows 安装包待测。
 
 ```powershell
-pnpm exec tsx --test tests/variant-mahjong.test.ts tests/variant-backup-format.test.ts
-pnpm test
+pnpm exec tsc --noEmit
+pnpm exec tsx --test --test-concurrency=2 tests/variant-mahjong.test.ts tests/variant-mahjong-daily.test.ts tests/variant-backup-format.test.ts
+pnpm exec tsx --test --test-concurrency=2 tests/*.test.ts
+$env:CARGO_BUILD_JOBS = '2'
 pnpm tauri build --debug --no-bundle
-pnpm exec tsx scripts/analysis/mahjong/windows-match-smoke.ts src-tauri/target/debug/dragon-kings-table.exe
+$exe = 'src-tauri/target/debug/dragon-kings-table.exe'
+pnpm exec tsx scripts/analysis/mahjong/windows-match-smoke.ts $exe
+pnpm exec tsx scripts/analysis/mahjong/windows-daily-practice-smoke.ts $exe 2026-12-11
 ```
 
 ## 新手规则首版
