@@ -76,6 +76,17 @@ export class Replay {
     return this.frames[this.index - this.first]!;
   }
 
+  get canUndoVariationMove(): boolean {
+    return Boolean(this.active && this.index === this.last && this.index > this.first);
+  }
+
+  undoVariationMove(): boolean {
+    if (!this.active || !this.canUndoVariationMove) return false;
+    this.active.frames.pop();
+    this.active.cursor--;
+    return true;
+  }
+
   get movesThroughCurrent(): Ply[] {
     return [...this.record.moves.slice(0, this.first),
       ...this.frames.slice(1, this.index - this.first + 1).map(frame => frame.ply!)];

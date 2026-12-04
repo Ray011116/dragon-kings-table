@@ -108,7 +108,7 @@ function reviewAnalysisHTML(view: ReviewAnalysisView, color: Color, canTry: bool
   return `<section class="panel review-analysis" aria-label="局面分析">
     <p class="review-evaluation" role="status"><strong>${evaluationLabel(preferred.evaluation, color)}</strong>
       <span>${source === "native" ? "YaneuraOu" : "内置引擎"}</span></p>
-    <h2>候选变化</h2><ol class="review-candidates">${candidates.map(({ moves, evaluation }, index) => {
+    <h2>${candidates.length === 1 ? "推荐下一手" : "候选变化"}</h2><ol class="review-candidates">${candidates.map(({ moves, evaluation }, index) => {
       const preview = moves.slice(0, 3).map(move => (move.color === BLACK ? "☗ " : "☖ ") + moveLabel(move)).join("　");
       return `<li><button type="button" class="button" data-action="review-candidate" data-candidate="${index}">
         <strong>${escapeHTML(preview)}${moves.length > 3 ? " …" : ""}</strong>
@@ -169,6 +169,7 @@ export function reviewHTML(replay: Replay, selected: Source | undefined, moves: 
         ${go(first, "首手", index === first, "review-first")}${go(index - 1, "上一步", index === first, "review-prev")}
         ${go(index + 1, "下一步", index === last, "review-next")}${go(last, "末手", index === last, "review-last")}</div>
       <div class="actions">${!trying ? button("review-try", "从此处试走", { primary: true, disabled: !canTry }) : ""}
+        ${trying ? button("review-undo", "撤回试走一手", { disabled: !replay.canUndoVariationMove }) : ""}
         ${button("review-continue", "从此局面续弈", { disabled: !canTry || !canContinue })}
         ${button("review-flip", "翻转棋盘")}${analysis ? button("review-analyze", analysis.enabled ? "停止分析" : "分析当前局面",
           { disabled: gameAnalysis?.status === "running" || (!canTry && !analysis.enabled), pressed: analysis.enabled }) : ""}</div>
