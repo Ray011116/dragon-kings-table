@@ -1,6 +1,7 @@
 import { boardMarkup, createPoints, drawPoints, focusPoint } from "./board";
 import { mountCpu } from "./cpu-view";
 import { mountDaily } from "./daily-view";
+import { watchPikafish } from "./engine-search";
 import { liveAnalysisMarkup, mountLiveAnalysis } from "./live-analysis";
 import { mountPractice } from "./practice-view";
 import { mountRuleLessons } from "./rule-lessons-view";
@@ -66,7 +67,9 @@ export function mount(root: HTMLElement, slot: Slot): () => void {
   let problem: "read" | "invalid" | "write" | null = null;
   let feedback = "";
   let closeExercise: (() => void) | undefined;
-  const analysis = mountLiveAnalysis(find(".xq-live-analysis"), () =>
+  const listeners = new AbortController();
+  const engineAvailable = watchPikafish(listeners.signal, render);
+  const analysis = mountLiveAnalysis(find(".xq-live-analysis"), engineAvailable, () =>
     view.hidden || dialog.open || problem === "invalid" || problem === "read" ? null : game,
     render, "当前局面暂不可分析。");
 
@@ -154,7 +157,6 @@ export function mount(root: HTMLElement, slot: Slot): () => void {
     render();
   }
 
-  const listeners = new AbortController();
   view.addEventListener("click", event => {
     const button = event.target instanceof Element ? event.target.closest("button") : null;
     if (!button) return;

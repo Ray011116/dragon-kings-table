@@ -1,6 +1,6 @@
 import { boardMarkup, createPoints, drawPoints, focusPoint } from "./board";
-import { preferredCpu, searchCpu } from "./cpu-search";
-import { searchPosition } from "./engine-search";
+import { cpuPreference, searchCpu } from "./cpu-search";
+import { searchPosition, unavailablePikafishNote, watchPikafish } from "./engine-search";
 import { replayRecord, resultText, sideText } from "./record";
 import { gameAt, reviewCandidates, scoreText, type Candidate } from "./review-analysis";
 import { inCheck, legalMoves, nameOf, type Move, type Side, type XiangqiGame } from "./rules";
@@ -97,7 +97,7 @@ export function mountReplay(root: HTMLElement, raw: string): () => void {
   let cpuWaiting = false;
   let cpuFailed = false;
   let background = false;
-  let source = preferredCpu;
+  let source: string | null = null;
   let trialNote = "";
   let plan: readonly Move[] = [];
   let selected: number | null = null;
@@ -105,6 +105,8 @@ export function mountReplay(root: HTMLElement, raw: string): () => void {
   let candidates: Candidate[] = [];
   let analysisRequest: AbortController | null = null;
   let analysisNote = "";
+  const listeners = new AbortController();
+  const engineAvailable = watchPikafish(listeners.signal, () => { render(); maybeCpu(); });
 
   const mainline = () => history.slice(0, index).map(ply => ply.move);
   const endingHere = () => branch ? branch.result : index === history.length ? result : null;
@@ -123,16 +125,18 @@ export function mountReplay(root: HTMLElement, raw: string): () => void {
     nextButton.hidden = plan.length === 0;
     continueButton.hidden = !computerTurn() || !!ending || !(cpuWaiting || cpuFailed);
     continueButton.textContent = cpuFailed ? "重试电脑落子" : "继续电脑落子";
-    const mode = !branch ? "" : human ? "你执" + sideText(human) + " · 对手 · " + source : "双方自己走";
+    const mode = !branch ? "" : human ? "你执" + sideText(human) + " · 对手 · " +
+      (source ?? cpuPreference(engineAvailable())) : "双方自己走";
     trialStatus.textContent = [mode, trialNote].filter(Boolean).join("。");
   }
 
   function renderAnalysis() {
     const ending = endingHere();
-    analyzeButton.disabled = analysisRequest !== null || ending !== null || computerTurn();
+    const available = engineAvailable();
+    analyzeButton.disabled = !available || analysisRequest !== null || ending !== null || computerTurn();
     cancelButton.hidden = analysisRequest === null;
     analysisStatus.textContent = analysisRequest ? "正在分析当前局面…" :
-      analysisNote || (ending ? "本桌规则已裁定终局。" : "");
+      analysisNote || (ending ? "本桌规则已裁定终局。" : !available ? unavailablePikafishNote(available) : "");
     choices.replaceChildren(...candidates.map(candidate => {
       const row = document.createElement("li");
       const text = document.createElement("div");
@@ -193,12 +197,13 @@ export function mountReplay(root: HTMLElement, raw: string): () => void {
   }
 
   function maybeCpu() {
-    if (!branch || branch.result || !computerTurn() || cpuRequest || cpuWaiting || cpuFailed || !ready()) return;
+    const available = engineAvailable();
+    if (!branch || branch.result || !computerTurn() || cpuRequest || cpuWaiting || cpuFailed || !ready() || available === null) return;
     const game = branch;
     const request = new AbortController();
     cpuRequest = request;
     render();
-    void searchCpu(game, request.signal).then(reply => {
+    void searchCpu(game, request.signal, available).then(reply => {
       if (!reply || cpuRequest !== request || branch !== game || !ready()) return;
       cpuRequest = null;
       source = reply.source;
@@ -220,7 +225,7 @@ export function mountReplay(root: HTMLElement, raw: string): () => void {
   }
 
   async function analyzePosition() {
-    if (analysisRequest || endingHere() || computerTurn() || !ready()) return;
+    if (!engineAvailable() || analysisRequest || endingHere() || computerTurn() || !ready()) return;
     const prefix = branch?.history.map(ply => ply.move) ?? mainline();
     resetAnalysis();
     const request = new AbortController();
@@ -252,7 +257,7 @@ export function mountReplay(root: HTMLElement, raw: string): () => void {
     human = null;
     cpuWaiting = false;
     cpuFailed = false;
-    source = preferredCpu;
+    source = null;
     trialNote = "";
     plan = [];
     selected = null;
@@ -302,7 +307,6 @@ export function mountReplay(root: HTMLElement, raw: string): () => void {
     renderBoard();
   }
 
-  const listeners = new AbortController();
   view.addEventListener("click", event => {
     const button = event.target instanceof Element ? event.target.closest("button") : null;
     if (!button || button.disabled) return;

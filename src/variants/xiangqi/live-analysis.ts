@@ -1,5 +1,4 @@
-import { desktopReviewAnalysis } from "../../platform";
-import { searchPosition } from "./engine-search";
+import { searchPosition, unavailablePikafishNote, type PikafishAvailability } from "./engine-search";
 import { resultText } from "./record";
 import { reviewCandidates, scoreText } from "./review-analysis";
 import type { Move, XiangqiGame } from "./rules";
@@ -16,6 +15,7 @@ export const liveAnalysisMarkup = `<section class="xq-live-analysis" aria-label=
 
 export function mountLiveAnalysis(
   panel: HTMLElement,
+  engineAvailable: () => PikafishAvailability,
   currentGame: () => XiangqiGame | null,
   repaint: () => void,
   blockedNote: string,
@@ -32,9 +32,10 @@ export function mountLiveAnalysis(
 
   function render() {
     const game = activeGame();
-    analyze.disabled = !desktopReviewAnalysis || !game || !!game.result || pending !== null;
+    const available = engineAvailable();
+    analyze.disabled = !available || !game || !!game.result || pending !== null;
     cancel.hidden = pending === null;
-    status.textContent = !desktopReviewAnalysis ? "当前平台暂无皮卡鱼局势分析。" :
+    status.textContent = !available ? unavailablePikafishNote(available) :
       pending ? "皮卡鱼正在分析…" : note ||
       (game?.result ? "对局已结束。" : !game ? blockedNote : "皮卡鱼评估采用红方视角。");
   }
@@ -50,7 +51,7 @@ export function mountLiveAnalysis(
 
   async function start() {
     const game = activeGame();
-    if (!desktopReviewAnalysis || !game || game.result || pending) return;
+    if (!engineAvailable() || !game || game.result || pending) return;
     const position = game.position;
     const prefix = game.history.map(ply => ply.move);
     const request = new AbortController();

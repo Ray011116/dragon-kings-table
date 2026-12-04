@@ -27,8 +27,19 @@ const candidate = rank => get('[data-xq-candidate="' + rank + '"]');
 const analysisStatus = () => get("[data-xq-analysis-status]").textContent;
 const searches = [];
 const cancelled = [];
+const android = import.meta.env.TAURI_ENV_PLATFORM === "android";
+const installed = import.meta.env.XIANGQI_TEST_PIKAFISH;
+const native = !android || installed;
+let capabilityCalls = 0;
+let nextProbe;
 window.__TAURI_INTERNALS__ = {
   invoke: (command, args) => {
+    if (command === "xiangqi_pikafish_available") {
+      capabilityCalls++;
+      const probe = nextProbe;
+      nextProbe = undefined;
+      return probe ? probe() : Promise.resolve(installed);
+    }
     if (command === "xiangqi_review_search") {
       return new Promise((resolve, reject) => searches.push({ ...args, resolve, reject }));
     }
@@ -128,61 +139,71 @@ void (async () => { try {
   release();
 
   release = mountReplay(root, importRecord("b2b9 a9b9"));
-  ply(1).click();
-  analyze();
-  eq(searches[0].moves.join(" "), "b2b9", "analysis sends full mainline history");
-  seek("next").click();
-  eq(cancelled[0], searches[0].requestId, "navigating cancels obsolete search");
-  analyze();
-  eq(searches[1].moves.join(" "), "b2b9 a9b9", "new position has full history");
-  eq(searches[0].requestId === searches[1].requestId, false, "requests have separate IDs");
-  searches[0].resolve(["info depth 10 score cp 84 pv a9b9"]);
   await tick();
-  eq(candidate(1), null, "stale reply is ignored during a new search");
-  eq(analysisStatus(), "正在分析当前局面…", "newer search stays pending");
-  get("[data-xq-cancel]").click();
-  eq(cancelled[1], searches[1].requestId, "explicit cancel uses request ID");
-  searches[1].reject("cancelled");
-  await tick();
-  eq(analysisStatus(), "已取消分析。", "cancelled reply cannot show an error");
+  if (native) {
+    ply(1).click();
+    analyze();
+    eq(searches[0].moves.join(" "), "b2b9", "analysis sends full mainline history");
+    seek("next").click();
+    eq(cancelled[0], searches[0].requestId, "navigating cancels obsolete search");
+    analyze();
+    eq(searches[1].moves.join(" "), "b2b9 a9b9", "new position has full history");
+    eq(searches[0].requestId === searches[1].requestId, false, "requests have separate IDs");
+    searches[0].resolve(["info depth 10 score cp 84 pv a9b9"]);
+    await tick();
+    eq(candidate(1), null, "stale reply is ignored during a new search");
+    eq(analysisStatus(), "正在分析当前局面…", "newer search stays pending");
+    get("[data-xq-cancel]").click();
+    eq(cancelled[1], searches[1].requestId, "explicit cancel uses request ID");
+    searches[1].reject("cancelled");
+    await tick();
+    eq(analysisStatus(), "已取消分析。", "cancelled reply cannot show an error");
 
-  seek("prev").click();
-  analyze();
-  searches[2].resolve([
-    "info depth 10 multipv 1 score cp 84 pv a9b9 b0c2",
-    "info depth 10 multipv 2 score mate -3 pv b7e7",
-    "info depth 10 multipv 3 score cp -8 pv h9g7 a9b9",
-    "bestmove a9b9",
-  ]);
-  await tick();
-  eq(candidate(1).closest("li").textContent.includes("车1平2 · -84 cp"), true, "Black's score is shown from Red");
-  eq(candidate(2).closest("li").textContent.includes("红方将杀 3 步"), true, "mate is labeled from Red");
-  eq(candidate(3), null, "invalid continuation has no trial control");
-  candidate(1).click();
-  eq(text(1), "车", "candidate capture applied in trial");
-  eq(ply(1).getAttribute("aria-current"), "step", "record stays at trial root");
-  get("[data-xq-branch-next]").click();
-  eq(text(82), "", "trial can continue along candidate");
-  analyze();
-  eq(searches[3].moves.join(" "), "b2b9 a9b9 b0c2", "trial analysis includes mainline and branch");
-  get("[data-xq-return]").click();
-  eq(cancelled[2], searches[3].requestId, "leaving trial cancels search");
-  eq(text(1), "炮", "return restores the original capture");
-  eq(text(82), "马", "return removes trial continuation");
-  eq(root.querySelectorAll(".xq-point:disabled").length, 90, "mainline stays read-only");
-  searches[3].resolve(["info depth 8 score cp 1 pv h9g7", "bestmove h9g7"]);
-  await tick();
-  eq(candidate(1), null, "late trial reply cannot leak to mainline");
+    seek("prev").click();
+    analyze();
+    searches[2].resolve([
+      "info depth 10 multipv 1 score cp 84 pv a9b9 b0c2",
+      "info depth 10 multipv 2 score mate -3 pv b7e7",
+      "info depth 10 multipv 3 score cp -8 pv h9g7 a9b9",
+      "bestmove a9b9",
+    ]);
+    await tick();
+    eq(candidate(1).closest("li").textContent.includes("车1平2 · -84 cp"), true, "Black's score is shown from Red");
+    eq(candidate(2).closest("li").textContent.includes("红方将杀 3 步"), true, "mate is labeled from Red");
+    eq(candidate(3), null, "invalid continuation has no trial control");
+    candidate(1).click();
+    eq(text(1), "车", "candidate capture applied in trial");
+    eq(ply(1).getAttribute("aria-current"), "step", "record stays at trial root");
+    get("[data-xq-branch-next]").click();
+    eq(text(82), "", "trial can continue along candidate");
+    analyze();
+    eq(searches[3].moves.join(" "), "b2b9 a9b9 b0c2", "trial analysis includes mainline and branch");
+    get("[data-xq-return]").click();
+    eq(cancelled[2], searches[3].requestId, "leaving trial cancels search");
+    eq(text(1), "炮", "return restores the original capture");
+    eq(text(82), "马", "return removes trial continuation");
+    eq(root.querySelectorAll(".xq-point:disabled").length, 90, "mainline stays read-only");
+    searches[3].resolve(["info depth 8 score cp 1 pv h9g7", "bestmove h9g7"]);
+    await tick();
+    eq(candidate(1), null, "late trial reply cannot leak to mainline");
 
-  seek("first").click();
-  get("[data-xq-branch]").click();
-  point(64).click();
-  point(67).click();
-  analyze();
-  eq(searches[4].moves.join(" "), "b2e2", "free trial sends the entered move");
-  release();
-  eq(cancelled[3], searches[4].requestId, "unmount cancels active search");
-  eq(saved.length, 16, "engine trials do not change saved records");
+    seek("first").click();
+    get("[data-xq-branch]").click();
+    point(64).click();
+    point(67).click();
+    analyze();
+    eq(searches[4].moves.join(" "), "b2e2", "free trial sends the entered move");
+    release();
+    eq(cancelled[3], searches[4].requestId, "unmount cancels active search");
+    eq(saved.length, 16, "engine trials do not change saved records");
+  } else {
+    eq(get("[data-xq-analyze]").disabled, true, "unavailable Android engine disables replay analysis");
+    eq(analysisStatus().includes("暂无可用的皮卡鱼"), true, "replay explains missing engine");
+    ply(1).click();
+    eq(text(1), "炮", "old replay is readable without the engine");
+    eq(searches.length, 0, "unavailable replay engine sends no search");
+    release();
+  }
 
   const trial = command => get("[data-xq-" + command + "]");
   const trialBoard = () => get(".xq-round").textContent;
@@ -203,12 +224,12 @@ void (async () => { try {
   eq(status(), "黑方行棋", "return restores mainline turn");
   release();
 
-  const desktop = import.meta.env.TAURI_ENV_PLATFORM === "windows";
   release = mountReplay(root, importRecord("b2b9 a9b9"));
+  await tick();
   const openingSearch = searches.length;
   trial("trial-seat").value = "black";
   trial("branch").click();
-  if (desktop) {
+  if (native) {
     eq(searches[openingSearch].moves.length, 0, "computer Red can open the trial");
     searches[openingSearch].resolve(["bestmove b2e2"]);
   }
@@ -222,10 +243,10 @@ void (async () => { try {
   eq(trialBoard().includes("+1 手"), false, "foreground does not clear undo pause");
   const resumedSearch = searches.length;
   trial("branch-continue").click();
-  if (desktop) searches[resumedSearch].resolve(["bestmove b2e2"]);
+  if (native) searches[resumedSearch].resolve(["bestmove b2e2"]);
   await tick();
   eq(trialBoard().includes("+1 手 红方"), true, "explicit continue plays the restored turn");
-  eq(trial("trial-status").textContent.includes(desktop ? "皮卡鱼" : "基础电脑"), true, "actual engine label");
+  eq(trial("trial-status").textContent.includes(native ? "皮卡鱼" : "基础电脑"), true, "actual engine label");
   trial("return").click();
   eq(trialBoard().includes("初始局面"), true, "return to original opening");
 
@@ -233,7 +254,7 @@ void (async () => { try {
   trial("trial-seat").value = "red";
   const blackSearch = searches.length;
   trial("branch").click();
-  if (desktop) {
+  if (native) {
     const hidden = searches[blackSearch];
     eq(hidden.moves.join(" "), "b2b9", "computer Black gets arbitrary mainline prefix");
     window.dispatchEvent(new Event("pagehide"));
@@ -260,7 +281,7 @@ void (async () => { try {
   point(0).click(); point(1).click();
   const undoneSearch = searches.at(-1);
   trial("branch-undo").click();
-  if (desktop) {
+  if (native) {
     eq(undoneSearch.moves.join(" "), "b2b9 a9b9", "CPU sees the latest trial move");
     eq(cancelled.at(-1), undoneSearch.requestId, "undo cancels the trial reply");
     undoneSearch.resolve(["bestmove b0c2"]);
@@ -319,6 +340,7 @@ void (async () => { try {
   const previousSearchCount = searches.length;
   const previousCancelCount = cancelled.length;
   release = mountCpu(root);
+  await tick();
   get(".xq-cpu-setup select").value = "black";
   eq(get(".xq-cpu-setup [data-xq-cpu-level]").value, "standard", "new match defaults to standard");
   get(".xq-cpu-setup [data-xq-cpu-level]").value = "beginner";
@@ -328,7 +350,7 @@ void (async () => { try {
   const difficulty = () => JSON.parse(localStorage.getItem(cpuSlot)).difficulty;
   eq(difficulty(), "beginner", "opening uses the selected difficulty");
   const source = () => get("[data-xq-cpu-source]").textContent;
-  if (import.meta.env.TAURI_ENV_PLATFORM === "windows") {
+  if (native) {
     const beforePause = searches[previousSearchCount];
     eq(beforePause.moves.length, 0, "Red starts from the opening");
     window.dispatchEvent(new Event("pagehide"));
@@ -345,10 +367,11 @@ void (async () => { try {
     await tick();
     eq(played(), 0, "late native result cannot play after leaving");
     release = mountCpu(root);
+    await tick();
     searches[previousSearchCount + 2].reject("engine unavailable");
     await tick();
     await tick();
-    eq(source(), "对手 · 基础电脑（皮卡鱼不可用）", "desktop fallback label");
+    eq(source(), "对手 · 基础电脑（皮卡鱼不可用）", "failed native engine fallback label");
   } else {
     await tick();
     eq(source(), "对手 · 基础电脑", "Android fallback label");
@@ -375,7 +398,7 @@ void (async () => { try {
   eq(difficulty(), "beginner", "undo and remount retain difficulty");
   eq(searches.length, beforeUndo, "paused CPU makes no IPC request");
   cpu("continue").click();
-  if (import.meta.env.TAURI_ENV_PLATFORM === "windows") {
+  if (native) {
     searches[beforeUndo].resolve(["bestmove b2e2"]);
     await tick();
     point(27).click(); point(36).click();
@@ -393,10 +416,10 @@ void (async () => { try {
     fresh.resolve(["bestmove b0c2"]);
   }
   await tick();
-  eq(played(), import.meta.env.TAURI_ENV_PLATFORM === "windows" ? 3 : 1, "continue plays only the new CPU move");
+  eq(played(), native ? 3 : 1, "continue plays only the new CPU move");
   eq(difficulty(), "beginner", "continued CPU move retains difficulty");
   release();
-  if (!desktop) {
+  if (!native) {
     const position = importRecord("b2b9 a9b9");
     const old = { version: 1, human: "black", game: position };
     for (const [savedMatch, expectedTarget, label] of [
@@ -405,6 +428,7 @@ void (async () => { try {
     ]) {
       localStorage.setItem(cpuSlot, JSON.stringify(savedMatch));
       release = mountCpu(root);
+      await tick();
       await tick();
       const moves = JSON.parse(JSON.parse(localStorage.getItem(cpuSlot)).game).moves;
       eq(moves.length, 3, "resumed basic CPU plays one legal reply");
@@ -421,9 +445,10 @@ void (async () => { try {
   const command = name => get('[data-xq-cmd="' + name + '"]').click();
   let liveRaw = importRecord("b2e2");
   release = mount(root, { read: () => liveRaw, write: value => { liveRaw = value; } });
-  if (!desktop) {
+  await tick();
+  if (!native) {
     eq(liveAnalyze().disabled, true, "analysis unavailable on Android without native engine");
-    eq(liveStatus().includes("暂无皮卡鱼"), true, "platform status names the unavailable engine");
+    eq(liveStatus().includes("暂无可用的皮卡鱼"), true, "platform status names the unavailable engine");
     point(1).click(); point(20).click();
     eq(JSON.parse(liveRaw).moves.length, 2, "analysis availability does not stop local play");
   } else {
@@ -478,9 +503,10 @@ void (async () => { try {
   }
   release();
 
-  if (desktop) {
+  if (native) {
     localStorage.removeItem(cpuSlot);
     release = mountCpu(root);
+    await tick();
     const cpuButton = name => get('[data-xq-cpu="' + name + '"]');
     eq(liveAnalyze().disabled, true, "CPU analysis waits for a game");
     cpuButton("start").click();
@@ -505,6 +531,52 @@ void (async () => { try {
     await tick();
     eq(played(), 2, "late player analysis cannot save anything");
   }
+
+  if (android) {
+    const oldMatch = JSON.stringify({ version: 1, human: "red", game: importRecord("b2e2") });
+    localStorage.setItem(cpuSlot, oldMatch);
+    eq(hasUnfinishedCpu(), true, "legacy slot readable before any engine probe");
+    const beforeProbe = searches.length;
+    let resolveProbe;
+    nextProbe = () => new Promise(resolve => { resolveProbe = resolve; });
+    release = mountCpu(root);
+    eq(liveAnalyze().disabled, true, "analysis waits for the capability reply");
+    eq(source(), "对手 · 正在检查皮卡鱼…", "pending engine check is visible");
+    eq(searches.length, beforeProbe, "awaiting capability does not search yet");
+    eq(localStorage.getItem(cpuSlot), oldMatch, "pending capability does not rewrite old slot");
+    release();
+    resolveProbe(true);
+    await tick();
+    eq(searches.length, beforeProbe, "capability arriving after unmount cannot start a search");
+
+    nextProbe = () => new Promise(resolve => { resolveProbe = resolve; });
+    release = mountCpu(root);
+    window.dispatchEvent(new Event("pagehide"));
+    resolveProbe(true);
+    await tick();
+    eq(searches.length, beforeProbe, "capability arriving in background cannot start a search");
+    eq(localStorage.getItem(cpuSlot), oldMatch, "old slot stays intact until a move is committed");
+    window.dispatchEvent(new Event("pageshow"));
+    eq(searches.length, beforeProbe + 1, "newly available engine resumes exactly once");
+    eq(latest().moves.join(" "), "b2e2", "installed engine gets legacy position with full prefix");
+    latest().resolve(["bestmove b9c7"]);
+    await tick();
+    eq(played(), 2, "engine adds a single legal reply to legacy slot");
+    eq(difficulty(), "standard", "upgraded app keeps the legacy difficulty policy");
+    eq(source(), "对手 · 皮卡鱼", "confirmed engine labels its actual move");
+    release();
+
+    nextProbe = () => Promise.reject("unknown command");
+    release = mountCpu(root);
+    await tick();
+    eq(source(), "对手 · 基础电脑", "older Android bridge falls back to basic CPU");
+    eq(liveAnalyze().disabled, true, "older Android bridge cannot start analysis");
+    eq(played(), 2, "capability failure preserves the readable game");
+    release();
+    eq(capabilityCalls > 0, true, "Android checks the native capability");
+  } else {
+    eq(capabilityCalls, 0, "desktop behavior does not query the Android capability");
+  }
   result.dataset.result = "pass";
 } catch (error) {
   result.textContent = error.message;
@@ -515,17 +587,20 @@ void (async () => { try {
 }));
 `;
 
-test("Chromium plays Xiangqi exercises and reviews, and verifies CPU lifecycle on Android and Windows", { skip: !browser, timeout: 45000 }, async t => {
-  for (const platform of ["android", "windows"]) {
-    await t.test(platform, () => verifyBrowser(platform));
-  }
+test("Chromium plays Xiangqi exercises, reviews, and CPU with or without Pikafish", { skip: !browser, timeout: 60000 }, async t => {
+  await t.test("Android without Pikafish", () => verifyBrowser("android", false));
+  await t.test("Android with Pikafish", () => verifyBrowser("android", true));
+  await t.test("Windows", () => verifyBrowser("windows", false));
 });
 
-async function verifyBrowser(platform: string): Promise<void> {
+async function verifyBrowser(platform: string, installed: boolean): Promise<void> {
   const entry = "virtual:xiangqi-replay-smoke";
   const result = await build({
     configFile: false, logLevel: "silent",
-    define: { "import.meta.env.TAURI_ENV_PLATFORM": JSON.stringify(platform) },
+    define: {
+      "import.meta.env.TAURI_ENV_PLATFORM": JSON.stringify(platform),
+      "import.meta.env.XIANGQI_TEST_PIKAFISH": JSON.stringify(installed),
+    },
     plugins: [{
       name: "xiangqi-replay-test",
       resolveId(id) { return id === entry ? "\0" + entry : undefined; },
