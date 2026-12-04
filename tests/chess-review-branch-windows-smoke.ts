@@ -21,6 +21,7 @@ try {
   const square = (square: string) => `[data-chess-square="${square}"]`;
   const play = async (from: string, to: string) => { await click(square(from)); await click(square(to)); };
   const piece = (at: string) => evaluate<string>(`document.querySelector(${JSON.stringify(square(at))}).ariaLabel`);
+  const firstSquare = () => evaluate<string>('document.querySelector(".ch-board .ch-cell").dataset.chessSquare');
   const status = () => text(".ch-status");
   const activeSlot = 'localStorage.getItem("dragon-kings-table.variant.chess")';
   const undo = '[data-chess-cmd="branch-undo"]';
@@ -67,10 +68,25 @@ try {
   const saved = await evaluate(activeSlot);
   await importText("1. e4 a6 2. e5 d5 3. Nf3 *");
   await click('[data-chess-ply="4"]');
+  assert.equal(await firstSquare(), "a8");
+  await cmd("analyze");
+  const evaluation = await wait(() => text(".ch-analysis-result"), "original Stockfish analysis");
+  const beforeFlip = (await requests()).length;
+  await call("Emulation.setDeviceMetricsOverride", { width: 320, height: 850, deviceScaleFactor: 1, mobile: true });
+  await wait(() => evaluate("innerWidth === 320"), "320px viewport");
+  await cmd("flip");
+  assert.equal(await firstSquare(), "h1");
+  assert.equal(await text(".ch-analysis-result"), evaluation);
+  assert.equal((await requests()).length, beforeFlip);
+  assert.equal(await evaluate("document.documentElement.scrollWidth <= innerWidth"), true);
   const original = await pgn();
   await cmd("branch");
+  assert.equal(await firstSquare(), "h1");
   assert.equal(await count(`${undo}:disabled`), 1);
-  await play("e5", "d6");
+  await click(square("e5"));
+  await cmd("flip");
+  assert.equal(await firstSquare(), "a8");
+  await click(square("d6"));
   assert.match(await piece("d6"), /白方兵/);
   assert.match(await piece("d5"), /空格/);
   await cmd("branch-undo");
@@ -86,6 +102,8 @@ try {
   assert.deepEqual((await requests()).at(-1)?.moves, ["e2e4", "a7a6", "e4e5", "d7d5"]);
   await cmd("mainline");
   await release();
+  assert.equal(await firstSquare(), "h1");
+  assert.equal(await evaluate("document.activeElement.dataset.chessCmd"), "branch");
   assert.equal(await count("[data-chess-variation]"), 0);
   assert.equal(await count('[data-chess-ply="4"][aria-current="step"]'), 1);
   assert.equal(await pgn(), original);
@@ -97,7 +115,7 @@ try {
   assert.ok((await pgn()).includes(fen));
   await cmd("branch");
   await cmd("branch-black");
-  assert.equal(await evaluate('document.querySelector(".ch-board .ch-cell").dataset.chessSquare'), "h1");
+  assert.equal(await firstSquare(), "h1");
   await hold();
   await play("e8", "g8");
   await held();
@@ -129,13 +147,13 @@ try {
   assert.equal((await requests()).length, beforeContinue + 1);
   await cmd("branch-white");
   assert.match((await text("[data-chess-variation] .ch-subtitle"))!, /玩家执白/);
-  assert.equal(await evaluate('document.querySelector(".ch-board .ch-cell").dataset.chessSquare'), "a8");
+  assert.equal(await firstSquare(), "a8");
   await cmd("mainline");
   assert.match((await status())!, /初始局面/);
   assert.match(await piece("e8"), /黑方王/);
   assert.equal(await evaluate(activeSlot), saved);
   await closeWindow(app);
-  console.log("PASS: real Stockfish branch, both seats, offline basic reply, stale responses, PGN/FEN, undo, restored mainline and untouched active slot");
+  console.log("PASS: 320px replay flip, preserved Stockfish analysis and selection, both trial seats, offline basic reply, stale responses, PGN/FEN, undo and isolated active slot");
 } finally {
   browser?.ws.close();
   if (app.exitCode === null) app.kill();
