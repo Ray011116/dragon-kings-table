@@ -1,7 +1,8 @@
 import { boardMarkup, createPoints, drawPoints, focusPoint } from "./board";
 import { cpuPreference, searchCpu } from "./cpu-search";
 import { searchPosition, unavailablePikafishNote, watchPikafish } from "./engine-search";
-import { replayRecord, resultText, sideText } from "./record";
+import { bindIccsExport, iccsExportMarkup } from "./iccs-export";
+import { formatIccsMainline, replayRecord, resultText, sideText } from "./record";
 import { gameAt, reviewCandidates, scoreText, type Candidate } from "./review-analysis";
 import { inCheck, legalMoves, nameOf, type Move, type Side, type XiangqiGame } from "./rules";
 
@@ -24,6 +25,7 @@ export function mountReplay(root: HTMLElement, raw: string): () => void {
           <button type="button" class="xq-command" data-xq-seek="next">下一手</button>
           <button type="button" class="xq-command" data-xq-seek="last">末局面</button>
         </div>
+        ${iccsExportMarkup}
         <section class="xq-analysis" aria-label="棋谱试走">
           <div class="xq-analysis-controls">
             <label class="xq-practice-picker" data-xq-trial-setup>试走方式<select data-xq-trial-seat>
@@ -106,6 +108,7 @@ export function mountReplay(root: HTMLElement, raw: string): () => void {
   let analysisRequest: AbortController | null = null;
   let analysisNote = "";
   const listeners = new AbortController();
+  bindIccsExport(view.querySelector<HTMLElement>(".xq-iccs-export")!, formatIccsMainline(history), listeners.signal);
   const engineAvailable = watchPikafish(listeners.signal, () => { render(); maybeCpu(); });
 
   const mainline = () => history.slice(0, index).map(ply => ply.move);

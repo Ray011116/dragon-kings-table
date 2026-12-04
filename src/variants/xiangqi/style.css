@@ -135,6 +135,10 @@
 }
 .xq-replay .xq-replay-controls button { padding-inline: 5px; }
 .xq-replay .xq-replay-controls button:disabled { opacity: .45; cursor: default; }
+.xq-replay .xq-iccs-export textarea { display: block; width: 100%; font: 14px/1.5 monospace; color-scheme: dark; resize: vertical; }
+.xq-replay .xq-iccs-controls { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.xq-replay .xq-iccs-controls button:disabled { opacity: .45; cursor: default; }
+.xq-replay [data-xq-iccs-status]:empty { display: none; }
 .xq-replay .xq-analysis { border-top: 1px solid var(--xq-line); padding: 12px 0; }
 .xq-replay .xq-analysis-controls { display: flex; flex-wrap: wrap; gap: 6px; }
 .xq-replay [data-xq-trial-setup] { flex: 1 0 100%; margin-bottom: 2px; }

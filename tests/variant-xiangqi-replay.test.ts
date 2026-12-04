@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { describeRecord, importLabel, importRecord, replayRecord } from "../src/variants/xiangqi/record";
+import { describeRecord, formatIccsMainline, importLabel, importRecord, replayRecord } from "../src/variants/xiangqi/record";
 import { restore } from "../src/variants/xiangqi/rules";
 
 const shuffle = "b9c7 b0c2 c7b9 c2b0";
@@ -28,6 +28,18 @@ test("initial and terminal frames with an identical board retain their different
   assert.equal(describeRecord(importRecord("a3a4 " + shuffle + " " + shuffle)).finished, false);
   assert.deepEqual(describeRecord(raw), { title: "中国象棋", moves: 13, result: "和棋 · 四次重复", finished: true });
   assert.deepEqual(replay.result, { reason: "repetition", winner: null });
+});
+
+test("exported ICCS contains only canonical coordinates and restores every frame and result", () => {
+  for (const input of ["\uFEFF B2-B9\r\n a9b9  ", repeat]) {
+    const raw = importRecord(input);
+    const record = replayRecord(raw);
+    const text = formatIccsMainline(record.history);
+    assert.match(text, /^[a-i]\d[a-i]\d(?: [a-i]\d[a-i]\d)*$/);
+    assert.equal(importRecord(text), raw);
+    assert.deepEqual(replayRecord(importRecord(text)), record);
+  }
+  assert.equal(formatIccsMainline(replayRecord('{"version":1,"moves":[]}').history), "");
 });
 
 test("ICCS reports the first illegal or malformed ply, including moves after a terminal position", () => {

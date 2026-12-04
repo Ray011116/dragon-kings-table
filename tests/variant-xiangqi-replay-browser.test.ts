@@ -27,13 +27,26 @@ const candidate = rank => get('[data-xq-candidate="' + rank + '"]');
 const analysisStatus = () => get("[data-xq-analysis-status]").textContent;
 const searches = [];
 const cancelled = [];
+const saveDialogs = [];
+const savedFiles = [];
+let pickSavePath = () => null;
+let denyFileWrite = false;
 const android = import.meta.env.TAURI_ENV_PLATFORM === "android";
 const installed = import.meta.env.XIANGQI_TEST_PIKAFISH;
 const native = !android || installed;
 let capabilityCalls = 0;
 let nextProbe;
 window.__TAURI_INTERNALS__ = {
-  invoke: (command, args) => {
+  invoke: (command, args, options) => {
+    if (command === "plugin:dialog|save") {
+      saveDialogs.push(args.options);
+      return pickSavePath();
+    }
+    if (command === "plugin:fs|write_text_file") {
+      if (denyFileWrite) throw new Error("test write failure");
+      savedFiles.push([decodeURIComponent(options.headers.path), new TextDecoder().decode(args)]);
+      return;
+    }
     if (command === "xiangqi_pikafish_available") {
       capabilityCalls++;
       const probe = nextProbe;
@@ -632,6 +645,55 @@ void (async () => { try {
   } else {
     eq(capabilityCalls, 0, "desktop behavior does not query the Android capability");
   }
+  const exportRaw = importRecord("b2b9 a9b9");
+  const saveIccs = extension => get('[data-xq-iccs-save="' + extension + '"]');
+  const iccsText = () => get("[data-xq-iccs-text]");
+  const iccsStatus = () => get("[data-xq-iccs-status]").textContent;
+  release = mountReplay(root, exportRaw);
+  ply(1).click();
+  get("[data-xq-branch]").click();
+  point(19).click(); point(22).click();
+  get(".xq-iccs-export summary").click();
+  eq(status(), "红方行棋", "interactive trial has a real branch move");
+  eq(iccsText().value, "b2b9 a9b9", "preview is the entire mainline even in a branch");
+  eq(iccsText().readOnly, true, "viewing cannot edit the mainline");
+  eq(root.scrollWidth <= root.clientWidth, true, "ICCS details fit a 304px host");
+  saveIccs("iccs").click();
+  await tick();
+  eq(iccsStatus(), "已取消保存。", "file picker cancellation is reported");
+  eq(savedFiles.length, 0, "cancellation writes no file");
+  for (const extension of ["iccs", "txt"]) {
+    pickSavePath = () => "/test/选择的 棋谱." + extension;
+    saveIccs(extension).click();
+    await tick();
+    eq(iccsStatus(), "已保存 ICCS 正谱。", "file save status");
+    eq(saveDialogs.at(-1).defaultPath, "xiangqi." + extension, "selected extension sets filename");
+    eq(saveDialogs.at(-1).filters[0].extensions.join(","), extension, "selected extension sets filter");
+    eq(savedFiles.at(-1)[0], pickSavePath(), "file write uses the returned path");
+    eq(savedFiles.at(-1)[1], iccsText().value, "file bytes match the plain preview");
+    eq(importRecord(savedFiles.at(-1)[1]), exportRaw, "saved text round-trips to the mainline");
+  }
+  denyFileWrite = true;
+  saveIccs("iccs").click();
+  await tick();
+  eq(iccsStatus().includes("失败"), true, "failed native write is actionable");
+  eq(saveIccs("txt").disabled, false, "failed write allows retry");
+  denyFileWrite = false;
+  let finishPicker;
+  pickSavePath = () => new Promise(resolve => { finishPicker = resolve; });
+  saveIccs("iccs").click();
+  eq(saveIccs("txt").disabled, true, "only one picker at a time");
+  release();
+  finishPicker("/test/离开后.iccs");
+  await tick();
+  eq(savedFiles.length, 2, "unmount prevents a stale picker from writing");
+  release = mountReplay(root, '{"version":1,"moves":[]}');
+  get(".xq-iccs-export summary").click();
+  eq(iccsText().hidden, true, "empty game has no empty export field");
+  eq(get("[data-xq-iccs-empty]").hidden, false, "empty game has a visible explanation");
+  eq(saveIccs("iccs").disabled && saveIccs("txt").disabled, true, "empty game cannot be saved as ICCS");
+  release();
+
   result.dataset.result = "pass";
 } catch (error) {
   result.textContent = error.message;

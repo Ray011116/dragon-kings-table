@@ -46,6 +46,10 @@ export function formatIccs([from, to]: Move): string {
   return square(from) + square(to);
 }
 
+export function formatIccsMainline(history: readonly { move: Move }[]): string {
+  return history.map(ply => formatIccs(ply.move)).join(" ");
+}
+
 export function importRecord(text: string): string {
   const data = text.trim();
   if (!data) throw new Error("请输入至少一手 ICCS 坐标步，例如 b2b9 a9b9。");

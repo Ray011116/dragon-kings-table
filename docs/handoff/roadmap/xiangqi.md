@@ -34,6 +34,23 @@ pnpm exec tsc --noEmit
 
 在 Mac 或其他主机重跑可将 `XIANGQI_REPLAY_BROWSER` 指向本机 Chromium 或 Chrome 可执行文件。未设置时仅跳过浏览器测试。
 
+### 查看与保存 ICCS 正谱
+
+在「中国象棋 → 本桌棋谱 → 复盘」打开「查看与保存 ICCS」。只读文本显示完整原谱，可用「保存 .iccs」或「保存 .txt」打开系统保存对话框。两个文件格式都使用 UTF-8、连续 ICCS 坐标和单个空格分隔，可以从棋谱库的「从本地文件读取（UTF-8）」重新导入。无着法的棋谱显示说明并禁用保存。
+
+文本从已校验的标准开局主线生成。当前复盘手数、局部试走和引擎候选都不会进入输出，也不写回棋谱库或续局。两个保存按钮共用现有 Tauri 文件选择及文本写入权限，无需新增原生命令。
+
+ICCS 规则和 Chromium 交互专项共 9 项通过，覆盖红黑两次吃子、重复终局往返、分支中的主线预览、两种扩展名、取消和写入失败。TypeScript 静态检查通过。Windows 原生对话框与文件往返待统筹集成构建后复验，macOS 与 Android 设备未测。
+
+```powershell
+$env:XIANGQI_REPLAY_BROWSER = 'C:/Program Files/Google/Chrome/Application/chrome.exe'
+pnpm exec tsx --test --test-concurrency=2 tests/variant-xiangqi-replay.test.ts tests/variant-xiangqi-replay-browser.test.ts
+pnpm exec tsc --noEmit
+pnpm exec tsx tests/xiangqi-iccs-export-windows-smoke.ts src-tauri/target/debug/dragon-kings-table.exe
+```
+
+原生脚本需要已构建的 Windows Tauri 调试程序、WebView2 Runtime 和项目依赖。脚本打开两个真实保存对话框，每次在文件名栏键入终端打印的临时完整路径，再确认保存。冒烟还会读回文件，经棋谱库逐手验证。无需皮卡鱼、剪贴板或 Android 设备。
+
 ## 阶段 3 · 归档局面分析与试走
 
 从「中国象棋 → 本桌棋谱 → 复盘」跳到想看的手数，再点「分析当前局面」。候选显示中文着法、变化、搜索深度和固定红方视角的 `cp` 或将杀分数。黑方行棋时反转原始分数和上下界。点击候选「试走」先走第一手，可用「续走候选」逐手继续，也可用「开始试走」直接进入。返回正谱时恢复原局面。临时分支不写入棋谱库或实战续局。
