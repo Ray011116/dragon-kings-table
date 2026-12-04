@@ -1,6 +1,9 @@
 import "./go.css";
+import { android } from "../../platform";
 import { goAnalysisTransport } from "./analysis-transport";
+import { playBasic, selectGoCpu } from "./basic-cpu";
 import { boardHtml, button, counts, moveBoardFocus, stats, toggleZoom } from "./board-ui";
+import { createCpuOpponent, createKataGoPlayer, isCpuTurn } from "./cpu";
 import { mountLessons } from "./lesson-ui";
 import { mountCpu } from "./cpu-ui";
 import { assessment, mountLiveAnalysis } from "./live-analysis";
@@ -9,7 +12,8 @@ import {
   type Action, type Game, type Size,
 } from "./rules";
 import { gameResult, isFinished, names, replayRecord } from "./record";
-import { comparisonGap, coordinateOf as coord, createReviewAnalysis, recordedMove, reviewBoundary, tryReviewMove, type MoveComparison } from "./review-analysis";
+import { playReplayTrial, startReplayTrial, undoReplayTrial, type ReplayTrial } from "./replay-trial";
+import { comparisonGap, coordinateOf as coord, createReviewAnalysis, recordedMove, reviewBoundary, type MoveComparison } from "./review-analysis";
 
 export { describeRecord } from "./record";
 export { importLabel, importRecord } from "./sgf";
@@ -274,6 +278,7 @@ function comparisonHTML(comparison: MoveComparison) {
 
 export function mountReplay(root: HTMLElement, raw: string): () => void {
   const replay = replayRecord(raw);
+  const defaultEngine = selectGoCpu(android, navigator.userAgent);
   const view = document.createElement("section");
   view.className = "go-table go-replay";
   view.innerHTML = `<header class="go-heading"><h1>围棋复盘</h1><p>只读棋谱</p></header>
@@ -288,10 +293,24 @@ export function mountReplay(root: HTMLElement, raw: string): () => void {
     <section class="go-analysis" data-go-analysis aria-label="KataGo 分析">
     <h2>局面分析</h2><div class="go-actions">
     ${button("analyze", "KataGo 分析")}${button("compare", "比较正谱下一手")}${button("cancel-analysis", "取消分析")}
-    ${button("trial", "开始试走")}${button("trial-pass", "试走停着")}${button("clear-trial", "清空试走")}</div>
+    </div>
     <p class="go-note" data-go-analysis-notice role="status"></p>
     <p class="go-note" data-go-comparison-hint></p>
-    <div data-go-analysis-output aria-live="polite"></div></section></aside></div>`;
+    <div data-go-analysis-output aria-live="polite"></div></section>
+    <section class="go-analysis" aria-label="临时试走">
+    <h2>临时试走</h2>
+    <div class="go-trial-setup" data-go-trial-setup>
+      <label class="go-select">方式<select data-go-trial-seat>
+        <option value="manual">双方自己下</option><option value="1">我执黑，电脑执白</option>
+        <option value="2">我执白，电脑执黑</option></select></label>
+      <label class="go-select" data-go-trial-engine-field hidden>电脑<select data-go-trial-engine>
+        ${defaultEngine === "katago" ? '<option value="katago">本机 KataGo</option>' : ""}
+        <option value="basic">基础电脑</option></select></label>
+    </div><div class="go-actions">
+    ${button("trial", "开始试走")}${button("trial-pass", "试走停着")}${button("trial-undo", "撤回一手")}
+    ${button("trial-continue", "继续试走", true)}${button("trial-retry", "重试电脑落子")}
+    ${button("trial-basic", "改用基础电脑")}${button("clear-trial", "返回原谱")}
+    </div><p class="go-note" data-go-trial-notice role="status" hidden></p></section></aside></div>`;
   const get = <T extends Element>(selector: string) => view.querySelector<T>(selector)!;
   const slider = get<HTMLInputElement>("input");
   const statusPanel = get<HTMLElement>(".go-status");
@@ -307,22 +326,51 @@ export function mountReplay(root: HTMLElement, raw: string): () => void {
   const cancel = get<HTMLButtonElement>('[data-go-cmd="cancel-analysis"]');
   const startTrial = get<HTMLButtonElement>('[data-go-cmd="trial"]');
   const trialPass = get<HTMLButtonElement>('[data-go-cmd="trial-pass"]');
+  const trialUndo = get<HTMLButtonElement>('[data-go-cmd="trial-undo"]');
+  const trialContinue = get<HTMLButtonElement>('[data-go-cmd="trial-continue"]');
+  const trialRetry = get<HTMLButtonElement>('[data-go-cmd="trial-retry"]');
+  const trialBasic = get<HTMLButtonElement>('[data-go-cmd="trial-basic"]');
   const clearTrial = get<HTMLButtonElement>('[data-go-cmd="clear-trial"]');
+  const trialSetup = get<HTMLElement>("[data-go-trial-setup]");
+  const trialSeat = get<HTMLSelectElement>("[data-go-trial-seat]");
+  const trialEngine = get<HTMLSelectElement>("[data-go-trial-engine]");
+  const trialEngineField = get<HTMLElement>("[data-go-trial-engine-field]");
+  const trialNotice = get<HTMLElement>("[data-go-trial-notice]");
   const analysisNotice = get<HTMLElement>("[data-go-analysis-notice]");
   const comparisonHint = get<HTMLElement>("[data-go-comparison-hint]");
   const output = get<HTMLElement>("[data-go-analysis-output]");
   let step = 0;
-  let trial: Game | null = null;
+  let trial: ReplayTrial | null = null;
+  let engine = defaultEngine;
   let cursor = Math.floor(replay.seek(0).board.length / 2);
   let feedback = "";
   const analysis = createReviewAnalysis(goAnalysisTransport, render);
+  const kataGo = createKataGoPlayer(goAnalysisTransport);
+  const cpuTrial = () => trial?.human != null ? trial : null;
+  const opponent = createCpuOpponent({
+    match: cpuTrial,
+    player: (...args) => (engine === "basic" ? playBasic : kataGo)(...args),
+    commit(next) { trial = next; analysis.reset(); },
+    changed: render,
+  });
+
+  function maybePlay() {
+    if (!document.hidden) void opponent.play();
+  }
 
   function render() {
     const base = replay.seek(step);
-    const game = trial ?? base;
+    const game = trial?.game ?? base;
     const result = !trial && (game.phase === "review" || game.phase === "scored") ? score(game) : undefined;
     const label = trial ? `临时试走 · ${game.moves - base.moves} 手` : eventLabel(game);
+    const activeCpu = cpuTrial();
+    const computer = isCpuTurn(activeCpu);
+    const cpuState = opponent.state;
+    const waiting = computer && !activeCpu?.paused && cpuState.status !== "error";
     const status = game.phase === "play" ? `轮到${names[game.turn]}` : gameResult(game, result);
+    const opponentName = engine === "basic" ? "基础电脑" : "本机 KataGo";
+    const mode = activeCpu ? `<p>你执${activeCpu.human === black ? "黑" : "白"} · ${opponentName}${
+      activeCpu.paused ? " · 电脑落子已暂停" : cpuState.status === "thinking" ? " · 电脑思考中…" : ""}。</p>` : "";
     const confirmations = !trial && (game.phase === "review" || game.phase === "scored") ?
       `<p class="go-note">${([black, white] as const).map(color => `${names[color]}${game.confirmed.has(color) ? "已确认" : "待确认"}`).join(" · ")}</p>` : "";
     progress.textContent = `操作 ${step} / ${replay.length}`;
@@ -332,24 +380,33 @@ export function mountReplay(root: HTMLElement, raw: string): () => void {
     first.disabled = previous.disabled = step === 0;
     next.disabled = last.disabled = step === replay.length;
     statusPanel.toggleAttribute("data-go-trial", !!trial);
-    statusPanel.innerHTML = `<h2>${label}</h2><p>${status}</p>${confirmations}`;
+    statusPanel.innerHTML = `<h2>${label}</h2><p>${status}</p>${mode}${confirmations}`;
     frame.innerHTML = stats(game) + (result ? counts(game, result) : "");
     const blocked = reviewBoundary(game);
     const upcoming = trial ? null : recordedMove(base, replay.nextAction(step));
     const state = analysis.state;
     const pending = state.status === "pending";
-    analyze.disabled = pending || blocked !== null;
+    analyze.disabled = pending || blocked !== null || waiting;
     analyze.textContent = pending ? "正在分析…" : "KataGo 分析";
     compare.disabled = pending || !upcoming;
-    comparisonHint.textContent = blocked ? "" : trial ? "清空试走后可比较正谱下一手。" :
+    comparisonHint.textContent = blocked ? "" : trial ? "返回原谱后可比较正谱下一手。" :
       upcoming ? "" : "此处没有可比较的正谱下一手。";
     cancel.hidden = !pending;
+    trialSetup.hidden = !!trial || blocked !== null;
+    trialEngineField.hidden = trialSeat.value === "manual";
     startTrial.hidden = !!trial;
     startTrial.disabled = blocked !== null;
     trialPass.hidden = !trial;
-    trialPass.disabled = blocked !== null;
+    trialPass.disabled = blocked !== null || computer;
+    trialUndo.hidden = !trial;
+    trialUndo.disabled = !trial || trial.game.moves <= base.moves;
+    trialContinue.hidden = !activeCpu?.paused;
+    trialRetry.hidden = !computer || cpuState.status !== "error";
+    trialBasic.hidden = trialRetry.hidden || engine === "basic";
     clearTrial.hidden = !trial;
-    analysisNotice.textContent = blocked ?? feedback;
+    analysisNotice.textContent = blocked ?? (waiting ? "电脑应手期间暂停分析。" : feedback);
+    trialNotice.textContent = cpuState.status === "error" ? `电脑落子失败。${cpuState.message}` : "";
+    trialNotice.hidden = !trialNotice.textContent;
     output.replaceChildren();
     const recommendations = new Map<number, number>();
     if (state.status === "error") {
@@ -366,7 +423,7 @@ export function mountReplay(root: HTMLElement, raw: string): () => void {
         candidates.forEach((candidate, index) => {
           if (candidate.action.type === "play") recommendations.set(candidate.action.point, index + 1);
           const item = document.createElement("li");
-          item.innerHTML = `<button type="button" class="go-btn" data-go-candidate="${candidate.move}">
+          item.innerHTML = `<button type="button" class="go-btn" data-go-candidate="${candidate.move}"${computer ? " disabled" : ""}>
             <b>${candidate.move === "pass" ? "停着" : candidate.move}</b><span>${assessment(candidate)}</span></button>`;
           list.append(item);
         });
@@ -377,7 +434,8 @@ export function mountReplay(root: HTMLElement, raw: string): () => void {
       if (state.comparison) output.insertAdjacentHTML("beforeend", comparisonHTML(state.comparison));
     }
     const boardFocused = board.contains(document.activeElement);
-    board.innerHTML = boardHtml(game, !!trial && !blocked, trial && !blocked ? cursor : null, result, recommendations);
+    const interactive = !!trial && !blocked && !computer;
+    board.innerHTML = boardHtml(game, interactive, interactive ? cursor : null, result, recommendations, !computer);
     if (boardFocused) board.querySelector<HTMLButtonElement>(`[data-go-point="${cursor}"]:enabled`)?.focus({ preventScroll: true });
   }
 
@@ -386,21 +444,50 @@ export function mountReplay(root: HTMLElement, raw: string): () => void {
     step = position;
     trial = null;
     feedback = "";
+    opponent.reset();
     analysis.reset();
     render();
   }
 
   function tryMove(action: { type: "play"; point: number } | { type: "pass" }) {
     try {
-      const next = tryReviewMove(trial ?? replay.seek(step), action);
+      const next = playReplayTrial(trial ?? startReplayTrial(replay.seek(step), null), action);
       analysis.reset();
       trial = next;
+      opponent.reset();
       if (action.type === "play") cursor = action.point;
       feedback = "";
     } catch (error) {
       feedback = error instanceof Error ? error.message : String(error);
     }
     render();
+    maybePlay();
+  }
+
+  function undoTrial() {
+    if (!trial) return;
+    const previous = undoReplayTrial(trial, replay.seek(step));
+    if (!previous) return;
+    trial = previous;
+    cursor = previous.game.last ?? Math.floor(previous.game.board.length / 2);
+    opponent.reset();
+    analysis.reset();
+    feedback = "";
+    render();
+  }
+
+  function resumeTrial(useBasic = false) {
+    if (useBasic) {
+      engine = "basic";
+      trialEngine.value = engine;
+    }
+    const active = cpuTrial();
+    if (!active) return;
+    trial = { ...active, paused: false };
+    analysis.reset();
+    opponent.reset();
+    render();
+    maybePlay();
   }
 
   function click(event: MouseEvent) {
@@ -425,7 +512,7 @@ export function mountReplay(root: HTMLElement, raw: string): () => void {
       case "next": seek(step + 1); break;
       case "last": seek(replay.length); break;
       case "zoom": toggleZoom(view, target); break;
-      case "analyze": feedback = ""; void analysis.search(trial ?? replay.seek(step)); break;
+      case "analyze": feedback = ""; void analysis.search(trial?.game ?? replay.seek(step)); break;
       case "compare": {
         const base = replay.seek(step);
         const move = !trial && recordedMove(base, replay.nextAction(step));
@@ -435,15 +522,21 @@ export function mountReplay(root: HTMLElement, raw: string): () => void {
       case "cancel-analysis": analysis.reset(); render(); analyze.focus(); break;
       case "trial":
         analysis.reset();
-        trial = structuredClone(replay.seek(step));
+        engine = trialEngine.value === "katago" ? "katago" : "basic";
+        trial = startReplayTrial(replay.seek(step), trialSeat.value === "1" ? black : trialSeat.value === "2" ? white : null);
         feedback = "";
         render();
         board.querySelector<HTMLButtonElement>('[data-go-point][tabindex="0"]')?.focus({ preventScroll: true });
+        maybePlay();
         break;
       case "trial-pass": tryMove({ type: "pass" }); break;
+      case "trial-undo": undoTrial(); break;
+      case "trial-continue": case "trial-retry": resumeTrial(); break;
+      case "trial-basic": resumeTrial(true); break;
       case "clear-trial":
         trial = null;
         feedback = "";
+        opponent.reset();
         analysis.reset();
         render();
         startTrial.focus();
@@ -452,17 +545,30 @@ export function mountReplay(root: HTMLElement, raw: string): () => void {
   }
   const scrub = () => seek(slider.valueAsNumber);
   const keydown = (event: KeyboardEvent) => {
-    if (trial && !reviewBoundary(trial)) cursor = moveBoardFocus(board, event, trial.size) ?? cursor;
+    if (trial && !isCpuTurn(cpuTrial()) && !reviewBoundary(trial.game)) cursor = moveBoardFocus(board, event, trial.game.size) ?? cursor;
   };
-  view.addEventListener("click", click);
-  board.addEventListener("keydown", keydown);
-  slider.addEventListener("input", scrub);
+  function suspend() {
+    analysis.reset();
+    opponent.reset();
+    render();
+  }
+  const controller = new AbortController();
+  const events = { signal: controller.signal };
+  view.addEventListener("click", click, events);
+  board.addEventListener("keydown", keydown, events);
+  slider.addEventListener("input", scrub, events);
+  trialSeat.addEventListener("change", render, events);
+  window.addEventListener("pagehide", suspend, events);
+  window.addEventListener("pageshow", maybePlay, events);
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) suspend();
+    else maybePlay();
+  }, events);
   render();
   root.replaceChildren(view);
   return () => {
-    view.removeEventListener("click", click);
-    board.removeEventListener("keydown", keydown);
-    slider.removeEventListener("input", scrub);
+    controller.abort();
+    opponent.reset();
     analysis.reset();
     view.remove();
   };

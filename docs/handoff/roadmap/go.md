@@ -96,7 +96,7 @@ pnpm exec tsx tests/variant-go-replay.ui.ts <当前 Windows 可执行文件路�
 
 进入「围棋 → 本桌棋谱」，打开一份存档或从 SGF 导入，在着手阶段点「KataGo 分析」。结果显示根局面和最多五个候选的黑方目差、胜率、访问数；正目差表示黑领先。配置为每次局面搜索最多 128 visits，黑方视角。走到白方时继续显示黑方分数，便于跨手比较。KataGo 收到完整着手历史，使用情境超级劫、数子、禁自杀和白贴 7.5 目。
 
-棋盘上的编号点与候选列表都可开始临时试走，也可用「开始试走」手动选点和停着。候选首着和每次试走都用原桌规则校验。试走后的局面可再分析。「清空试走」回到原谱同一手；换手或离开复盘会取消请求并丢弃过期结果。试走仅在内存中保留，棋谱库与实战续局保留原内容。双方停着后的死子确认、认输或数子终局、争议后恢复对弈均暂停分析和试走。争议续弈保留本桌劫历史，KataGo 可能把此前两次停着视为终局。
+棋盘上的编号点与候选列表都可开始双方手动的临时试走，也可在「开始试走」前选择模式。候选首着和每次试走都用原桌规则校验。试走后的局面可再分析。「返回原谱」回到原谱同一手。换手或离开复盘会取消请求并丢弃过期结果。试走仅在内存中保留，棋谱库与实战续局保留原内容。双方停着后的死子确认、认输或数子终局、争议后恢复对弈均暂停分析和试走。争议续弈保留本桌劫历史，KataGo 可能把此前两次停着视为终局。
 
 ### 安装引擎
 
@@ -105,7 +105,7 @@ pnpm exec tsx tests/variant-go-replay.ui.ts <当前 Windows 可执行文件路�
 
 ### 复现与验收
 
-可在棋谱库粘贴 `(;FF[4]GM[1]SZ[9]KM[7.5];B[dd];W[];B[ff];W[];B[])`。停在第一手分析并试走，再清空试走。滑到第二手可分析含停着的历史，滑到末尾可检查死子确认边界。
+可在棋谱库粘贴 `(;FF[4]GM[1]SZ[9]KM[7.5];B[dd];W[];B[ff];W[];B[])`。停在第一手分析并试走，再返回原谱。滑到第二手可分析含停着的历史，滑到末尾可检查死子确认边界。
 
 原生调试构建若已在资源目录备好 KataGo 与权重，运行统筹的验收脚本。也可把官方引擎目录和权重路径交给围棋专项脚本，由脚本复制到临时用户数据目录并启动隔离的 WebView2。
 
@@ -256,3 +256,25 @@ pnpm exec tsx tests/variant-go-compare.ui.ts src-tauri/target/debug/dragon-kings
 ```
 
 专项 44 项通过，全仓 252 项通过、2 项跳过。前端和 Windows x64 原生调试构建通过。360 像素宽断网 WebView2 使用官方 KataGo v1.18.1 Eigen AVX2 与 g170 b6c96 权重，见本文第一节的来源和 SHA-256。三种尺寸的同屏和人机均验证了真实分析、候选标记、续局字节一致、分析后正常应手。另验证缺引擎后重试、落子与悔棋时拒绝迟到结果、取消命令完成前不派发应手、重开和离桌清理。测试模拟后台事件，并替换一次返回的候选列表来覆盖首选停着文字。Android 基础电脑通过 Windows 用户代理模拟。Android 真机、macOS 和发行包待测。
+
+## 棋谱复盘选边试走
+
+在「围棋 → 棋谱」打开 9／13／19 路棋谱，停在着手阶段。在「临时试走」选择「双方自己下」「我执黑，电脑执白」或「我执白，电脑执黑」后点「开始试走」。电脑轮到时会先下。Windows 可选本机 KataGo 或基础电脑，KataGo 缺失或应手失败时可重试或在当前分支改用基础电脑。Android 的电脑应手使用基础电脑。
+
+分支保留分叉点的完整着手历史、提子、停着、情境超级劫及黑贴 3¾ 子（白贴 7.5 目）。「撤回一手」可撤回分支内的一次落子或停着，最多退到分叉点。撤回后若轮到电脑，需点「继续试走」，暂停时也能请求分析。返回原谱恢复分叉前的操作位置，原谱、实战槽和人机槽不写入试走内容。双停进入死子确认后可以撤回，但原有的死子确认、终局和争议续弈边界仍适用。结束分支后可再次比较正谱下一手。
+
+```powershell
+pnpm exec tsx --test tests/variant-go-replay-trial.test.ts tests/variant-go-review.test.ts tests/variant-go-compare.test.ts tests/variant-go-cpu.test.ts tests/variant-go.test.ts
+pnpm test
+pnpm build
+pnpm exec tauri build --debug --no-bundle
+pnpm exec tsx tests/variant-go-replay-trial.ui.ts src-tauri/target/debug/dragon-kings-table.exe
+$stage = Join-Path $env:TEMP 'dragon-table-katago-v1.18.1'
+$engineDir = Join-Path $stage 'engine'
+$weights = Join-Path $stage 'kata1-b6c96-s175395328-d26788732.txt.gz'
+pnpm exec tsx tests/variant-go-replay-trial.ui.ts src-tauri/target/debug/dragon-kings-table.exe $engineDir $weights
+pnpm exec tsx tests/variant-go-review.ui.ts src-tauri/target/debug/dragon-kings-table.exe $engineDir $weights
+pnpm exec tsx tests/variant-go-compare.ui.ts src-tauri/target/debug/dragon-kings-table.exe $engineDir $weights
+```
+
+规则与复盘专项 51 项通过，全仓 259 项通过、2 项跳过。前端和 Windows x64 原生调试版构建通过。360 像素宽断网 WebView2 实测三种尺寸、双方手动、两种执色、电脑先下、撤回暂停与续走、切回同一原谱位置、SQLite 棋谱与两份续局存档逐字一致。Windows 验证缺引擎时在当前分支改用基础电脑，并使用官方 KataGo v1.18.1 Eigen AVX2 和 g170 b6c96 权重实测，来源及 SHA-256 见本文第一节。每手上限 128 visits，分析保持黑方视角。实测向原生发送同一请求 ID 的取消，释放被测试脚本延迟交付的成功应手后，已撤回的分支仍停在分叉点。既有原生棋谱分析、试走和逐手对照回归均通过。Android 基础电脑用 Windows 用户代理模拟，Android 真机、macOS 和发行包待验。

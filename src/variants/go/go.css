@@ -79,6 +79,9 @@
 .go-table .go-timeline input { width: 100%; margin: 0; }
 .go-table .go-analysis { margin-top: 14px; padding-top: 12px; border-top: 1px solid #514437; }
 .go-table .go-analysis h2 { margin: 0 0 10px; font-size: 15px; }
+.go-table .go-trial-setup { margin-bottom: 10px; }
+.go-table .go-trial-setup .go-select { margin-bottom: 8px; }
+.go-table .go-trial-setup .go-select[hidden] { display: none; }
 .go-table .go-recommend {
   position: relative; display: grid; place-items: center; width: 76%; height: 76%;
   color: #f8fff2; background: #285952; border: 1px solid #dbecd7; border-radius: 50%;
