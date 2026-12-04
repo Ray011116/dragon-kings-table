@@ -375,6 +375,63 @@ test('128 reproducible offline four-seat games terminate and conserve points', (
   assert.deepEqual([...outcomes].sort(), ['draw','ron','tsumo']);
 });
 
+function exhaustHand(r: Round) {
+  while (!r.ended) {
+    if (r.phase === 'dapai') act(r);
+    else discardDrawn(r);
+  }
+}
+
+test('east and south matches rotate the human seat across hands and stop at their scheduled wind', () => {
+  const layout = wall();
+  for (const [mode, hands] of [['east', 4], ['south', 8]] as const) {
+    let r = new Round(layout, mode);
+    for (let hand = 0; hand < hands; hand++) {
+      assert.match(r.handLabel, new RegExp('^' + (hand < 4 ? '东' : '南') + '一二三四'[hand % 4] + '局'));
+      assert.equal(r.humanSeat, (4 - hand % 4) % 4);
+      if (hand) assert.equal(r.tableView(r.humanSeat).playerSeat, r.humanSeat);
+      exhaustHand(r);
+      assert.equal(r.finished, false);
+      assert.equal(r.scores.reduce((a, b) => a + b) + r.pot, 100000);
+      r = resume(r);
+      r.advanceHand(layout);
+    }
+    assert.equal(r.finished, true);
+    assert.equal(r.ranking?.reduce((sum, row) => sum + row.score, 0), 100000);
+    assert.deepEqual(resume(r).ranking, r.ranking);
+    const replay = Round.replayFromSave(r.serialize())!;
+    assert.equal(replay.decisions.find(d => d.before.handLabel?.startsWith('东二局'))?.before.seat, 3);
+    assert.equal(replay.decisions.length, r.humanDecisions);
+    assert.equal(describeRecord(r.serialize()).finished, true);
+    assert.match(replayHtml(replay, {index:replay.decisions.length, revealed:false}), /终场排名/);
+  }
+});
+
+test('dealer win and exhaustive tenpai retain the dealer, honba and any unclaimed riichi deposit', () => {
+  const drawWall = wall([readyEast,'m13579p13579s159','m2468p2468s2468z1','m158p258s158z1234'], 'z7');
+  let r = new Round(wall([readyEast], 's2'), 'south');
+  act(r, {0:'win'});
+  r.advanceHand(drawWall);
+  assert.equal(r.handLabel, '东一局 · 1 本场');
+  assert.equal(r.humanSeat, 0);
+  assert.ok(r.scores[0]! > 25000);
+  act(r, {0:'riichi:z7_'});
+  exhaustHand(r);
+  assert.equal(r.pot, 1000);
+  const before = r.scores;
+  r = resume(r);
+  r.advanceHand(wall());
+  assert.equal(r.handLabel, '东一局 · 2 本场');
+  assert.deepEqual(r.scores, before);
+  assert.equal(r.pot, 1000);
+  const invalid = JSON.parse(r.serialize());
+  invalid.finished = true;
+  assert.equal(Round.restore(JSON.stringify(invalid)), null);
+  invalid.finished = false;
+  invalid.hands[0].turns = [];
+  assert.equal(Round.restore(JSON.stringify(invalid)), null);
+});
+
 test('decision history contains only past events and the chosen seat’s private draws', () => {
   const save = fixtureSave();
   const records = Round.decisionsFromSave(save, 0)!;

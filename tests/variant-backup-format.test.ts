@@ -7,6 +7,7 @@ import { ChessMatch } from "../src/variants/chess/game";
 import { importRecord as importPgn } from "../src/variants/chess/record";
 import { applyAction, createGame, saveGame } from "../src/variants/go/rules";
 import { importRecord as importIccs } from "../src/variants/xiangqi/record";
+import { Round } from "../src/variants/mahjong/round";
 
 const createdAt = 1_800_000_000;
 const empty: TableBackup = { kind: "dragon-kings-table/variant-backup", version: 1, createdAt, records: [], slots: [] };
@@ -99,6 +100,16 @@ test("PGN v2 archives coexist with v1 live saves and cannot be used as a live sl
   assert.equal(result.records[1]?.snapshot, chess);
   await assert.rejects(prepareTableBackup(encode({ slots: [{ variant: "chess", snapshot: v2 }] })),
     /续局槽位第 1 项（国际象棋）.*v1/);
+});
+
+test("a mahjong match snapshot is valid in both the library and the backup slot", async () => {
+  const snapshot = new Round(undefined, "south").serialize();
+  const { archive, records } = await prepareTableBackup(encode({
+    records: [{ variant: "mahjong", snapshot: fixtureSave(), savedAt: 42 }],
+    slots: [{ variant: "mahjong", snapshot }],
+  }));
+  assert.equal(archive.slots[0]?.snapshot, snapshot);
+  assert.equal(records.find(row => row.snapshot === snapshot)?.info.title, "南风局（半庄）");
 });
 
 test("checks the shape and legality of both lists and reports the corrupt table and index", async () => {

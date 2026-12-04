@@ -27,7 +27,7 @@ const messages = {
   localDetail: ["两人在同一设备上对弈", "同じ端末で二人対局", "Play together on one device"],
   cpuDetail: ["选择先后手与电脑难度", "先後と難易度を選択", "Choose your side and difficulty"],
   variantCpuDetail: ["选择执棋方，与电脑对弈", "手番を選んでコンピューターと対局", "Choose a side and play the computer"],
-  mahjongDetail: ["与三家电脑打一局东一局", "CPU 3 人と東一局を打つ", "Play an East 1 hand against three CPU players"],
+  mahjongDetail: ["与三家电脑打东一局、东风局或半庄", "CPU 3 人と東一局・東風戦・半荘戦", "Play one hand, an East match, or a half game against three CPU players"],
   tsume: ["诘将棋", "詰将棋", "Checkmate puzzles"], daily: ["每日诘将棋", "毎日の詰将棋", "Daily mate puzzles"],
   endgame: ["残局练习", "終盤練習", "Endgame practice"], rules: ["规则入门", "ルール入門", "Learn the rules"],
   lessons: ["战术教程", "手筋講座", "Tactics lessons"], goLesson: ["九路入门教学", "九路盤入門", "9×9 introductory lessons"],

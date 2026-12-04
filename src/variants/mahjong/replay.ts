@@ -1,7 +1,7 @@
 import type { DecisionView, HandEvent, Move, ReplayDecision, SeatBoard } from './decision-view';
 import { evaluateEfficiency, type Candidate } from './efficiency';
-import { Round, concealed } from './round';
-import { boardPanel, names, resultLabel, resultPanel } from './table-view';
+import { Round, concealed, matchModes } from './round';
+import { boardPanel, matchResultLabel, names, rankingPanel, resultLabel, resultPanel } from './table-view';
 import { meldName, meldText, tileFace, tileName } from './tiles';
 import { Shoupai } from './vendor/core.js';
 
@@ -11,8 +11,9 @@ const kinds = {draw:'摸牌后', afterCall:'鸣牌后', replyDiscard:'响应弃�
 
 export function describeRecord(raw: string): {title: string; moves: number; result: string; finished: boolean} {
   const round = Round.restore(raw);
-  if (!round) throw new Error('无效的东一局牌谱');
-  return {title:'东一局', moves:round.eastDecisions, result:resultLabel(round.settlement), finished:round.ended};
+  if (!round) throw new Error('无效的麻将牌谱');
+  return {title:matchModes[round.mode].label, moves:round.humanDecisions,
+    result:round.ranking ? matchResultLabel(round.ranking) : resultLabel(round.settlement), finished:round.finished};
 }
 
 function moveText(move: Move, kind: DecisionView['kind']) {
@@ -39,7 +40,8 @@ function handPanel(board: SeatBoard, hidden = false) {
   const tiles = concealed(Shoupai.fromString(board.ownHand)).map(p =>
     `<span class="mj-tile mj-large${p.endsWith('_') ? ' mj-drawn' : ''}" title="${tileName(p)}${p.endsWith('_') ? '（摸牌）' : ''}">${tileFace(p)}</span>`,
   );
-  return `<section class="mj-hand" aria-label="东家可见手牌"><h2>东家手牌</h2>
+  const player = names[board.playerSeat ?? 0];
+  return `<section class="mj-hand" aria-label="${player}可见手牌"><h2>${player}手牌</h2>
     <div class="mj-rack">${tiles.join('')}${hidden ? '<span class="mj-tile mj-large mj-drawn mj-hidden-tile" title="下一决策的摸牌" aria-label="下一决策的摸牌，牌面隐藏">?</span>' : ''}</div>
   </section>`;
 }
@@ -48,7 +50,7 @@ function trigger(view: DecisionView) {
   const last = view.history.at(-1);
   if (last && 'dapai' in last) return { seat:last.dapai.l, discard:true, text:eventText(last) };
   if (last && 'gang' in last) return { seat:last.gang.l, discard:false, text:eventText(last) };
-  return {seat:0, discard:false, text:kinds[view.kind]};
+  return {seat:view.seat, discard:false, text:kinds[view.kind]};
 }
 
 function outcome(decision: ReplayDecision) {
@@ -57,7 +59,7 @@ function outcome(decision: ReplayDecision) {
   const visible = [...events];
   const first = visible[0];
   if (actual.startsWith('call:')) {
-    if (first && 'fulou' in first && first.fulou.l === 0 && first.fulou.m === actual.slice(5)) visible.shift();
+    if (first && 'fulou' in first && first.fulou.l === before.seat && first.fulou.m === actual.slice(5)) visible.shift();
     else lines.push('本次鸣牌未生效。');
   } else if (actual.startsWith('discard:') || actual.startsWith('riichi:') || actual.startsWith('kan:')) {
     visible.shift();
@@ -101,11 +103,12 @@ export function replayHtml(replay: Replay, position: ReplayPosition) {
   const {index, revealed} = position;
   const count = replay.decisions.length;
   const step = replay.decisions[index];
-  const endLabel = replay.settlement ? '结算' : '存档停点';
-  const header = `<header class="mj-header"><div><h1>东一局复盘</h1><p>东家视角 · 只读</p></div></header>
+  const endLabel = replay.ranking ? '终场排名' : replay.settlement ? '结算' : '存档停点';
+  const titleText = matchModes[replay.mode].label;
+  const header = `<header class="mj-header"><div><h1>${titleText}复盘</h1><p>${replay.mode === 'east-one' ? '东家' : '玩家'}视角 · 只读</p></div></header>
     <nav class="mj-replay-nav" aria-label="回放导航">
       <label>跳转至 <select data-mj-replay="jump">
-        ${replay.decisions.map((_,i) => `<option value="${i}"${index === i ? ' selected' : ''}>第 ${i + 1} 个决策</option>`).join('')}
+        ${replay.decisions.map(({before},i) => `<option value="${i}"${index === i ? ' selected' : ''}>${before.handLabel ? before.handLabel + ' · ' : ''}第 ${i + 1} 个决策</option>`).join('')}
         <option value="${count}"${index === count ? ' selected' : ''}>${endLabel}</option>
       </select></label>
       <div class="mj-controls">${control('prev','上一决策', index === 0)}
@@ -114,8 +117,8 @@ export function replayHtml(replay: Replay, position: ReplayPosition) {
       </div>
     </nav>`;
   if (!step) {
-    const status = replay.settlement ? '本局结算' : '存档停在这里';
-    return header + `<h2 class="mj-replay-state" tabindex="-1">${status}</h2>` + resultPanel(replay.settlement) +
+    const status = replay.ranking ? '比赛已结算' : replay.settlement ? '本局结算' : '存档停在这里';
+    return header + `<h2 class="mj-replay-state" tabindex="-1">${status}</h2>` + rankingPanel(replay.ranking) + resultPanel(replay.settlement) +
       boardPanel(replay.last) + handPanel(replay.last) + (replay.pending ? efficiencyPanel(replay.pending) : '');
   }
   const context = trigger(step.before);
@@ -133,7 +136,7 @@ export function mountReplay(root: HTMLElement, raw: string): () => void {
   root.replaceChildren(host);
   const replay = Round.replayFromSave(raw);
   if (!replay) {
-    host.innerHTML = '<header class="mj-header"><h1>东一局复盘</h1></header><p role="alert">无法读取此牌谱。</p>';
+    host.innerHTML = '<header class="mj-header"><h1>麻将复盘</h1></header><p role="alert">无法读取此牌谱。</p>';
     return () => host.remove();
   }
   const position: ReplayPosition = {index:0, revealed:false};

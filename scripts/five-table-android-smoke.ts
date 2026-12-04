@@ -208,6 +208,7 @@ try {
   await openRules("mahjong", ".mj-practice-heading");
   await openMode("mahjong", "variant-play");
   const mahjongSnapshot = () => web!.evaluate<string | null>('localStorage.getItem("dragon-kings-table.variant.mahjong")');
+  if (await mahjongSnapshot() === null) await tap('[data-mj="start:east-one"]');
   const deal = await wait(mahjongSnapshot, "initial Mahjong deal saved");
   await tap('button[data-mj^="discard:"]:enabled');
   await wait(async () => await mahjongSnapshot() !== deal, "Mahjong discard saved");

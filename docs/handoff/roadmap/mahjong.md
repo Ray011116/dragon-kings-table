@@ -1,5 +1,19 @@
 # 日本麻将开发交接
 
+## 东一局、东风局与半庄
+
+- 在「国士之桌 → 人机对弈」首次开局或点击「重新开局」后，可选东一局、东风局或南风局（半庄）。已有对局直接续局，打开重开选择后可以保留原局。玩家从东家开始，之后随庄家轮换座风，玩家的牌河保持在自己一侧。
+- 东一局维持单局结算。东风局打东场，半庄打东、南两场。每局显示结算后点击「继续比赛」，进入下一局或终场排名。沿用 majiang-core 1.4.1 的点数、连庄、瞬间破产终场和末局止连规则。禁加场，终场供托归首位。各家从 25,000 点开始。[规则库](https://github.com/kobalab/majiang-core/tree/v1.4.1)
+- 原东一局 v1 档可继续使用。东风和半庄使用 v2 保存每局牌山和动作，重放恢复轮庄、座风、本场和供托。完成比赛后归档到 SQLite，可在玩家视角跳到任一已记录的决策。四桌备份同时接受两种麻将档。
+- Windows x64 已通过 TypeScript 全仓测试和 Tauri Debug 构建。麻将与备份专项合计 48 项通过。360 像素断网 WebView2 验证了三个选项、取消重开、重启续局、庄家轮换后玩家仍可出牌、终场排名和真实 SQLite 牌谱。规则专项用固定牌山完成东风四局和半庄八局，另验连庄、供托和点数守恒。macOS、Android 真机与安装包待测。
+
+```powershell
+pnpm exec tsx --test tests/variant-mahjong.test.ts tests/variant-backup-format.test.ts
+pnpm test
+pnpm tauri build --debug --no-bundle
+pnpm exec tsx scripts/analysis/mahjong/windows-match-smoke.ts src-tauri/target/debug/dragon-kings-table.exe
+```
+
 ## 新手规则首版
 
 - 从「日本麻将」桌内选择「新手规则」。三课依次练习摸切与手切、立直的听牌门槛、自舍牌振听。作答后显示原因，可重做或翻课；练习期间暂停电脑。返回本局后继续原有一人对三家 CPU 的东一局。何切、何鸣和本桌棋谱入口照常可用。[课程实现](../../../src/variants/mahjong/beginner.ts) · [桌内入口](../../../src/variants/mahjong/index.ts)

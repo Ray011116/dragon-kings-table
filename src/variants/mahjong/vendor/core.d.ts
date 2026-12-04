@@ -39,13 +39,15 @@ export interface Win {
 }
 export interface Draw { name: string; shoupai: string[]; fenpei: number[] }
 export type LogEvent = HandEvent | {hule: Win} | {pingju: Draw};
-export type Phase = 'zimo' | 'gangzimo' | 'dapai' | 'fulou' | 'gang' | 'hule' | 'pingju';
+export type Phase = 'qipai' | 'zimo' | 'gangzimo' | 'dapai' | 'fulou' | 'gang' | 'hule' | 'pingju' | 'jieju';
 export interface Board {
   lunban: number;
   shan: Shan;
   shoupai: Hand[];
   he: {_pai: string[]}[];
   defen: number[];
+  player_id: number[];
+  zhuangfeng: number;
   lizhibang: number;
 }
 export interface Reply { dapai?: string; fulou?: string; gang?: string; hule?: boolean; daopai?: boolean }
@@ -56,10 +58,10 @@ export class Game {
   _gang: string | null;
   _dapai: string;
   _neng_rong: boolean[];
-  _paipu: {log: LogEvent[][]};
+  _paipu: {log: LogEvent[][]; rank: number[]};
   readonly model: Board;
   kaiju(dealer: number): void;
-  qipai(wall: Shan): void;
+  qipai(wall?: Shan): void;
   reply_qipai(): void;
   reply(seat: number, reply: Reply): void;
   next(): void;

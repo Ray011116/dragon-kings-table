@@ -2,6 +2,7 @@
 export type Seat = 0 | 1 | 2 | 3;
 export type Move = 'pass' | 'win' | 'abort' | `discard:${string}` | `riichi:${string}` | `call:${string}` | `kan:${string}`;
 export const decisionRules = 'dk-east1-v1';
+export const matchDecisionRules = 'dk-match-v1';
 
 export interface Deal {
   zhuangfeng: number;
@@ -27,11 +28,13 @@ export interface SeatBoard {
   readonly rivers: readonly (readonly string[])[];
   readonly melds: readonly (readonly string[])[];
   readonly doraIndicators: readonly string[];
+  readonly playerSeat?: Seat;
+  readonly handLabel?: string;
 }
 
 export interface DecisionView extends SeatBoard {
   readonly version: 1;
-  readonly rules: typeof decisionRules;
+  readonly rules: typeof decisionRules | typeof matchDecisionRules;
   readonly index: number;
   readonly seat: Seat;
   readonly kind: 'draw' | 'afterCall' | 'replyDiscard' | 'replyKan';

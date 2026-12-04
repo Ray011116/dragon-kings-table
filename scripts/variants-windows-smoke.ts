@@ -68,6 +68,7 @@ await launch(async w => {
         assert.match(await w.text(".xq-status h2") ?? "", /黑/);
         break;
       case "mahjong": {
+        await w.click('[data-mj="start:east-one"]');
         const deal = await snapshot(w, id);
         await w.click('button[data-mj^="discard:"]:enabled');
         await wait(async () => await snapshot(w, id) !== deal, "mahjong discard saved");
