@@ -71,8 +71,46 @@ const expandedPuzzles: readonly DiscardPuzzle[] = [
   ...originalPuzzles,
 ];
 
+// December 22 starts a new cycle. Keep both earlier dated rotations intact.
+const december22Puzzles: readonly DiscardPuzzle[] = [
+  { // Keep the 246 block and choose the 45 block over 57.
+    ownHand:'m246p123456s457z11',
+    indicator:'s6',
+    rivers:[['m1','p8'],['s6','z3'],['m9','s2'],['z6','s8']],
+  },
+  { // A possible mixed triple sequence ties the double-pair waits on visible copies.
+    ownHand:'m123p123s223456z11',
+    indicator:'s7',
+    rivers:[['m8','z4'],['s4','s7'],['s4','s1'],['s4','s7']],
+  },
+  { // The concealed triplet doubles as part of a sequence in one completion.
+    ownHand:'m22234p123s456z55m3',
+    indicator:'m1',
+    rivers:[['p7','z4'],['m1','m1'],['p4','z6'],['m5','m4']],
+  },
+  { // Five pairs still allow ordinary tenpai. One of those waits is fully visible.
+    ownHand:'m112233p4456s7889',
+    indicator:'s8',
+    rivers:[['s8','p9'],['z3','m6'],['p1','p7'],['s1','m7']],
+  },
+  { // Discarding the fourth 5p keeps a triplet and a two-sided block.
+    ownHand:'m123p555578s234z11',
+    indicator:'p9',
+    rivers:[['m7','s9'],['p6','p9'],['s6','z7'],['p9','m6']],
+  },
+  { // Two single-tile waits in a four-tile run lose to the honor singleton.
+    ownHand:'m3456p123789s456z1',
+    indicator:'m3',
+    rivers:[['p9','z3'],['m3','s1'],['m6','p2'],['m6','s8']],
+  },
+  ...expandedPuzzles,
+];
+
 const firstDay = Date.UTC(2026, 11, 4);
-const expansionDay = Date.UTC(2026, 11, 10);
+const rotations = [
+  {start:Date.UTC(2026, 11, 22), puzzles:december22Puzzles},
+  {start:Date.UTC(2026, 11, 10), puzzles:expandedPuzzles},
+];
 const dayMs = 86_400_000;
 export const dailyAnswerKey = 'dragon-kings-table.variant.mahjong.daily-answer';
 type AnswerStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
@@ -85,9 +123,9 @@ export function dailyDiscardPuzzle(date = new Date()) {
   calendarDay.setUTCFullYear(year, month, day);
   const timestamp = calendarDay.getTime();
   if (!Number.isFinite(timestamp)) throw new RangeError('无效的每日题日期');
-  const expanded = timestamp >= expansionDay;
-  const puzzles = expanded ? expandedPuzzles : originalPuzzles;
-  const elapsed = (timestamp - (expanded ? expansionDay : firstDay)) / dayMs;
+  const {start, puzzles} = rotations.find(rotation => timestamp >= rotation.start) ??
+    {start:firstDay, puzzles:originalPuzzles};
+  const elapsed = (timestamp - start) / dayMs;
   const index = ((elapsed % puzzles.length) + puzzles.length) % puzzles.length;
   const dateLabel = [String(year).padStart(4, '0'), String(month + 1).padStart(2, '0'), String(day).padStart(2, '0')].join('-');
   return {puzzle:puzzles[index]!, dateLabel};

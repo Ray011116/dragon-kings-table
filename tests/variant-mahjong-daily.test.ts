@@ -2,8 +2,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createDailyPractice, dailyAnswerKey, dailyDiscardPuzzle } from '../src/variants/mahjong/daily-practice';
 import { practiceAnswer, practiceDiscards, practicePuzzles } from '../src/variants/mahjong/practice';
-import { concealed } from '../src/variants/mahjong/round';
+import { concealed, Round, seats } from '../src/variants/mahjong/round';
 import { Shoupai, xiangting } from '../src/variants/mahjong/vendor/core.js';
+import { wall } from '../scripts/analysis/mahjong/fixture';
 
 const december = (day: number, hour = 12) => new Date(2026, 11, day, hour);
 
@@ -94,6 +95,11 @@ const legacyHands = [
   'm123456p789s23z11p1', 'm12378p456s12378z7', 'm112233p4488s66z12',
   'm23456p2234s4578z2', 'm1248p234569s345m6', 'm33456p33456s337s7',
 ];
+const decemberTenHands = [
+  'm12367p45689s111z1', 'm234p1289s45678z44', 'm234p11156s345z336',
+  'm12345p55s334455z2', 'm1155p2277s449z356', 'm19p119s19z123456s4',
+  ...legacyHands,
+];
 
 test('mahjong daily discard rotates by local calendar day across midnight and month boundaries', () => {
   const first = dailyDiscardPuzzle(december(4));
@@ -114,20 +120,38 @@ test('mahjong daily discard rotates by local calendar day across midnight and mo
   assert.throws(() => dailyDiscardPuzzle(new Date(NaN)), RangeError);
 });
 
-test('historical dates keep the six legacy positions and the expansion rotates twelve distinct hands', () => {
+test('historic dates retain both earlier rotations and December 22 starts an eighteen-puzzle cycle', () => {
   for (let day = -100; day < 10; day++) {
     const legacyIndex = ((day - 4) % 6 + 6) % 6;
     assert.equal(dailyDiscardPuzzle(december(day)).puzzle.ownHand, legacyHands[legacyIndex]);
   }
-  const pool = Array.from({length:12}, (_, i) => dailyDiscardPuzzle(december(10 + i)).puzzle);
-  assert.equal(new Set(pool.map(puzzle => puzzle.ownHand)).size, 12);
-  assert.deepEqual(pool.slice(6).map(puzzle => puzzle.ownHand), legacyHands);
-  assert.notEqual(dailyDiscardPuzzle(december(9, 23)).puzzle, pool[0]);
+  const previous = Array.from({length:12}, (_, i) => dailyDiscardPuzzle(december(10 + i)).puzzle);
+  assert.deepEqual(previous.map(puzzle => puzzle.ownHand), decemberTenHands);
+  assert.notEqual(dailyDiscardPuzzle(december(9, 23)).puzzle, previous[0]);
+  const pool = Array.from({length:18}, (_, i) => dailyDiscardPuzzle(december(22 + i)).puzzle);
+  assert.equal(new Set(pool.map(puzzle => puzzle.ownHand)).size, 18);
+  assert.deepEqual(pool.slice(6), previous);
+  assert.equal(dailyDiscardPuzzle(december(21, 23)).puzzle, previous.at(-1));
   for (const [index, puzzle] of pool.entries()) {
-    assert.equal(dailyDiscardPuzzle(december(10 + index, 0)).puzzle, puzzle);
-    assert.equal(dailyDiscardPuzzle(december(10 + index, 23)).puzzle, puzzle);
-    assert.equal(dailyDiscardPuzzle(december(22 + index)).puzzle, puzzle);
+    assert.equal(dailyDiscardPuzzle(december(22 + index, 0)).puzzle, puzzle);
+    assert.equal(dailyDiscardPuzzle(december(22 + index, 23)).puzzle, puzzle);
+    assert.equal(dailyDiscardPuzzle(december(40 + index)).puzzle, puzzle);
   }
+});
+
+test('daily answer from before the December 22 rotation still resumes on its own date', () => {
+  const storage = answerStorage();
+  storage.setItem(dailyAnswerKey, JSON.stringify({version:1, date:'2026-12-21', discard:'p3'}));
+  const previous = createDailyPractice(december(21, 23), storage);
+  const next = createDailyPractice(december(22, 0), storage);
+  assert.equal(previous.loadAnswer(), 'p3');
+  assert.match(previous.render(0, previous.loadAnswer()), /选中了并列首选/);
+  assert.ok(next.choices().includes('p3'));
+  assert.equal(next.loadAnswer(), undefined);
+  next.saveAnswer('s7');
+  previous.saveAnswer(undefined);
+  assert.equal(createDailyPractice(december(22, 23), storage).loadAnswer(), 's7');
+  assert.equal(createDailyPractice(december(40), storage).loadAnswer(), undefined);
 });
 
 const ruleChecks = [
@@ -143,6 +167,12 @@ const ruleChecks = [
   [19, ['z2'], 2, 47],
   [20, ['p9'], 2, 49],
   [21, ['p3', 'p6', 's7'], 1, 5],
+  [22, ['s7'], 1, 14],
+  [23, ['s2', 's3', 's6'], 0, 4],
+  [24, ['m3'], 0, 6],
+  [25, ['s8'], 0, 5],
+  [26, ['p5'], 0, 4],
+  [27, ['m3', 'm6'], 0, 3],
 ] as const;
 
 const tileKinds = Array.from('mpsz').flatMap(suit =>
@@ -166,6 +196,22 @@ for (const [day, best, shanten, copies] of ruleChecks) {
     }
     const legal = practiceDiscards(puzzle);
     assert.deepEqual([...legal].sort(), [...new Set(tiles)].sort());
+    if (day >= 22) {
+      // A full wall witness: the four seats first tsumogiri the visible rivers,
+      // then East draws the final tile shown in the question.
+      const draw = hand._zimo!;
+      const openingHand = hand.clone().dapai(draw + '_');
+      const earlier = [0, 1].flatMap(turn => seats.map(seat => puzzle.rivers[seat]![turn]!));
+      const round = new Round(wall([openingHand.toString()], earlier.join('') + draw, 219, {4:puzzle.indicator}));
+      for (const [index, tile] of earlier.entries()) {
+        round.step(seats.map(seat => seat === index % 4 ? `discard:${tile}_` : 'pass'));
+        round.step(['pass', 'pass', 'pass', 'pass']);
+      }
+      assert.equal(round.board.shoupai[0]!.toString(), hand.toString());
+      assert.deepEqual(round.board.shan.baopai, [puzzle.indicator]);
+      assert.deepEqual(round.board.he.map(river => river._pai.map(tile => tile.slice(0, 2))), puzzle.rivers);
+      assert.deepEqual(round.moves(0).filter(move => move.startsWith('discard:')).map(move => move.slice(8)).sort(), [...legal].sort());
+    }
     const options = practiceAnswer(puzzle, legal[0]!)!;
     assert.deepEqual(options.rows.map(row => row.tile).sort(), [...new Set(tiles.map(tile => tile.slice(0, 2)))].sort());
     assert.deepEqual(options.best.map(row => row.tile).sort(), best);
@@ -184,6 +230,24 @@ for (const [day, best, shanten, copies] of ruleChecks) {
     }
   });
 }
+
+test('new daily situations pin the comparison for each intended tile-shape tradeoff', () => {
+  const contrasts = [
+    [22, 'm2', 1, ['m5:4', 's3:4', 's6:2']],
+    [23, 's2', 0, ['s1:3', 's7:1']],
+    [24, 'm4', 0, ['m3:2', 'z5:2']],
+    [25, 'p4', 0, []],
+    [26, 'p8', 0, ['p6:3']],
+    [27, 'z1_', 0, ['m3:1', 'm6:1']],
+  ] as const;
+  for (const [day, discard, shanten, tiles] of contrasts) {
+    const answer = practiceAnswer(dailyDiscardPuzzle(december(day)).puzzle, discard)!;
+    assert.ok(answer);
+    assert.equal(answer.chosen.value.shanten, shanten);
+    assert.deepEqual(answer.chosen.value.effectiveTiles.map(tile => `${tile.tile}:${tile.unseen}`), tiles);
+    assert.equal(answer.isBest, day === 23);
+  }
+});
 
 test('four tied discards remain accepted and a fully visible tile adds no effective copies', () => {
   const tied = dailyDiscardPuzzle(december(11)).puzzle;
@@ -268,7 +332,7 @@ test('equal best discards are accepted even when their effective tile kinds diff
   assert.match(result, /减少 <span>三筒 ×3<\/span>/);
 });
 
-test('each of the twelve daily results puts compact feedback before the original question', () => {
+test('all eighteen daily results put compact feedback before the original question', () => {
   for (const [day] of ruleChecks) {
     const daily = createDailyPractice(december(day));
     const result = daily.render(0, daily.choices()[0]!);

@@ -6,7 +6,7 @@ import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { shellHTML } from '../../../src/table-shell';
 import { defaultPreferences } from '../../../src/table-preferences';
-import { createDailyPractice } from '../../../src/variants/mahjong/daily-practice';
+import { createDailyPractice, dailyDiscardPuzzle } from '../../../src/variants/mahjong/daily-practice';
 import { Round } from '../../../src/variants/mahjong/round';
 import { boardPanel, resumeSummary } from '../../../src/variants/mahjong/table-view';
 import { fixtureSave, southOneCheckpoint } from './fixture';
@@ -23,10 +23,11 @@ const shortAnswers = [[11, 'p8'], [12, 'p5'], [20, 'm1']] as const;
 const cases = short ? shortAnswers.map(([day, discard]) => {
   const daily = createDailyPractice(new Date(2026, 11, day, 12));
   return {name:`12-${day} ${discard}`, html:daily.render(0, discard)};
-}) : Array.from({length:12}, (_, offset) => {
-  const day = 10 + offset;
-  const daily = createDailyPractice(new Date(2026, 11, day, 12));
-  return daily.choices().map(discard => ({name:`12-${day} ${discard}`, html:daily.render(0, discard)}));
+}) : Array.from({length:18}, (_, offset) => {
+  const date = new Date(2026, 11, 22 + offset, 12);
+  const daily = createDailyPractice(date);
+  const {dateLabel} = dailyDiscardPuzzle(date);
+  return daily.choices().map(discard => ({name:`${dateLabel} ${discard}`, html:daily.render(0, discard)}));
 }).flat();
 const boardCases: {name: string; html: string}[] = [];
 if (short) {
