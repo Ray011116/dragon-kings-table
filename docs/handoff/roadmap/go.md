@@ -162,6 +162,26 @@ pnpm exec tsx tests/variant-go-lessons.ui.ts src-tauri/target/debug/dragon-kings
 
 Windows x64 原生调试版在 360 像素宽的 WebView2 中断网跑通六题，覆盖错误反馈、键盘选点、重试、劫材到回提、两次停着和返回。原实战槽与 SQLite 棋谱逐字节一致，返回后可继续落子。围棋专项 22 项通过，全仓 234 项通过、2 项跳过，前端和 Windows 原生构建通过。Android 真机留待统筹验收，本次未连接设备。macOS 和发行包未测。
 
+### 连接、切断与基础死活
+
+从「围棋 → 九路入门教学 → 选择练习」进入。四个原创短局都由合法着手搭成。答错时保留题面，反馈说明可以从哪里找解法。「重试本题」恢复题面，「返回围棋桌」可接续原局。
+
+- 「连接斜邻的棋子」让黑方在 E6 或 D5 接通 D6 和 E5。任一连接点都通过同一棋串判定。
+- 「切断斜邻的棋子」让黑方占住仅存的 E6 连接点。解题会检查白方还有没有一手接通两颗棋子的合法着。
+- 「边上做活」接受 C9 或 D9，将四口气分为一个单点眼和一个两点眼。解题按桌规试算白方进入每个眼位，以及黑方能否提掉进两点眼的白棋。
+- 「提掉角上的一眼棋」让白方下 A9，实提掉共用最后一口气的三颗黑子。
+
+四题各练一手。做活题的判断限定在给定的边上局部，练习离线运行，题面和试下动作只保存在教学界面。
+
+```powershell
+pnpm exec tsx --test tests/variant-go-lessons.test.ts tests/variant-go.test.ts
+pnpm test
+pnpm exec tauri build --debug --no-bundle
+pnpm exec tsx tests/variant-go-lessons.ui.ts src-tauri/target/debug/dragon-kings-table.exe
+```
+
+围棋教学与规则专项 30 项通过，全仓 295 项通过、4 项跳过。前端和 Windows x64 Tauri 调试构建通过。360 像素宽的原生 WebView2 在断网下跑完十题，验证连接与做活的两种等效答案、主动选错后重试、实际提子，以及返回后 13 路续局和 SQLite 棋谱逐字节一致。Android 真机、macOS 和发行包待测。
+
 ## 九路人机对弈
 
 首版提供九路和黑白选边，现已扩展为下文的[三种棋盘与两档难度](#人机开局尺寸与难度)。重新进入时恢复当前人机局；重开前确认覆盖。Windows 显示「本机 KataGo」，从实际返回且符合本桌规则的候选中落子，当前每回合最多 128 visits。缺引擎或搜索失败时显示原因，装好资源或排除错误后可点「重试电脑落子」。Windows 的引擎、DLL 和权重放置方式见上文「安装引擎」。

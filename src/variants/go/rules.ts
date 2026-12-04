@@ -77,6 +77,11 @@ export function libertiesAt(game: Game, point: number): Set<number> {
   return liberties;
 }
 
+export function sameChain(game: Game, first: number, second: number): boolean {
+  return validPoint(game, first) && validPoint(game, second) && !!game.board[first] &&
+    game.board[first] === game.board[second] && region(game.board, game.size, first).cells.has(second);
+}
+
 function play(game: Game, point: number): string | null {
   if (!validPoint(game, point)) return "落点超出棋盘。";
   if (game.board[point]) return "此处已有棋子。";

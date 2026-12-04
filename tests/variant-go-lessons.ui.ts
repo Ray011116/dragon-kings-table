@@ -24,10 +24,16 @@ export async function verifyGoLessons(browser: Browser) {
   await click('.desk-picker[open] [data-desk="go"]');
   await click('main [data-action="navigate"][data-route="variant-play"]');
   await wait(() => count(liveBoard), "live Go");
+  await evaluate(`(() => {
+    const size = document.querySelector("[data-go-size]");
+    size.value = "13";
+    size.dispatchEvent(new Event("change", { bubbles: true }));
+  })()`);
   await command(liveBoard, "start");
   await point(liveBoard, 0);
   const before = await slot();
   assert.ok(before);
+  assert.equal(JSON.parse(before).size, 13);
   await tool("save");
   await wait(async () => (await text(".table-record-feedback"))?.includes("已保存"), "archived game");
   await tool("library");
@@ -107,9 +113,60 @@ export async function verifyGoLessons(browser: Browser) {
   await command(teach, "retry-lesson");
   assert.match(await prompt() ?? "", /黑方.*停着/);
 
+  const title = () => text("[data-go-lesson-title]");
+  const solved = (value: boolean) => count(`[data-go-lesson-feedback][data-solved="${value}"]`);
+  await command(teach, "next-lesson");
+  assert.equal(await title(), "连接斜邻的棋子");
+  assert.equal(await count(`${teach} [data-go-point="30"][aria-label^="D6"]`), 1);
+  await point(teach, 0);
+  assert.equal(await solved(false), 1);
+  assert.match(await feedback() ?? "", /没把两颗黑子接起来/);
+  assert.equal(await stone(0, 1), 0);
+  await command(teach, "retry-lesson");
+  assert.equal(await feedback(), "");
+  for (const bridge of [31, 39]) {
+    await point(teach, bridge);
+    assert.equal(await solved(true), 1);
+    assert.equal(await stone(bridge, 1), 1);
+    await command(teach, "retry-lesson");
+  }
+
+  await command(teach, "next-lesson");
+  assert.equal(await title(), "切断斜邻的棋子");
+  await point(teach, 0);
+  assert.equal(await solved(false), 1);
+  await point(teach, 31);
+  assert.match(await feedback() ?? "", /切断了/);
+  assert.equal(await solved(true), 1);
+  assert.equal(await stone(30, 2), 1);
+  assert.equal(await stone(40, 2), 1);
+
+  await command(teach, "next-lesson");
+  assert.equal(await title(), "边上做活");
+  await point(teach, 1);
+  assert.equal(await solved(false), 1);
+  assert.match(await feedback() ?? "", /还没有两个分开的眼/);
+  assert.equal(await stone(1, 1), 0);
+  await command(teach, "retry-lesson");
+  for (const eyeSplit of [2, 3]) {
+    await point(teach, eyeSplit);
+    assert.equal(await solved(true), 1);
+    assert.match(await feedback() ?? "", /黑棋做活了/);
+    assert.equal(await stone(eyeSplit, 1), 1);
+    await command(teach, "retry-lesson");
+  }
+
+  await command(teach, "next-lesson");
+  assert.equal(await title(), "提掉角上的一眼棋");
+  await point(teach, 0);
+  assert.equal(await solved(true), 1);
+  assert.equal(await count(`${teach} .go-stone.go-c1`), 0);
+  assert.equal(await stone(0, 2), 1);
+
   await command(teach, "leave-lessons");
   assert.equal(await count(teach), 0);
   assert.equal(await slot(), before);
+  assert.equal(await count(`${liveBoard} .go-size-13`), 1);
   assert.match(await text(`${liveBoard} .go-status h2`) ?? "", /白方落子/);
   await tool("library");
   await wait(() => count("[data-table-open]"), "Go archive after lesson");
@@ -135,7 +192,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     await verifyGoLessons(client);
     assert.ok(await client.evaluate("document.documentElement.scrollWidth <= 360"));
     await closeWindow(app);
-    console.log("Native offline Go lessons and live/archive isolation passed.");
+    console.log("Native offline Go lessons, equivalent answers, retry, and 13-line live/archive isolation passed.");
   } finally {
     client?.ws.close();
     if (app.exitCode === null) app.kill();
