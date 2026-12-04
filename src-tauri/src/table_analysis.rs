@@ -1,4 +1,5 @@
-use crate::usi::{uci_review, Engine};
+use crate::usi::{uci_review, uci_review_single, Engine};
+use crate::xiangqi_compare::{paired_search, valid_iccs};
 use serde_json::{json, Value};
 use std::collections::{HashMap, VecDeque};
 use std::ffi::OsStr;
@@ -104,11 +105,7 @@ fn engine_files(app: &AppHandle, folder: &str, base: &str, model: &str) -> Resul
 }
 
 fn xiangqi_position(moves: &[String]) -> Result<String, String> {
-    if moves.len() > 4096 || !moves.iter().all(|mv| {
-        let b = mv.as_bytes();
-        b.len() == 4 && (b'a'..=b'i').contains(&b[0]) && b[1].is_ascii_digit() &&
-            (b'a'..=b'i').contains(&b[2]) && b[3].is_ascii_digit() && b[..2] != b[2..]
-    }) { return Err("象棋坐标着法无效".into()); }
+    if moves.len() > 4096 || !moves.iter().all(|mv| valid_iccs(mv)) { return Err("象棋坐标着法无效".into()); }
     Ok(if moves.is_empty() { "position startpos".into() } else { format!("position startpos moves {}", moves.join(" ")) })
 }
 
@@ -143,6 +140,21 @@ pub async fn xiangqi_review_search(app: AppHandle, moves: Vec<String>, request_i
         let (program, network) = pikafish_files(&app)?;
         if request.cancelled() { return Err("引擎计算已取消".into()); }
         uci_review(&program, &position, "Pikafish", Some(&network), "3", &|| request.cancelled())
+    }).await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn xiangqi_compare_move(app: AppHandle, moves: Vec<String>, actual: String,
+                                  request_id: String) -> Result<[Vec<String>; 2], String> {
+    let position = xiangqi_position(&moves)?;
+    let request = Request::start(request_id)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let _worker = request.acquire(&XIANGQI)?;
+        let (program, network) = pikafish_files(&app)?;
+        let cancelled = || request.cancelled();
+        paired_search(&actual, &cancelled, |only| {
+            uci_review_single(&program, &position, "Pikafish", Some(&network), only, &cancelled)
+        })
     }).await.map_err(|e| e.to_string())?
 }
 

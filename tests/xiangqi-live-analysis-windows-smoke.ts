@@ -74,6 +74,20 @@ try {
     await click('[data-record-tool="library"]');
     await evaluate('document.querySelector(".table-import textarea").value = "b2b9 a9b9"');
     await click('.table-import [type="submit"]');
+    await wait(() => count("[data-xq-compare]"), "archived comparison control");
+    const compare = () => click("[data-xq-compare]");
+    const comparison = () => text("[data-xq-comparison]");
+    await compare();
+    await wait(async () => (await comparison())?.includes("第 1 手 · 红方行棋视角"), "red move comparison");
+    assert.match(await comparison() ?? "", /正谱实走 · 炮八进七 · (?:[上下]界 )?[+-]?\d+ cp/);
+    await click('[data-xq-ply="1"]');
+    assert.equal(await comparison(), "");
+    await compare();
+    await wait(async () => (await comparison())?.includes("第 2 手 · 黑方行棋视角"), "black move comparison");
+    assert.match(await comparison() ?? "", /正谱实走 · 车1平2 · (?:[上下]界 )?\+\d+ cp/);
+    assert.equal(await evaluate("document.documentElement.scrollWidth <= innerWidth"), true);
+    await click('[data-xq-seek="last"]');
+    assert.equal(await count("[data-xq-compare]:not([hidden])"), 0);
     await click('[data-xq-ply="1"]');
     await click("[data-xq-analyze]");
     await wait(() => count("[data-xq-candidate]"), "archived replay candidates");
@@ -84,7 +98,7 @@ try {
   }
   await closeWindow(app);
   console.log(withoutEngine ? "PASS: no-engine analysis status, local play and basic CPU fallback" :
-    "PASS: offline Pikafish live marks on both tables, unchanged slots, CPU reply and archived replay");
+    "PASS: offline Pikafish live marks, unchanged slots, CPU reply, archived replay and Red/Black move comparisons");
 } finally {
   browser?.ws.close();
   if (app.exitCode === null) app.kill();

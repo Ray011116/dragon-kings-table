@@ -9,6 +9,7 @@ mod record_file;
 mod table_analysis;
 mod table_records;
 mod usi;
+mod xiangqi_compare;
 
 pub fn run(ui_check: Option<std::path::PathBuf>) {
     run_with_data(ui_check, None);
@@ -63,6 +64,7 @@ pub fn run_with_data(ui_check: Option<std::path::PathBuf>, test_data: Option<std
             table_analysis::go_review_search,
             table_analysis::xiangqi_pikafish_available,
             table_analysis::xiangqi_review_search,
+            table_analysis::xiangqi_compare_move,
             table_analysis::cancel_table_analysis,
             record_file::encode_shift_jis,
             table_records::store_table_record,

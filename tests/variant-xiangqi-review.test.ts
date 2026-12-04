@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { formatIccs, importRecord, replayRecord } from "../src/variants/xiangqi/record";
-import { reviewCandidates, scoreText } from "../src/variants/xiangqi/review-analysis";
+import { compareRecordedMove, reviewCandidates, scoreText } from "../src/variants/xiangqi/review-analysis";
 import type { Move } from "../src/variants/xiangqi/rules";
 
 const prefix = (text: string): Move[] => replayRecord(importRecord(text)).history.map(ply => ply.move);
@@ -58,4 +58,63 @@ test("valid unindexed lines keep the latest score and do not duplicate the same 
   ]);
   assert.equal(result.length, 1);
   assert.equal(scoreText(result[0]!.score), "上界 红方被将杀 1 步");
+});
+
+const search = (move: string, score: string, pv = move) => [
+  "info depth 13 multipv 1 score " + score + " nodes 29000 pv " + pv, "bestmove " + move,
+];
+
+test("record comparison reports signed scores for the player to move on either side", () => {
+  const redMove = prefix("b2b9")[0]!;
+  const red = compareRecordedMove([], redMove, [search("h2e2", "cp 32"), search("b2b9", "cp -8")]);
+  assert.equal(red.side, "red");
+  assert.equal(red.difference, 40);
+  assert.equal(red.best?.notation[0], "炮二平五");
+  assert.equal(red.played.notation[0], "炮八进七");
+  const blackMove = prefix("b2e2 h9g7")[1]!;
+  const black = compareRecordedMove(prefix("b2e2"), blackMove, [search("b9c7", "cp 9"), search("h9g7", "cp 25")]);
+  assert.equal(black.side, "black");
+  assert.equal(scoreText(black.played.score, black.side), "+25 cp");
+  assert.equal(black.difference, -16);
+});
+
+test("record comparison requires the final forced bestmove and its matching legal PV", () => {
+  const actual = prefix("b2b9")[0]!;
+  assert.throws(() => compareRecordedMove([], actual, [search("h2e2", "cp 32"), search("h2e2", "cp 0", "b2b9")]),
+    /未返回正谱实走/);
+  for (const pv of ["h2e2", "b2b9 b0c2"]) {
+    const result = compareRecordedMove([], actual, [search("h2e2", "cp 32"), search("b2b9", "cp 12", pv)]);
+    assert.equal(result.played.score, null);
+    assert.equal(result.difference, null);
+    assert.match(result.notes.join(""), /缺少可验证/);
+  }
+  const noBest = compareRecordedMove([], actual, [["bestmove (none)"], search("b2b9", "cp 12")]);
+  assert.equal(noBest.best, null);
+  assert.match(noBest.notes.join(""), /未返回本桌合法/);
+});
+
+test("record comparison keeps mate and bounds distinct and honors the latest bound", () => {
+  const position = prefix("b2e2");
+  const actual = prefix("b2e2 h9g7")[1]!;
+  const comparison = compareRecordedMove(position, actual, [
+    search("b9c7", "mate -4"),
+    ["info depth 12 score cp 10 pv h9g7", ...search("h9g7", "cp 12 lowerbound")],
+  ]);
+  assert.equal(comparison.difference, null);
+  assert.equal(scoreText(comparison.best!.score, comparison.side), "黑方被将杀 4 步");
+  assert.equal(scoreText(comparison.played.score, comparison.side), "下界 +12 cp");
+  assert.match(comparison.notes.join(""), /将杀.*上界或下界/);
+});
+
+test("record comparison reports the table's repetition ending without a score difference", () => {
+  const cycle = " b9c7 b0c2 c7b9 c2b0";
+  const text = "a3a4" + cycle.repeat(2) + " b9c7 b0c2 c7b9";
+  const actual = prefix(text + " c2b0").at(-1)!;
+  const comparison = compareRecordedMove(prefix(text), actual, [
+    search("h0g2", "cp 41"), search("c2b0", "cp 0", "c2b0 b9c7"),
+  ]);
+  assert.equal(comparison.difference, null);
+  assert.equal(comparison.played.ending?.reason, "repetition");
+  assert.deepEqual(comparison.played.moves.map(formatIccs), ["c2b0"]);
+  assert.match(comparison.notes.join(""), /桌规裁定/);
 });

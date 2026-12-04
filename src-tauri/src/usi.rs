@@ -178,11 +178,16 @@ impl Engine {
 }
 
 pub(crate) fn stockfish_search(path: &Path, position: &str, search_move: Option<&str>) -> Result<Vec<String>, String> {
-    let go = search_move.map_or_else(|| UCI_REVIEW_GO.to_owned(), |mv| format!("{UCI_REVIEW_GO} searchmoves {mv}"));
-    uci_review_with_go(path, position, "Stockfish", None, "1", &go, &|| false)
+    uci_review_single(path, position, "Stockfish", None, search_move, &|| false)
 }
 
 const UCI_REVIEW_GO: &str = "go nodes 30000";
+
+pub(crate) fn uci_review_single(path: &Path, position: &str, name: &str, network: Option<&Path>,
+                                search_move: Option<&str>, cancelled: &impl Fn() -> bool) -> Result<Vec<String>, String> {
+    let go = search_move.map_or_else(|| UCI_REVIEW_GO.to_owned(), |mv| format!("{UCI_REVIEW_GO} searchmoves {mv}"));
+    uci_review_with_go(path, position, name, network, "1", &go, cancelled)
+}
 
 pub(crate) fn uci_review(path: &Path, position: &str, name: &str, network: Option<&Path>,
                          multipv: &str, cancelled: &impl Fn() -> bool) -> Result<Vec<String>, String> {

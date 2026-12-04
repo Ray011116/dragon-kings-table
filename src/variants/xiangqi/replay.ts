@@ -1,9 +1,9 @@
 import { boardMarkup, createPoints, drawPoints, focusPoint } from "./board";
 import { cpuPreference, searchCpu } from "./cpu-search";
-import { searchPosition, unavailablePikafishNote, watchPikafish } from "./engine-search";
+import { searchMoveComparison, searchPosition, unavailablePikafishNote, watchPikafish } from "./engine-search";
 import { bindIccsExport, iccsExportMarkup } from "./iccs-export";
 import { formatIccsMainline, replayRecord, resultText, sideText } from "./record";
-import { gameAt, reviewCandidates, scoreText, type Candidate } from "./review-analysis";
+import { compareRecordedMove, gameAt, reviewCandidates, scoreText, type Candidate } from "./review-analysis";
 import { inCheck, legalMoves, nameOf, type Move, type Side, type XiangqiGame } from "./rules";
 
 export function mountReplay(root: HTMLElement, raw: string): () => void {
@@ -45,11 +45,13 @@ export function mountReplay(root: HTMLElement, raw: string): () => void {
           <h3>Pikafish 局面分析</h3>
           <div class="xq-analysis-controls">
             <button type="button" class="xq-command" data-xq-analyze>分析当前局面</button>
+            <button type="button" class="xq-command" data-xq-compare>对比正谱下一手</button>
             <button type="button" class="xq-command" data-xq-cancel hidden>取消分析</button>
           </div>
           <p data-xq-analysis-status role="status"></p>
           <ol class="xq-candidates" aria-label="候选着法"></ol>
-          <p>评分采用红方视角。重复局面的胜负由本桌规则裁定。</p>
+          <div data-xq-comparison role="status"></div>
+          <p>局面分析采用红方视角，实走对比采用行棋方视角。胜负由本桌规则裁定。</p>
         </section>
         <section class="xq-record"><h3>棋谱着法</h3><ol class="xq-replay-moves"></ol><p>尚未走子</p></section>
       </div>
@@ -63,6 +65,7 @@ export function mountReplay(root: HTMLElement, raw: string): () => void {
   const seal = view.querySelector<HTMLElement>(".xq-seal")!;
   const status = view.querySelector(".xq-status h2")!;
   const analyzeButton = view.querySelector<HTMLButtonElement>("[data-xq-analyze]")!;
+  const compareButton = view.querySelector<HTMLButtonElement>("[data-xq-compare]")!;
   const cancelButton = view.querySelector<HTMLButtonElement>("[data-xq-cancel]")!;
   const branchButton = view.querySelector<HTMLButtonElement>("[data-xq-branch]")!;
   const returnButton = view.querySelector<HTMLButtonElement>("[data-xq-return]")!;
@@ -74,6 +77,7 @@ export function mountReplay(root: HTMLElement, raw: string): () => void {
   const trialStatus = view.querySelector("[data-xq-trial-status]")!;
   const analysisStatus = view.querySelector("[data-xq-analysis-status]")!;
   const choices = view.querySelector(".xq-candidates")!;
+  const comparisonPanel = view.querySelector("[data-xq-comparison]")!;
   const steps = history.map((ply, i) => {
     const row = document.createElement("li");
     const button = document.createElement("button");
@@ -105,13 +109,16 @@ export function mountReplay(root: HTMLElement, raw: string): () => void {
   let selected: number | null = null;
   let cursor = 64;
   let candidates: Candidate[] = [];
+  let comparison: ReturnType<typeof compareRecordedMove> | null = null;
   let analysisRequest: AbortController | null = null;
+  let analysisMode: "position" | "compare" | null = null;
   let analysisNote = "";
   const listeners = new AbortController();
   bindIccsExport(view.querySelector<HTMLElement>(".xq-iccs-export")!, formatIccsMainline(history), listeners.signal);
   const engineAvailable = watchPikafish(listeners.signal, () => { render(); maybeCpu(); });
 
   const mainline = () => history.slice(0, index).map(ply => ply.move);
+  const recordedMove = () => branch ? undefined : history[index]?.move;
   const endingHere = () => branch ? branch.result : index === history.length ? result : null;
   const computerTurn = () => branch !== null && human !== null && human !== branch.position.turn;
   const ready = () => !background && !document.hidden;
@@ -136,9 +143,12 @@ export function mountReplay(root: HTMLElement, raw: string): () => void {
   function renderAnalysis() {
     const ending = endingHere();
     const available = engineAvailable();
-    analyzeButton.disabled = !available || analysisRequest !== null || ending !== null || computerTurn();
+    const disabled = !available || !ready() || analysisRequest !== null || ending !== null || computerTurn();
+    analyzeButton.disabled = disabled;
+    compareButton.hidden = recordedMove() === undefined;
+    compareButton.disabled = disabled || compareButton.hidden;
     cancelButton.hidden = analysisRequest === null;
-    analysisStatus.textContent = analysisRequest ? "正在分析当前局面…" :
+    analysisStatus.textContent = analysisRequest ? (analysisMode === "compare" ? "正在比较正谱实走和 Pikafish 首选…" : "正在分析当前局面…") :
       analysisNote || (ending ? "本桌规则已裁定终局。" : !available ? unavailablePikafishNote(available) : "");
     choices.replaceChildren(...candidates.map(candidate => {
       const row = document.createElement("li");
@@ -163,6 +173,24 @@ export function mountReplay(root: HTMLElement, raw: string): () => void {
       row.append(text, start);
       return row;
     }));
+    comparisonPanel.replaceChildren();
+    if (comparison) {
+      const { side, best, played, difference, notes } = comparison;
+      const describe = (label: string, candidate: Candidate | null) => label + " · " + (candidate ?
+        candidate.notation[0] + " · " + scoreText(candidate.score, side) +
+        (candidate.ending ? " · 桌规：" + resultText(candidate.ending) : "") : "无可用着法");
+      const lines = [
+        "第 " + (index + 1) + " 手 · " + sideText(side) + "行棋视角",
+        describe("正谱实走", played),
+        describe("Pikafish 首选", best),
+        ...(difference === null ? notes : ["首选 − 实走 · " + (difference > 0 ? "+" : "") + difference + " cp"]),
+      ];
+      for (const line of lines) {
+        const row = document.createElement("p");
+        row.textContent = line;
+        comparisonPanel.append(row);
+      }
+    }
   }
 
   function renderBoard() {
@@ -222,33 +250,44 @@ export function mountReplay(root: HTMLElement, raw: string): () => void {
   function resetAnalysis() {
     const previous = analysisRequest;
     analysisRequest = null;
+    analysisMode = null;
     previous?.abort();
     candidates = [];
+    comparison = null;
     analysisNote = "";
   }
 
-  async function analyzePosition() {
+  async function analyzePosition(mode: "position" | "compare", trigger: HTMLButtonElement) {
     if (!engineAvailable() || analysisRequest || endingHere() || computerTurn() || !ready()) return;
+    const actual = mode === "compare" ? recordedMove() : undefined;
+    if (mode === "compare" && !actual) return;
     const prefix = branch?.history.map(ply => ply.move) ?? mainline();
     resetAnalysis();
     const request = new AbortController();
     analysisRequest = request;
-    const focus = document.activeElement === analyzeButton;
+    analysisMode = mode;
+    const focus = document.activeElement === trigger;
     renderAnalysis();
     if (focus) cancelButton.focus();
     try {
-      const lines = await searchPosition(prefix, request.signal);
-      if (analysisRequest !== request) return;
-      candidates = reviewCandidates(prefix, lines);
-      if (!candidates.length) analysisNote = "Pikafish 未返回可按桌规试走的候选。";
+      if (actual) {
+        const lines = await searchMoveComparison(prefix, actual, request.signal);
+        if (analysisRequest !== request) return;
+        comparison = compareRecordedMove(prefix, actual, lines);
+      } else {
+        const lines = await searchPosition(prefix, request.signal);
+        if (analysisRequest !== request) return;
+        candidates = reviewCandidates(prefix, lines);
+        if (!candidates.length) analysisNote = "Pikafish 未返回可按桌规试走的候选。";
+      }
     } catch (error) {
-      if (analysisRequest === request) analysisNote = "Pikafish 分析失败。" + String(error);
+      if (analysisRequest === request) analysisNote = (actual ? "Pikafish 对比失败。" : "Pikafish 分析失败。") + String(error);
     } finally {
       if (analysisRequest === request) {
         const focusedCancel = document.activeElement === cancelButton;
         analysisRequest = null;
         renderAnalysis();
-        if (focusedCancel) analyzeButton.focus();
+        if (focusedCancel) trigger.focus();
       }
     }
   }
@@ -313,19 +352,21 @@ export function mountReplay(root: HTMLElement, raw: string): () => void {
   view.addEventListener("click", event => {
     const button = event.target instanceof Element ? event.target.closest("button") : null;
     if (!button || button.disabled) return;
-    if (button === analyzeButton) { void analyzePosition(); return; }
+    if (button === analyzeButton) { void analyzePosition("position", button); return; }
+    if (button === compareButton) { void analyzePosition("compare", button); return; }
     if (button === cancelButton) {
+      const trigger = analysisMode === "compare" ? compareButton : analyzeButton;
       resetAnalysis();
       analysisNote = "已取消分析。";
       renderAnalysis();
-      analyzeButton.focus();
+      trigger.focus();
       return;
     }
     if (button === branchButton) {
       const seat = trialSeat.value;
       human = seat === "red" || seat === "black" ? seat : null;
       branch = gameAt(mainline());
-      if (computerTurn()) resetAnalysis();
+      if (computerTurn() || analysisMode === "compare") resetAnalysis();
       render();
       maybeCpu();
       (computerTurn() ? returnButton : cells[cursor]!).focus();

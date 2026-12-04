@@ -73,6 +73,28 @@ Windows x64 的 TypeScript 检查及上方两份象棋回放专项通过，共 1
 
 每次搜索发送从标准开局到当前手的完整 ICCS 行棋历史，包含已经走过的临时分支。原生桥以 `position startpos moves ...` 设置局面，固定单线程、16 MiB Hash、30,000 节点和 MultiPV 3。换局面、退出复盘或点击取消都会向原生桥取消请求，迟到的结果会丢弃。候选的每手在提供试走前按桌规验证，超出桌规终局的后续着法不显示。引擎的重复局面分数只作为局面评估，本桌仍按第四次重复及单方长将规则裁定。原生分析支持最多 4,096 手历史。
 
+### 正谱实走对比
+
+在「中国象棋 → 本桌棋谱 → 复盘」停在要看的那一手之前，点击「对比正谱下一手」。以 `b2b9 a9b9` 为例，首局面比较红方炮八进七，下一局面比较黑方车1平2。两手都按着前行棋方的视角显示，正数利于该方。试走分支、空谱和谱末没有对比按钮。切手、试走、离开或退后台会丢弃未完成的请求。引擎缺失时仍可回看，基础电脑不提供分数。
+
+原生 `xiangqi_compare_move` 用一个请求锁住皮卡鱼，针对同一完整 ICCS 前缀先做不限着法的单候选搜索，再用 `searchmoves` 限制正谱实走。两路各用单线程、16 MiB Hash 和 30,000 节点，保持相同的引擎及权重，核对受限搜索的 `bestmove`。前端分别取与最终着法相符的最深评分并验证变化。两路都有精确 cp 时才显示「首选 − 实走」，两路达到的深度可以不同。将杀、界值、缺分，以及触及本桌终局的变化均单独说明并省略分差。限额结束时皮卡鱼可能只给上界或下界。本桌仍负责重复和长将裁定。 [Pikafish UCI 命令](https://github.com/official-pikafish/Pikafish/wiki/UCI-%26-Commands)
+
+Windows x64 的 TS 与 Chrome 模拟 IPC 专项共 16 项通过，覆盖红黑评分、正负分差、将杀、界值、非法或不匹配变化、重复终局、取消、切手和迟到回包。独立 `rustc --test` 通过 3 项，覆盖受限着法、顺序、坐标和取消。另用下节列出的官方 Pikafish 2026-09-06 Windows x86-64 universal 及同包 NNUE，实跑原有 UCI 探针的 30,000 节点预算。红黑四次受限搜索均返回指定实走，根局面、匹配的权重和桌规差异得到独立验证。整应用 Rust/Tauri 构建、Windows 原生 UI、macOS 和 Android 真机留待集成。Windows 原生冒烟已加入红、黑各一手和谱末控件验证。
+
+```powershell
+$env:XIANGQI_REPLAY_BROWSER = 'C:/Program Files/Google/Chrome/Application/chrome.exe'
+pnpm exec tsx --test --test-concurrency=2 tests/variant-xiangqi-review.test.ts tests/variant-xiangqi-analysis.test.ts tests/variant-xiangqi-replay-browser.test.ts
+pnpm exec tsc --noEmit
+$xiangqiCompareTest = Join-Path ([System.IO.Path]::GetTempPath()) ('dkt-xiangqi-compare-' + [guid]::NewGuid() + '.exe')
+rustc --test --edition 2021 src-tauri/src/xiangqi_compare.rs -o $xiangqiCompareTest
+& $xiangqiCompareTest
+$xiangqiEngineDir = 'src-tauri/target/debug/engine/pikafish'
+pnpm exec tsx scripts/analysis/xiangqi/probe.ts "$xiangqiEngineDir/pikafish.exe" "$xiangqiEngineDir/pikafish.nnue" 30000
+pnpm exec tsx tests/xiangqi-live-analysis-windows-smoke.ts src-tauri/target/debug/dragon-kings-table.exe
+```
+
+原生冒烟需要 Windows Tauri 调试程序、WebView2 Runtime 与项目依赖。将同包引擎和权重放在调试程序所在路径的 `engine/pikafish/` 后运行。
+
 ### 安装皮卡鱼
 
 下载下节固定的官方发行包并核对哈希，把本机可执行文件和同包 `pikafish.nnue` 放在应用用户数据目录下的 `engines/pikafish/`。Windows 将可执行文件命名为 `pikafish.exe`，macOS 命名为 `pikafish` 并赋予执行权限。应用也会在资源目录的 `engine/pikafish/` 查找这两个文件。引擎或权重缺失时，分析面板会显示本机用户数据路径。[官方发行页](https://github.com/official-pikafish/Pikafish/releases/tag/Pikafish-2026-09-06)

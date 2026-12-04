@@ -26,6 +26,7 @@ const analyze = () => get("[data-xq-analyze]").click();
 const candidate = rank => get('[data-xq-candidate="' + rank + '"]');
 const analysisStatus = () => get("[data-xq-analysis-status]").textContent;
 const searches = [];
+const comparisons = [];
 const cancelled = [];
 const saveDialogs = [];
 const savedFiles = [];
@@ -55,6 +56,9 @@ window.__TAURI_INTERNALS__ = {
     }
     if (command === "xiangqi_review_search") {
       return new Promise((resolve, reject) => searches.push({ ...args, resolve, reject }));
+    }
+    if (command === "xiangqi_compare_move") {
+      return new Promise((resolve, reject) => comparisons.push({ ...args, resolve, reject }));
     }
     if (command !== "cancel_table_analysis") throw new Error("Unexpected IPC command " + command);
     cancelled.push(args.requestId);
@@ -692,7 +696,74 @@ void (async () => { try {
   eq(iccsText().hidden, true, "empty game has no empty export field");
   eq(get("[data-xq-iccs-empty]").hidden, false, "empty game has a visible explanation");
   eq(saveIccs("iccs").disabled && saveIccs("txt").disabled, true, "empty game cannot be saved as ICCS");
+  eq(get("[data-xq-compare]").hidden, true, "empty game has no next move to compare");
   release();
+
+  release = mountReplay(root, importRecord("b2e2 h9g7"));
+  await tick();
+  const compare = () => get("[data-xq-compare]");
+  const comparison = () => get("[data-xq-comparison]");
+  const blackReply = [
+    ["info depth 9 score cp 21 pv b9c7", "bestmove b9c7"],
+    ["info depth 11 score cp 10 pv h9g7", "bestmove h9g7"],
+  ];
+  eq(comparisons.length, 0, "opening a record does not evaluate it");
+  eq(compare().disabled, !native, "only Pikafish can score moves");
+  if (native) {
+    compare().click();
+    const redSearch = comparisons.at(-1);
+    eq(redSearch.moves.length, 0, "opening comparison sends empty history");
+    eq(redSearch.actual, "b2e2", "opening comparison sends the red move separately");
+    eq(get("[data-xq-analyze]").disabled, true, "comparison and analysis share one request");
+    ply(1).click();
+    eq(cancelled.at(-1), redSearch.requestId, "changing moves cancels comparison");
+    compare().click();
+    const blackSearch = comparisons.at(-1);
+    eq(blackSearch.moves.join(" "), "b2e2", "comparison sends the complete pre-move prefix");
+    eq(blackSearch.actual, "h9g7", "comparison sends the actual black move");
+    redSearch.resolve(blackReply);
+    await tick();
+    eq(comparison().textContent, "", "stale response cannot render");
+    blackSearch.resolve(blackReply);
+    await tick();
+    eq(comparison().textContent.includes("黑方行棋视角"), true, "black scores are shown for Black");
+    eq(comparison().textContent.includes("正谱实走 · 马8进7 · +10 cp"), true, "played score uses Chinese notation and Black sign");
+    eq(comparison().textContent.includes("首选 − 实走 · +11 cp"), true, "same-budget exact difference is displayed");
+    eq(root.scrollWidth <= root.clientWidth, true, "comparison fits a 304px host");
+    get("[data-xq-branch]").click();
+    eq(compare().hidden, true, "trial branch has no recorded move to score");
+    eq(comparison().textContent, "", "entering trial clears comparison");
+    get("[data-xq-return]").click();
+    seek("last").click();
+    eq(compare().hidden, true, "last position has no next move to score");
+    seek("prev").click();
+    compare().click();
+    const cancelledSearch = comparisons.at(-1);
+    get("[data-xq-cancel]").click();
+    eq(cancelled.at(-1), cancelledSearch.requestId, "manual cancellation targets comparison");
+    cancelledSearch.resolve(blackReply);
+    await tick();
+    eq(comparison().textContent, "", "manually cancelled response stays cleared");
+    compare().click();
+    const backgroundSearch = comparisons.at(-1);
+    window.dispatchEvent(new Event("pagehide"));
+    eq(cancelled.at(-1), backgroundSearch.requestId, "going to the background cancels comparison");
+    backgroundSearch.resolve(blackReply);
+    window.dispatchEvent(new Event("pageshow"));
+    await tick();
+    eq(comparison().textContent, "", "resuming does not restore discarded scores");
+    compare().click();
+    const leaving = comparisons.at(-1);
+    release();
+    eq(cancelled.at(-1), leaving.requestId, "leaving cancels comparison");
+    leaving.resolve(blackReply);
+    await tick();
+    eq(root.childElementCount, 0, "late comparison cannot reopen replay");
+  } else {
+    compare().click();
+    eq(comparisons.length, 0, "no engine means no scoring request");
+    release();
+  }
 
   result.dataset.result = "pass";
 } catch (error) {
