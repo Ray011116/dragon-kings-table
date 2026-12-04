@@ -188,7 +188,7 @@ pnpm exec tsx tests/chess-compare-windows-smoke.ts $env:CHESS_PROBE_STOCKFISH
 
 进入「国际象棋 → 同屏对弈」或「国际象棋 → 人机对弈」，在最新局面点击「悔棋一步」。每次撤销最后一手，恢复行棋方、易位权、吃过路兵状态、计数与赛果，并立刻更新续局。申请或协议和棋本身也算一步操作，撤回后可以在原局面继续。人机悔棋后进入暂停，点击「继续对局」才恢复，轮到电脑时从恢复的局面重新搜索。若 Stockfish 正在计算，已启动的搜索会在预算内结束，旧结果不会落子。终局可撤回并重走，棋谱库中的快照继续保留。查看本局旧手时须回到最新才可悔棋。
 
-规则状态沿用 chess.js 1.4.0 的撤着及本桌的重复局面计数，使用既有续局格式。归档复盘及归档试走的撤回另行交付。
+规则状态沿用 chess.js 1.4.0 的撤着及本桌的重复局面计数，使用既有续局格式。归档中的分支撤回见下节。
 
 ```powershell
 $env:CHESS_PROBE_STOCKFISH = 'D:/engines/stockfish.exe'
@@ -201,3 +201,25 @@ pnpm exec tsx tests/chess-cpu-windows-smoke.ts $env:CHESS_PROBE_STOCKFISH
 ```
 
 2026-12-04，专项 26 项通过，`pnpm test` 在指定真实引擎后 247 项通过、1 项可选中国象棋浏览器测试跳过。Windows x64 前端生产构建和 Tauri Debug 原生构建通过。WebView2 原生脚本覆盖同屏撤销及续局、人机撤回电脑着法后显式继续、撤回正在等电脑应手的人类着法并重启续局、将死撤回、SQLite 归档响应迟到和旧终局棋谱回放。使用上节同一官方 Stockfish 19 通用 Windows EXE 与校验值，单线程、30,000 节点。macOS 和 Android 悔棋交互待实测。
+
+## 棋谱试走与电脑对练
+
+从「国际象棋 → 棋谱」打开一局，停在要练习的位置并点「从此处试走」。默认双方自走，也可在「试走变化」中选择「执白对电脑」或「执黑对电脑」。执黑时棋盘翻转。切换执棋方或电脑来源可以沿当前变化继续。「撤回一步」只撤分叉后的走法，退回电脑回合时需要点击「继续试走」。撤回、换边、改变电脑来源或返回主线都会丢弃旧应手。返回主线时恢复分叉前的浏览手数。试走变化随返回或关闭复盘结束，棋谱与活跃续局仍保留。
+
+「导入 PGN / FEN」接受单局 PGN（含合法 FEN 起局）和完整六字段的单独 FEN。单独 FEN 可作为零手棋谱保存，也可导出成带起局标签的 PGN。试走继承起始局面和到分叉点的走法，保留易位、吃过路兵、升变和重复局面计数。单独 FEN 只有局面与计数，重复局面从该局面开始记录。可用 `1. e4 a6 2. e5 d5 3. Nf3 *` 导入后在第 4 手试走 `exd6`，或粘贴 `r3k2r/8/8/8/8/8/8/R3K2R b KQkq - 0 34` 试走黑方易位。
+
+桌面默认采用 Stockfish，并可切换至「基础电脑」。Stockfish 缺失时显示原生错误和路径。Android 默认使用本机基础电脑。分析和电脑应手沿用现有 Stockfish 命令，使用相同的单线程、30,000 节点预算。撤回时已启动的原生搜索仍在预算内结束，前端只采纳当前分支的结果。双方自走仍可采用局面分析给出的推荐变化。
+
+```powershell
+$env:CHESS_PROBE_STOCKFISH = 'D:/engines/stockfish.exe'
+pnpm exec tsx --test tests/variant-chess-review-branch.test.ts tests/variant-chess-replay.test.ts tests/variant-chess-compare.test.ts tests/variant-chess-cpu.test.ts tests/variant-chess.test.ts
+pnpm test
+$env:TAURI_ENV_PLATFORM = 'windows'
+pnpm build
+cargo build --offline --locked --features tauri/custom-protocol --manifest-path src-tauri/Cargo.toml
+pnpm exec tsx tests/chess-review-branch-windows-smoke.ts $env:CHESS_PROBE_STOCKFISH
+pnpm exec tsx tests/chess-cpu-windows-smoke.ts $env:CHESS_PROBE_STOCKFISH
+pnpm exec tsx tests/chess-compare-windows-smoke.ts $env:CHESS_PROBE_STOCKFISH
+```
+
+2026-12-04，专项 37 项通过，指定实际引擎后全量 253 项通过、1 项可选中国象棋浏览器测试跳过。Windows x64 生产前端、Tauri Debug 和 Android 目标前端构建通过。Windows WebView2 原生脚本使用本页已校验的官方通用 Stockfish 19，验证 PGN 吃过路兵、纯 FEN 起局易位、双方自走、两种执色、撤回或返回主线后丢弃真实迟到应手、电脑回合显式继续及断网下的基础电脑。原有人机与逐手比较的原生回归也通过。macOS 与 Android 真机待测。

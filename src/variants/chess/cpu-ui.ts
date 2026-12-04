@@ -6,6 +6,7 @@ import { chooseBasicMove, cpuSlotKey, decodeCpu, encodeCpu, stockfishMove, type 
 import { ChessMatch, type Outcome } from "./game";
 import { canonicalRecord, cpuRecord, describeRecord } from "./record";
 import { reviewSearchInput } from "./review-analysis";
+import { searchStockfish, withStockfish } from "./stockfish";
 
 const engineName = { stockfish: "Stockfish", basic: "基础电脑" } as const;
 const defaultEngine = desktopReviewAnalysis ? "stockfish" : "basic";
@@ -17,10 +18,6 @@ const outcomeText: Record<Outcome, string> = {
 };
 const button = (id: string, label: string, disabled = false) =>
   `<button type="button" data-chess-cpu-action="${id}" ${disabled ? "disabled" : ""}>${label}</button>`;
-
-// A navigation or pause invalidates the result. Wait for the previous native command
-// to release its process slot before a newly mounted CPU view starts another one.
-let nativeTurn = Promise.resolve();
 
 export function hasUnfinishedCpu(): boolean {
   try {
@@ -198,7 +195,7 @@ function mountCpuView(root: HTMLElement, exit?: () => void): () => void {
     const run = async () => {
       if (!active()) return;
       try {
-        const lines = current.engine === "stockfish" ? await invoke<string[]>("chess_review_search", { ...input }) : null;
+        const lines = current.engine === "stockfish" ? await searchStockfish(input) : null;
         if (!active()) return;
         const lan = lines ? stockfishMove(lines, current.game.position) : chooseBasicMove(current.game.position);
         if (!lan) throw new Error("电脑没有返回合法着法");
@@ -214,7 +211,7 @@ function mountCpuView(root: HTMLElement, exit?: () => void): () => void {
       }
     };
     timer = setTimeout(() => {
-      if (current.engine === "stockfish") nativeTurn = nativeTurn.then(run);
+      if (current.engine === "stockfish") void withStockfish(run);
       else void run();
     }, 120);
   }
