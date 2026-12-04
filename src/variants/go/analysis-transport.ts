@@ -4,6 +4,7 @@ import { selectGoCpu } from "./basic-cpu";
 import type { GoAnalysisTransport } from "./review-analysis";
 
 const cancellations = new Set<Promise<unknown>>();
+export const checkKataGo = () => invoke<boolean>("go_katago_available");
 
 export function watchKataGo(signal: AbortSignal, onChange: () => void): () => boolean | null {
   let available = android ? null : selectGoCpu(false, navigator.userAgent) === "katago";
@@ -13,7 +14,7 @@ export function watchKataGo(signal: AbortSignal, onChange: () => void): () => bo
       available = value === true;
       onChange();
     };
-    void invoke<boolean>("go_katago_available").then(update, () => update(false));
+    void checkKataGo().then(update, () => update(false));
   }
   return () => available;
 }

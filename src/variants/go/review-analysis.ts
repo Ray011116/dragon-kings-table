@@ -5,14 +5,14 @@ export const coordinateOf = (point: number, size: Size) =>
   gtpColumns.charAt(point % size) + (size - Math.floor(point / size));
 
 type TrialAction = { type: "play"; point: number } | { type: "pass" };
-interface Metrics { scoreLead: number; winrate: number; visits: number }
-export interface Candidate extends Metrics {
+export interface GoRootMetrics { scoreLead: number; winrate: number; visits: number }
+export interface Candidate extends GoRootMetrics {
   move: string;
   order: number;
   action: TrialAction;
 }
 interface ReviewResult {
-  root: Metrics;
+  root: GoRootMetrics;
   rootHash: string | null;
   candidates: Candidate[];
   recordedCandidate: Candidate | null;
@@ -26,7 +26,7 @@ export interface MoveComparison {
 }
 interface SearchInput { size: Size; moves: string[] }
 export interface GoAnalysisTransport {
-  search(input: SearchInput & { requestId: string; onlyMove?: string }): Promise<unknown>;
+  search(input: SearchInput & { requestId: string; onlyMove?: string; scanTurns?: number[] }): Promise<unknown>;
   cancel(requestId: string): Promise<unknown>;
 }
 type ReviewState =
@@ -81,7 +81,7 @@ function fields(value: unknown): Record<string, unknown> | null {
   return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null;
 }
 
-function metrics(value: Record<string, unknown>): Metrics | null {
+function metrics(value: Record<string, unknown>): GoRootMetrics | null {
   const { scoreLead, winrate, visits } = value;
   if (typeof scoreLead !== "number" || !Number.isFinite(scoreLead) || typeof winrate !== "number" ||
       !(winrate >= 0 && winrate <= 1) || typeof visits !== "number" || !Number.isSafeInteger(visits) || visits <= 0) return null;
@@ -98,15 +98,9 @@ function actionAt(move: unknown, size: Size): TrialAction | null {
 }
 
 export function readReviewResult(raw: unknown, game: Game, recorded?: string): ReviewResult {
-  const reply = fields(raw);
-  const rootInfo = fields(reply?.rootInfo);
-  const root = rootInfo && metrics(rootInfo);
-  if (!reply || !root || reply.error || reply.warning || reply.isDuringSearch !== false ||
-      reply.turnNumber !== game.moves || rootInfo.currentPlayer !== (game.turn === black ? "B" : "W") ||
-      !Array.isArray(reply.moveInfos)) throw new Error("KataGo 未返回与当前局面一致的完整分析。");
-
+  const { moveInfos, rootInfo, root } = readRoot(raw, game);
   const options: Candidate[] = [];
-  for (const rawMove of reply.moveInfos) {
+  for (const rawMove of moveInfos) {
     const item = fields(rawMove);
     if (!item) continue;
     const { move, order } = item;
@@ -130,6 +124,20 @@ export function readReviewResult(raw: unknown, game: Game, recorded?: string): R
   }
   const rootHash = typeof rootInfo.thisHash === "string" && rootInfo.thisHash.length > 0 ? rootInfo.thisHash : null;
   return { root, candidates, rootHash, recordedCandidate };
+}
+
+function readRoot(raw: unknown, game: Pick<Game, "moves" | "turn">) {
+  const reply = fields(raw);
+  const rootInfo = fields(reply?.rootInfo);
+  const root = rootInfo && metrics(rootInfo);
+  if (!reply || !root || reply.error || reply.warning || reply.isDuringSearch !== false ||
+      reply.turnNumber !== game.moves || rootInfo.currentPlayer !== (game.turn === black ? "B" : "W") ||
+      !Array.isArray(reply.moveInfos)) throw new Error("KataGo 未返回与当前局面一致的完整分析。");
+  return { rootInfo, root, moveInfos: reply.moveInfos as unknown[] };
+}
+
+export function readReviewRoot(raw: unknown, game: Pick<Game, "moves" | "turn">): GoRootMetrics {
+  return readRoot(raw, game).root;
 }
 
 /** A cancellation invalidates the callback locally even if the native search already finished. */

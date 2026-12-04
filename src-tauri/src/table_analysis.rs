@@ -171,6 +171,17 @@ fn go_query(size: u8, moves: &[String], only_move: Option<&str>) -> Result<Value
     Ok(query)
 }
 
+fn go_scan_query(size: u8, moves: &[String], turns: &[usize]) -> Result<Value, String> {
+    if turns.is_empty() || turns.len() > 8 || turns.windows(2).any(|pair| pair[0] >= pair[1]) ||
+        turns.last().is_some_and(|turn| *turn > moves.len()) {
+        return Err("围棋整局分析的批次手数无效".into());
+    }
+    let mut query = go_query(size, moves, None)?;
+    query["analyzeTurns"] = json!(turns);
+    query["maxVisits"] = json!(32);
+    Ok(query)
+}
+
 #[tauri::command]
 pub async fn go_katago_available(app: AppHandle) -> bool {
     tauri::async_runtime::spawn_blocking(move || {
@@ -194,8 +205,13 @@ fn katago_files(app: &AppHandle) -> Result<(PathBuf, PathBuf), String> {
 }
 
 #[tauri::command]
-pub async fn go_review_search(app: AppHandle, size: u8, moves: Vec<String>, request_id: String, only_move: Option<String>) -> Result<Value, String> {
-    let query = go_query(size, &moves, only_move.as_deref())?;
+pub async fn go_review_search(app: AppHandle, size: u8, moves: Vec<String>, request_id: String,
+                              only_move: Option<String>, scan_turns: Option<Vec<usize>>) -> Result<Value, String> {
+    let query = match &scan_turns {
+        Some(turns) if only_move.is_none() => go_scan_query(size, &moves, turns)?,
+        Some(_) => return Err("整局扫描不可限定实走".into()),
+        None => go_query(size, &moves, only_move.as_deref())?,
+    };
     let request = Request::start(request_id)?;
     tauri::async_runtime::spawn_blocking(move || {
         let _worker = request.acquire(&GO)?;
@@ -208,6 +224,31 @@ pub async fn go_review_search(app: AppHandle, size: u8, moves: Vec<String>, requ
             OsStr::new("analysis"), OsStr::new("-config"), config.as_os_str(), OsStr::new("-model"), network.as_os_str(),
         ])?;
         engine.write(&query.to_string())?;
+        if let Some(turns) = scan_turns {
+            let replies = std::cell::RefCell::new(Vec::with_capacity(turns.len()));
+            let reply_error = std::cell::RefCell::new(None);
+            engine.read_until(Instant::now() + Duration::from_secs(25), &cancelled, |line| {
+                if !line.starts_with('{') { return false; }
+                match serde_json::from_str::<Value>(line) {
+                    Ok(value) if value["isDuringSearch"] == true => false,
+                    Ok(value) if value["error"].is_string() && !value["turnNumber"].is_number() => {
+                        *reply_error.borrow_mut() = Some(format!("KataGo：{}", value["error"]));
+                        true
+                    }
+                    Ok(value) => {
+                        let mut replies = replies.borrow_mut();
+                        replies.push(value);
+                        replies.len() == turns.len()
+                    }
+                    Err(error) => {
+                        *reply_error.borrow_mut() = Some(error.to_string());
+                        true
+                    }
+                }
+            })?;
+            if let Some(error) = reply_error.into_inner() { return Err(error); }
+            return Ok(Value::Array(replies.into_inner()));
+        }
         let mut lines = engine.read_until(Instant::now() + Duration::from_secs(25), &cancelled, |line| line.starts_with('{'))?;
         let result: Value = serde_json::from_str(&lines.pop().ok_or("KataGo 没有返回结果")?).map_err(|e| e.to_string())?;
         if let Some(error) = result["error"].as_str() { return Err(format!("KataGo：{error}")); }
@@ -247,6 +288,20 @@ mod tests {
             assert_eq!(restricted, usual);
         }
         assert!(go_query(9, &moves, Some("T19")).is_err());
+    }
+
+    #[test]
+    fn go_scan_queries_keep_rules_and_history_with_a_smaller_bounded_budget() {
+        let moves = ["D4".to_owned(), "pass".to_owned()];
+        let mut scan = go_scan_query(19, &moves, &[0, 1, 2]).unwrap();
+        assert_eq!(scan["maxVisits"], 32);
+        assert_eq!(scan["analyzeTurns"], json!([0, 1, 2]));
+        scan["maxVisits"] = json!(128);
+        scan["analyzeTurns"] = json!([2]);
+        assert_eq!(scan, go_query(19, &moves, None).unwrap());
+        for turns in [&[][..], &[0, 0], &[1, 0], &[3], &[0, 1, 2, 3, 4, 5, 6, 7, 8]] {
+            assert!(go_scan_query(19, &moves, turns).is_err());
+        }
     }
 
     #[test]

@@ -13,6 +13,8 @@ import {
 import { gameResult, isFinished, names, replayRecord } from "./record";
 import { playReplayTrial, startReplayTrial, undoReplayTrial, type ReplayTrial } from "./replay-trial";
 import { comparisonGap, coordinateOf as coord, createReviewAnalysis, recordedMove, reviewBoundary, type MoveComparison } from "./review-analysis";
+import { scanPlan } from "./whole-game";
+import { mountWholeGameScan } from "./whole-game-ui";
 
 export { describeRecord } from "./record";
 export { importLabel, importRecord } from "./sgf";
@@ -298,6 +300,7 @@ export function mountReplay(root: HTMLElement, raw: string): () => void {
     <p class="go-note" data-go-analysis-notice role="status"></p>
     <p class="go-note" data-go-comparison-hint></p>
     <div data-go-analysis-output aria-live="polite"></div></section>
+    <section class="go-analysis" data-go-whole-game aria-label="整局分析"></section>
     <section class="go-analysis" aria-label="临时试走">
     <h2>临时试走</h2>
     <div class="go-trial-setup" data-go-trial-setup>
@@ -358,6 +361,12 @@ export function mountReplay(root: HTMLElement, raw: string): () => void {
   const available = watchKataGo(controller.signal, () => {
     updateTrialEngines();
     render();
+  });
+  const wholeGame = mountWholeGameScan(get("[data-go-whole-game]"), scanPlan(replay), {
+    position: () => step,
+    seek,
+    unavailable: () => trial ? "返回正谱后可扫描整局。" :
+      analysis.state.status === "pending" ? "当前正在分析单手。" : null,
   });
 
   function updateTrialEngines() {
@@ -450,10 +459,11 @@ export function mountReplay(root: HTMLElement, raw: string): () => void {
     const interactive = !!trial && !blocked && !computer;
     board.innerHTML = boardHtml(game, interactive, interactive ? cursor : null, result, recommendations, !computer);
     if (boardFocused) board.querySelector<HTMLButtonElement>(`[data-go-point="${cursor}"]:enabled`)?.focus({ preventScroll: true });
+    wholeGame.render();
   }
 
   function seek(position: number) {
-    if (position === step) return;
+    if (position === step && !trial) return;
     step = position;
     trial = null;
     feedback = "";
@@ -465,6 +475,7 @@ export function mountReplay(root: HTMLElement, raw: string): () => void {
   function tryMove(action: { type: "play"; point: number } | { type: "pass" }) {
     try {
       const next = playReplayTrial(trial ?? startReplayTrial(replay.seek(step), null), action);
+      wholeGame.pause();
       analysis.reset();
       trial = next;
       opponent.reset();
@@ -525,15 +536,20 @@ export function mountReplay(root: HTMLElement, raw: string): () => void {
       case "next": seek(step + 1); break;
       case "last": seek(replay.length); break;
       case "zoom": toggleZoom(view, target); break;
-      case "analyze": feedback = ""; void analysis.search(trial?.game ?? replay.seek(step)); break;
+      case "analyze":
+        wholeGame.pause();
+        feedback = "";
+        void analysis.search(trial?.game ?? replay.seek(step));
+        break;
       case "compare": {
         const base = replay.seek(step);
         const move = !trial && recordedMove(base, replay.nextAction(step));
-        if (move) { feedback = ""; void analysis.search(base, move); }
+        if (move) { wholeGame.pause(); feedback = ""; void analysis.search(base, move); }
         break;
       }
       case "cancel-analysis": analysis.reset(); render(); analyze.focus(); break;
       case "trial":
+        wholeGame.pause();
         analysis.reset();
         engine = available() && trialEngine.value === "katago" ? "katago" : "basic";
         trial = startReplayTrial(replay.seek(step), trialSeat.value === "1" ? black : trialSeat.value === "2" ? white : null);
@@ -561,6 +577,7 @@ export function mountReplay(root: HTMLElement, raw: string): () => void {
     if (trial && !isCpuTurn(cpuTrial()) && !reviewBoundary(trial.game)) cursor = moveBoardFocus(board, event, trial.game.size) ?? cursor;
   };
   function suspend() {
+    wholeGame.pause();
     analysis.reset();
     opponent.reset();
     render();
@@ -581,6 +598,7 @@ export function mountReplay(root: HTMLElement, raw: string): () => void {
   root.replaceChildren(view);
   return () => {
     controller.abort();
+    wholeGame.dispose();
     opponent.reset();
     analysis.reset();
     view.remove();
