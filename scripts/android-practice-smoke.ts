@@ -95,6 +95,7 @@ async function verifyOfflinePractice() {
     if ((await text(".training-detail"))?.includes("已完成")) await action("training-retry");
     await shogiMove(position, right);
     await expectText(".training-detail", /解出|完成|答对|将死/);
+    await wait(() => visible('[data-action="training-back"]:enabled'), "daily practice write completes");
   });
 
   await check("Shogi rule, tactic and opening courses and endgame hints", async () => {
@@ -167,6 +168,44 @@ async function verifyOfflinePractice() {
     await tap('[data-go-cmd="confirm-black-lesson"]');
     await expectText(".go-count caption", /数子结果/);
     await expectText("[data-go-lesson-score]", /白方胜 1\.75 子/);
+  });
+
+  await check("Go sente reply and gote endgame", async () => {
+    const point = (index: number) => tap(`[data-go-lesson-board] [data-go-point="${index}"]`);
+    const feedback = "[data-go-lesson-feedback]";
+    await tap('[data-go-cmd="next-lesson"]');
+    await tap('[data-go-cmd="show-lesson-move"]');
+    await point(8);
+    await expectText(feedback, /仍有被提的危险/);
+    await point(77);
+    await expectText(feedback, /化解了打吃/);
+    await tap('[data-go-cmd="next-lesson"]');
+    await point(2);
+    await expectText(feedback, /缺口/);
+    await point(3);
+    await point(77);
+    await expectText(feedback, /白方则先收了下一处/);
+  });
+
+  await check("Go 19-line opening selects an empty corner, approaches and defends", async () => {
+    const point = (index: number) => tap(`[data-go-lesson-board] [data-go-point="${index}"]`);
+    const fitsViewport = () => app.evaluate<boolean>("document.documentElement.scrollWidth <= innerWidth");
+    await tap('[data-go-cmd="next-lesson"]');
+    await expectText("[data-go-lesson-size]", /19 路练习棋盘/);
+    assert.equal(await count("[data-go-lesson-board] [data-go-point]"), 361);
+    assert(await fitsViewport());
+    await point(180);
+    assert.equal(await count("[data-go-lesson-board] .go-stone"), 0);
+    await tap('[data-go-cmd="retry-lesson"]');
+    await tap('[data-go-cmd="zoom"]');
+    await point(319);
+    assert.equal(await count('[data-go-lesson-board] [data-go-point="319"] .go-stone'), 1);
+    assert(await fitsViewport());
+    await tap('[data-go-cmd="next-lesson"]');
+    await point(97);
+    await tap('[data-go-cmd="show-lesson-move"]');
+    await point(282);
+    assert.equal(await count('[data-go-lesson-board] [data-go-point="282"] .go-stone'), 1);
   });
 
   await check("Chess rules and tactics, hint, answer, retry and promotion", async () => {

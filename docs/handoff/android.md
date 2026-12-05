@@ -6,6 +6,10 @@ Android 17 x86_64 模拟器以 ARM64 转译运行 `7120c08` 的标准隔离 Debu
 
 APK 位于 `src-tauri/target/p7/Dragon-Kings-Table_Android_ARM64_rollingqa-7120c08-debug.apk`，SHA-256 为 `47805fdb6620ce1b2052e0e986e2c4b0d2a440b01c6e96bc47b80b471a1407cb`。用 `scripts/shogi-game-analysis-android-smoke.ts` 和 `scripts/android-practice-smoke.ts` 复验。
 
+最终功能提交 `25042ad` 的标准隔离 APK 通过五桌导航、三语言、默认桌恢复、系统返回、断网人机、围棋 19 路同屏和棋谱回放。360 像素宽竖屏断网走完将棋新课及围棋终局数子、先后手官子和十九路布局，验证放大棋盘后可点到远角。用 `scripts/five-table-android-smoke.ts` 与 `scripts/android-practice-smoke.ts` 复验。
+
+最终测试包应用 ID 为 `com.ray011116.dragon_kings_table.rollingfinalqa`，位于 `src-tauri/target/p7/Dragon-Kings-Table_Android_ARM64_rollingfinalqa-25042ad-debug.apk`，SHA-256 为 `74b487a23e5d4c83cad91cb3b38da64f09b10b59438b07523a85d9913cef893d`。
+
 ## 2026-12-05 四引擎真机回归
 
 荣耀 PNM-AN10，Android 17、ARM64、4 KiB 页，原生 WebView 竖屏视口为 360 × 806。使用提交 `241e3f3` 构建独立 Debug 包 `com.ray011116.dragon_kings_table.dec05qa`，应用名为「竜王の卓」。签名已核对。正常安装的应用 ID 和存档均未写入。

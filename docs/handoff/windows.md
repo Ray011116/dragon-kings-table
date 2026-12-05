@@ -1,5 +1,11 @@
 # Windows 验证交接
 
+## 2026-12-05 首版功能回归
+
+Windows 11 x64 原生 WebView2 在隔离 Debug 档案中复验了五桌导航、语言、断网应手和四个真实引擎。源提交 `25042ad` 通过围棋 19 路布局、低挂、守角和旧 13 路续局与棋谱隔离。将棋原生走完 26 门课的 109 步，复验重启后的 57 条练习记录。关键手复练、棋谱导入、选边试走与人机存档保护也已回归。
+
+复跑用 `scripts/five-table-shell-windows-smoke.ts`、`scripts/four-engines-windows-smoke.ts`、`scripts/p3-windows-smoke.ts`、`scripts/shogi-game-analysis-windows-smoke.ts` 和 `tests/variant-go-lessons.ui.ts`。各脚本接收 Debug EXE 路径。公开安装包的干净系统安装、覆盖升级和验收仍待执行。
+
 ## 本机 CPU 负载
 
 四个原生引擎在 Windows 以 `BelowNormal` 优先级启动。前台对弈、WebView2 和其他应用沿用自身的进程优先级。USI、UCI 引擎使用单搜索线程，KataGo 配置一条分析线程和一条搜索线程。优先级用于 CPU 争用时调度，局面搜索量由时间和访问数预算限制。 [Windows 进程调度](https://learn.microsoft.com/en-us/windows/win32/procthread/scheduling-priorities)

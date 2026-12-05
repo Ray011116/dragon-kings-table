@@ -12,7 +12,7 @@ Use the table name in the desktop sidebar or the phone’s top bar to switch gam
 | Table | Play | Practice |
 | --- | --- | --- |
 | Shogi | Local two-player and CPU | Tsume, daily puzzles, endgames, rules, tactics, castles, openings and middlegame decisions |
-| Go | Local and CPU play on 19×19, with support for existing smaller-board games and records | Liberties, captures, eyes, ko, passing, dead-stone confirmation and ladders |
+| Go | Local and CPU play on 19×19, with support for existing smaller-board games and records | Rules, life and death, ladders, scoring, sente and gote endgame, and 19×19 openings |
 | Chess | Local two-player and CPU | Checkmate and endgame exercises, castling, en passant and promotion |
 | Xiangqi | Local two-player and CPU | Daily mates, checks and endgames, and interactive beginner rules |
 | Riichi mahjong | East 1, an East match, or an East–South half game against three local CPUs, with a choice of starting seat | Offline discard and call exercises, and beginner rules |
@@ -41,7 +41,7 @@ In local history, use the star beside a record to favorite it and combine the fa
 
 An in-place upgrade on an ARM64 Android phone preserved existing history, cached daily puzzles, and practice progress. The phone test also covered changing favorites from history and replay, rotating with a filter applied, restarting with favorites saved, and restoring a deleted test record and its favorite marker.
 
-**分析当前局面** in Shogi replay shows the position score from the first player's perspective or a forced-mate result. Desktop YaneuraOu offers up to three candidate lines. Android offers one recommendation from the offline Worker or the optional native engine. Select a line to try it, or undo the last move of a variation. **整局分析** plots main-line scores and lets you jump to a key move or continue against the CPU from immediately before it. Continuing carries the preceding move history into repetition and perpetual-check rulings. [Shogi handoff](docs/handoff/roadmap/shogi.md)
+**分析当前局面** in Shogi replay shows the position score from the first player's perspective or a forced-mate result. Desktop YaneuraOu offers up to three candidate lines. Android offers one recommendation from the offline Worker or the optional native engine. Select a line to try it, or undo the last move of a variation. **整局分析** plots main-line scores and marks key moves. Choose **复练** to start before or after a key move, then play both sides manually or choose one side against the CPU. CPU continuation carries the preceding move history into repetition and perpetual-check rulings. [Shogi handoff](docs/handoff/roadmap/shogi.md)
 
 Shogi practice includes 30 original tsume puzzles, five CPU endgame positions, four interactive rules lessons, and fifteen lessons on tactics, castles, openings, and middlegame decisions. The lesson list groups topics and resumes the last unfinished lesson on the device. Tsume practice verifies forced mates, offers hints and a move-by-move answer, and accepts valid alternative solutions. The app saves completion locally and upgrades existing match archives in place. [Shogi curriculum](docs/handoff/roadmap/shogi-curriculum.md)
 
