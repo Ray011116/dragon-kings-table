@@ -1,5 +1,11 @@
 # Windows 验证交接
 
+## 1.1.0 Windows 安装器
+
+用 `scripts/package-windows.ps1 -FullEngineDirectory <引擎目录>` 打包正常应用 ID 的 x64 离线 NSIS 版。制品位于 `src-tauri/target/release/bundle/nsis/offline-four-engines/Dragon King’s Table_1.1.0_x64-setup.exe`。SHA-256 为 `7bdb4e778d4328918c13106890dcecd86e06030f77e04650cb3c25874b1ab91e`，包内嵌 WebView2 安装程序，Authenticode 状态为未签名。
+
+在已有 WebView2 的 Windows 11 x64 上重装旧四引擎测试包，再用 1.1.0 安装器覆盖同一个隔离安装目录。核对 EXE 文件版本和 20 个引擎二进制、权重及 DLL 哈希。旧将棋棋谱、国际象棋棋谱及默认桌选择均可读。安装后回归四引擎离线应手和五桌导航。复跑用 `scripts/windows-installer-upgrade-smoke.ts`、`scripts/four-engines-windows-smoke.ts` 与 `scripts/lan-friends-smoke.ts`。缺少 WebView2 的干净 Windows 系统仍待验。
+
 ## 2026-12-05 首版功能回归
 
 Windows 11 x64 原生 WebView2 在隔离 Debug 档案中复验了五桌导航、语言、断网应手和四个真实引擎。源提交 `25042ad` 通过围棋 19 路布局、低挂、守角和旧 13 路续局与棋谱隔离。将棋原生走完 26 门课的 109 步，复验重启后的 57 条练习记录。关键手复练、棋谱导入、选边试走与人机存档保护也已回归。
