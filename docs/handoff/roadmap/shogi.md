@@ -1,5 +1,20 @@
 # 将棋开发交接
 
+## v1.1.0 局域网将棋棋盘
+
+局域网房间使用 `src/lan/shogi-board.ts` 的 `createLanBoard()`。`first` 为先手、`second` 为后手，棋盘按本机座位旋转，双方发送的着法统一使用标准 USI。落子、升变选择和打入只向房间回调提交着法，确认后通过 `apply()` 改变局面。暂停、非己方手番与终局时棋盘锁定。棋盘和持驹按钮的点击在局部处理，避免触发现有同屏或人机处理器。暂停、切换座位或重新挂载时会清除旧升变选择。
+
+重连与悔棋可用 `reset()` 回到标准初局，逐手重放双方已确认的着法。拒绝非当前座位和非法 USI 时保持局面与着手历史。自动终局沿用现有将死、无合法着法、千日手、连续王手和 500 手裁决。连接、确认、认输事件和归档由房间负责。归档可取 `snapshot(id, resigned?)` 得到原有 `Game` JSON，`id` 为房间对局 UUID，`mode` 为 `local`，`revision` 为 `0`。已完成结果可用 `save_game` 的 `expectedRevision: -1` 归档。房间开局默认不限时。非终局快照用于读取与验证。
+
+Windows Edge 在 300 像素宽容器验证先后手方向、棋盘锁定、升变选择和取消、持驹打入、重复渲染及事件不冒泡。规则专项验证非法动作无副作用、重放与快照、千日手、将死和认输。连接、局域网互通和原生 SQLite 落库待统筹验收。
+
+```powershell
+$env:SHOGI_LAN_BROWSER = 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'
+pnpm exec tsx --test --test-concurrency=2 tests/lan-shogi.test.ts tests/lan-shogi-browser.test.ts tests/p0-rules.test.ts tests/shogi-continuation.test.ts
+pnpm exec tsc --noEmit
+git diff --check
+```
+
 ## Windows 与 Android 整局分析
 
 从本机棋谱或导入的 KIF、CSA 打开复盘，点「分析整局」。评估按正谱逐手进行，保持开始分析时的局面。曲线绘制实走的估算分数并统一为先手视角。YaneuraOu 与内置引擎使用各自的量纲，混用时分别画图，缺失分数断开，将杀单独标记。逐手列表仍按行棋方展示实走、首选和可比分差。
