@@ -4,6 +4,8 @@
 
 2026-12-05。换到 Mac 后，从 GitHub 的 `main` 接手。五桌离线首版为 1.0.0，当前 1.1.0 增加了将棋、围棋、国际象棋和中国象棋的局域网好友对弈。Windows 已安装版与 Android 真机在同一 Wi-Fi 下完成了四桌双向短码找房、对弈、断线重连和棋谱归档，记录提交为 `8397d3a`。当前版本的 Mac 打包和原生验收均待执行。 [Windows 验收](windows.md) · [Android 真机验收](android.md#110-四桌局域网真机验收)
 
+Android 真机现已安装正式签名的四引擎 1.1.0，可以作为 Mac 联机测试的对端。Mac 从 `main` 独立构建 Universal `.app`，使用随包的 MaterialLv1 将棋引擎及本机配置的另外三个引擎。 [Android 换包记录](android.md) · [1.1.0 制品与签名](release-v1.1.0.md)
+
 先准备 Xcode、Node.js、pnpm 和 Rust。已克隆仓库的 Mac 在仓库根目录执行以下命令。新机器先克隆仓库，再执行同一组命令。 [项目仓库](https://github.com/Ray011116/dragon-kings-table) · [macOS 构建说明](../../README.md#macos-development)
 
 ```bash
