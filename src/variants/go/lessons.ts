@@ -1,4 +1,4 @@
-import { applyAction, black, createGame, libertiesAt, sameChain, white, type Color, type Game } from "./rules";
+import { applyAction, black, createGame, libertiesAt, sameChain, score, white, type Color, type Game } from "./rules";
 import { coordinateOf } from "./review-analysis";
 
 function position(blackPoints: number[], whitePoints: number[], player: Color = black) {
@@ -271,7 +271,57 @@ const scoringLesson = {
   ],
 } as const satisfies GuidedLesson;
 
-export const lessons = [...pointLessons, koLesson, passLesson, ...tacticalLessons, ...ladderLessons, scoringLesson] as const;
+const endgameLessons = [
+  {
+    title: "先手官子 · 看清应手",
+    explanation: "收官时，一手棋如果既收住边界，又留下对方在局部需要应对的后续，就有机会保留先手。先看对方不应会怎样。",
+    setup: () => position([63, 64, 65, 66, 67], [68, 59, 60, 76]),
+    steps: [
+      {
+        move: { type: "play", point: 75 }, // D1
+        prompt: "点「看下一手」。黑方在 D1 收住左下边界，并打吃 E1 的白子。",
+        feedback: "黑方围住了 A1 到 C1。E1 白子只剩一口气。例如白方改下右上的 J9，黑方下一手就能提掉它。",
+        demonstrate: true,
+        verify: game => libertiesAt(game, 76).size === 1 && libertiesAt(game, 76).has(77) &&
+          score(game).owner.slice(72, 75).every(owner => owner === black),
+      },
+      {
+        move: { type: "play", point: 77 }, // F1
+        prompt: "你执白。题目目标是保住 E1 的白子。下一手应在哪里？",
+        feedback: "F1 把 E1 接到 F2 的白棋上，化解了打吃。轮回黑方，黑方可以先去收别处。实战中是否应手，要看这处损失与别处机会的大小。",
+        retry: "E1 白子仍有被提的危险。找它最后一口气，看能否接到旁边的白棋。",
+        verify: game => sameChain(game, 76, 68) && libertiesAt(game, 76).size > 1 && game.turn === black,
+      },
+    ],
+  },
+  {
+    title: "后手官子 · 收住边界",
+    explanation: "收住自己的边界后，如果对方可以放心去别处先收，这一着在这段交换里就是后手。后手也能拿到实地。",
+    setup: () => position([9, 10, 11, 12, 67, 76], [13, 4, 68, 69, 70, 71]),
+    steps: [
+      {
+        move: { type: "play", point: 3 }, // D9
+        prompt: "你执黑。用一手把左上 A9 到 C9 三个空点收进黑方边界。",
+        feedback: "D9 封住了边界。E9 白子已经接到 E8，仍有多口气，白方可以先去右下。",
+        retry: "找上边黑方空地和对面白棋之间的缺口。收束后，A9 到 C9 都应留空归黑。",
+        verify: game => game.board.slice(0, 3).every(cell => cell === 0) &&
+          score(game).owner.slice(0, 3).every(owner => owner === black) && sameChain(game, 4, 13) &&
+          libertiesAt(game, 4).size > 1,
+      },
+      {
+        move: { type: "play", point: 77 }, // F1
+        prompt: "换你执白。左上白棋没有被打吃。去右下收住己方边界，把 G1 到 J1 的三个空点留给白方。",
+        feedback: "白方直接在 F1 收住右下，左上白棋也依然安好。在这个局部，黑方先收到了实地，白方则先收了下一处。",
+        retry: "沿右下白棋围出的空地往左找，封住上方白棋与下边之间的缺口。",
+        verify: game => game.board.slice(78).every(cell => cell === 0) &&
+          score(game).owner.slice(78).every(owner => owner === white) && libertiesAt(game, 4).size > 1,
+      },
+    ],
+  },
+] as const satisfies readonly GuidedLesson[];
+
+export const lessons = [...pointLessons, koLesson, passLesson, ...tacticalLessons, ...ladderLessons,
+  scoringLesson, ...endgameLessons] as const;
 export type Lesson = typeof lessons[number];
 type PointLesson = typeof pointLessons[number] | typeof tacticalLessons[number];
 

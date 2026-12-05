@@ -219,6 +219,22 @@ pnpm exec tsx tests/variant-go-lessons.ui.ts src-tauri/target/debug/dragon-kings
 
 Windows 上围棋专项 91 项通过，全仓前端测试 401 项通过、3 项跳过，前端构建通过。320 像素宽的 Chrome 验证误标、重试、按任一顺序确认、计分表无横向溢出，以及从练习返回时旧 13 路同屏和人机续局的内容保留。最后一条是待集成的 Windows 原生复验命令，其中还会检查原 SQLite 棋谱内容。Android 模拟器由统筹复验。
 
+### 先后手官子
+
+从「围棋 → 围棋入门与局部练习」选择「先手官子 · 看清应手」或「后手官子 · 收住边界」。两题均为原创九路局面。先手题先演示黑 D1 收住边界并打吃白 E1，玩家找白 F1 接回。规则测试也走过白 J9 脱先、黑 F1 实际提子的变化。后手题由玩家下黑 D9 收住左上，邻近白串仍有多口气，白方可直接下 F1 收右下。
+
+每一步用实战规则校验，局部用数子的归属、棋串和气验证。题中的空点数量只对应各自的图，实战是否值得应手还要比较全盘其他机会。误着给出提示，可继续选点或重试整题。练习离线运行，并与实战及棋谱分开。
+
+```powershell
+$env:GO_ANDROID_BROWSER = 'C:/Program Files/Google/Chrome/Application/chrome.exe'
+$goChecks = Get-ChildItem tests -Filter 'variant-go*.test.ts' | ForEach-Object FullName
+pnpm exec tsx --test --test-concurrency=2 $goChecks
+pnpm exec tsc --noEmit
+pnpm exec tsx tests/variant-go-lessons.ui.ts src-tauri/target/debug/dragon-kings-table.exe
+```
+
+Windows 上 93 项围棋专项和类型检查通过。320 像素宽的 Chrome 跑完两题，覆盖脱先、过早封边、重试以及白方去另一角收束。最后一条是待集成的 Windows 原生复验命令。本轮未进行原生构建与 Android 验证。
+
 ## 围棋人机对弈
 
 新局使用 19 路，继续对弈时恢复当前人机局的原尺寸。执色和难度见下文的[人机开局尺寸与难度](#人机开局尺寸与难度)。Windows 显示「本机 KataGo」，从实际返回且符合本桌规则的候选中落子。缺引擎或搜索失败时显示原因，装好资源或排除错误后可点「重试电脑落子」。Windows 的引擎、DLL 和权重放置方式见上文「安装引擎」。

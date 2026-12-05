@@ -268,3 +268,52 @@ test("the original scoring puzzle marks a capturable chain and both confirmation
   }
   assert.deepEqual(lesson.setup(), start);
 });
+
+test("the sente boundary threatens a legal capture that White can prevent by connecting", () => {
+  const lesson = lessons[13];
+  const start = lesson.setup();
+  const played = answerGuidedLesson(lesson, start, 0, lesson.steps[0].move);
+  assert.ok(played.correct);
+  assert.deepEqual(score(start).owner.slice(72, 75), [0, 0, 0]);
+  assert.deepEqual(score(played.board).owner.slice(72, 75), [black, black, black]);
+  assert.deepEqual(libertiesAt(played.board, 76), new Set([77]));
+  const away = { type: "play", point: 8 } as const; // J9
+  const missed = answerGuidedLesson(lesson, played.board, 1, away);
+  assert.equal(missed.correct, false);
+  assert.equal(missed.board, played.board);
+  const ignored = structuredClone(played.board);
+  assert.equal(applyAction(ignored, away), null);
+  assert.equal(applyAction(ignored, { type: "play", point: 77 }), null);
+  assert.equal(ignored.board[76], 0);
+  assert.equal(ignored.captured[black], 1);
+
+  const answered = answerGuidedLesson(lesson, played.board, 1, lesson.steps[1].move);
+  assert.ok(answered.correct);
+  assert.ok(sameChain(answered.board, 76, 68));
+  assert.equal(answered.board.turn, black);
+  assert.equal(applyAction(answered.board, away), null);
+  assert.equal(answered.board.board[76], white);
+  assert.deepEqual(lesson.setup(), start);
+});
+
+test("the gote boundary gains territory while White can close a different boundary immediately", () => {
+  const lesson = lessons[14];
+  const start = lesson.setup();
+  assert.deepEqual(score(start).owner.slice(0, 3), [0, 0, 0]);
+  assert.deepEqual(score(start).owner.slice(78), [0, 0, 0]);
+  const tooSmall = { type: "play", point: 2 } as const; // C9
+  assert.equal(applyAction(structuredClone(start), tooSmall), null);
+  assert.equal(answerGuidedLesson(lesson, start, 0, tooSmall).correct, false);
+  const first = answerGuidedLesson(lesson, start, 0, lesson.steps[0].move);
+  assert.ok(first.correct);
+  assert.deepEqual(score(first.board).owner.slice(0, 3), [black, black, black]);
+  assert.ok(sameChain(first.board, 4, 13));
+  assert.ok(libertiesAt(first.board, 4).size > 1);
+  const second = answerGuidedLesson(lesson, first.board, 1, lesson.steps[1].move);
+  assert.ok(second.correct);
+  assert.deepEqual(score(second.board).owner.slice(0, 3), [black, black, black]);
+  assert.deepEqual(score(second.board).owner.slice(78), [white, white, white]);
+  assert.deepEqual(second.board.captured, start.captured);
+  assert.equal(second.board.turn, black);
+  assert.deepEqual(lesson.setup(), start);
+});

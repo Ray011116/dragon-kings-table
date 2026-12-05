@@ -298,6 +298,25 @@ void (async () => { try {
     "the scoring table fits a narrow phone width");
   cmd("retry-lesson").click();
   assert(!get(".go-dead") && get(".go-count caption").textContent === "数子预览", "retry resets the score and markings");
+  cmd("next-lesson").click();
+  assert(get("[data-go-lesson-title]").textContent.includes("先手官子") && lessonPoint(75).disabled, "the first endgame move is guided");
+  cmd("show-lesson-move").click();
+  assert(lessonPoint(75).querySelector(".go-c1") && !lessonPoint(77).disabled, "a legal boundary move passes the turn to White");
+  lessonPoint(8).click();
+  assert(lessonFeedback().dataset.solved === "false" && !lessonPoint(8).querySelector(".go-stone"), "playing elsewhere does not meet the local goal");
+  cmd("retry-lesson").click();
+  assert(!lessonPoint(75).querySelector(".go-stone"), "retry restores the original boundary");
+  cmd("show-lesson-move").click();
+  lessonPoint(77).click();
+  assert(lessonFeedback().dataset.solved === "true" && lessonPoint(77).querySelector(".go-c2"), "White connects and saves the chain");
+  cmd("next-lesson").click();
+  assert(get("[data-go-lesson-title]").textContent.includes("后手官子"), "the paired gote lesson follows");
+  lessonPoint(2).click();
+  assert(lessonFeedback().dataset.solved === "false" && !lessonPoint(2).querySelector(".go-stone"), "closing too narrowly leaves the exercise open");
+  lessonPoint(3).click();
+  assert(lessonPoint(3).querySelector(".go-c1") && !lessonPoint(77).disabled, "the requested black boundary lets White play elsewhere");
+  lessonPoint(77).click();
+  assert(lessonFeedback().dataset.solved === "true" && lessonPoint(77).querySelector(".go-c2"), "White collects the other corner");
   assert(captures.length === beforeLesson, "lessons never dispatch KataGo requests");
   unmount();
 
