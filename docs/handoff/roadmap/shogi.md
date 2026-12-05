@@ -159,6 +159,20 @@ git diff --check
 
 课程身份为 `opening-yagura@1`，复用现有课程进度和重练。规则专项从标准开局逐手重放，验证两种平静手顺得到同一棋形，并对照急攻局部中先走玉和先补银的结果。`pnpm exec tsx --test --test-concurrency=2 tests/p3-training.test.ts` 的 14 项测试全部通过，`pnpm exec tsc --noEmit` 和 `git diff --check` 通过。Windows 11 x64 集成调试 EXE 在断网 WebView2 中完成矢仓及重练，走完 15 门课的 47 步，核对手筋、围玉、序盘分组和重启续练。Android 真机待验。
 
+## 终盘寄せ与必至
+
+从「练习 → 将棋教程 → 终盘 → 终盘 · 寄せ与必至」进入。课号为 `endgame-approach-hisshi`，沿用离线课程进度和重练。两幅原创局部图共三步。第一幅先手走 3一金王手，后手玉可以逃到 2二，继续在 3二打飞王手还可逃到 1三。先在 3二打一枚飞车，就能封住 2二，也保护下一手打金的位置。后手的全部七个合法应手，包括移玉、移动银或推步，都挡不住下一手 2二打金将死。本课固定示范后手用银吃 4二金，玩家再落下打金的将死着。[棋士谈封住玉的退路](https://book.mynavi.jp/shogi/detail/id=115575) · [将棋信息局的必至与速度计算](https://book.mynavi.jp/shogi/detail/id=131683)
+
+第二幅保留同样的对手玉形，但先手玉受到后手飞角的威胁。此时 3二打飞会漏掉后手 9八龙即刻将死。先用 6九金吃掉 7八飞，后手角即使升变王手，先手玉也能吃回。规则专项重放连续王手、全部七个必至应手、抢先将死和吃飞解围。Windows 两线程训练专项 25 项全部通过，TypeScript 和差异检查通过。原生交互待统筹验收。
+
+```powershell
+pnpm exec tsx --test --test-concurrency=2 tests/p3-training.test.ts
+pnpm exec tsc --noEmit
+git diff --check
+```
+
+原生可先走 3一金看连续王手的反馈，改打 3二飞和 2二金。最后一图试 3二打飞触发反杀说明，改用 6九金吃飞完成并重练。
+
 ## 美浓到银冠及拆围
 
 从「练习 → 将棋教程 → 围玉 → 美浓到银冠及拆围」进入。八步课的前五步从标准开局可达的基本美浓开始，走 4六步、4七金加厚高位，再用 2六步、2七银、3八金完成银冠。2七银和 3八金彼此保护。四次后手应手均为布阵示范。[女流公开赛中继的银冠构形](https://book.mynavi.jp/shogi/mynavi-open/blog/?contents_type=2986%3D&pageID=531) · [《实战围玉拆解》的银冠示例](https://book.mynavi.jp/shogi/blog/detail/id=28516)

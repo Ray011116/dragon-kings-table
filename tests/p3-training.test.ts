@@ -678,6 +678,57 @@ test("attack-defense speed lesson compares a defended threat, hisshi, and immedi
   }
 });
 
+test("endgame approach seals escape before giving check and fails when the opponent can mate first", () => {
+  const lesson = lessons.find(item => item.id === "endgame-approach-hisshi")!;
+  const [restrict, finish, defend] = lesson.steps;
+  assert.equal(lesson.topic, "endgame");
+  assert.equal(lesson.steps.length, 3);
+  assert(restrict?.reply && restrict.mistake && finish && defend?.mistake);
+
+  const play = (position: Position, usi: string) => {
+    const move = findLegalMove(position, usi);
+    assert(move, usi);
+    return afterMove(position, move);
+  };
+  const isMate = (position: Position) => position.checked && legalMoves(position).next().done === true;
+
+  const root = readPosition(restrict.initial);
+  assert.equal(analyzeMate(root, BLACK, 1).status, "no-mate");
+  const chasing = play(root, restrict.mistake.usi);
+  assert(chasing.checked);
+  const secondCheck = ["2a2b", "R*3b"].reduce(play, chasing);
+  assert(secondCheck.checked);
+  assert.equal(analyzeMate(play(secondCheck, "2b1c"), BLACK, 1).status, "no-mate");
+
+  const sealed = play(root, restrict.accepted[0]!);
+  assert(!sealed.checked);
+  const replies = [...legalMoves(sealed)];
+  assert.equal(replies.length, 7);
+  assert(replies.some(move => move.usi === "2a1a"));
+  assert(replies.some(move => move.usi === "3d3e"));
+  const mate = finish.accepted[0]!;
+  for (const reply of replies) {
+    const position = afterMove(sealed, reply);
+    assert(!position.checked, reply.usi);
+    assert(isMate(play(position, mate)), reply.usi);
+  }
+  const example = play(sealed, restrict.reply);
+  assert.equal(example.sfen, finish.initial);
+  assert.equal(example.hand(WHITE).count("gold"), 1);
+
+  const race = readPosition(defend.initial);
+  assert.equal(analyzeMate(race, BLACK, 1).status, "no-mate");
+  const missedThreat = play(race, defend.mistake.usi);
+  assert(!missedThreat.checked);
+  assert(isMate(play(missedThreat, "7h9h+")));
+  const safe = play(race, defend.accepted[0]!);
+  assert.equal(safe.hand(BLACK).count("rook"), 2);
+  assert.equal(analyzeMate(safe, WHITE, 1).status, "no-mate");
+  const bishopCheck = play(safe, "6e9h+");
+  assert(bishopCheck.checked);
+  assert.equal(play(bishopCheck, "9i9h").hand(BLACK).count("bishop"), 1);
+});
+
 test("bishop drops win material against every reply while the apparent fork loses the bishop", () => {
   const lesson = lessons.find(item => item.id === "middlegame-bishop-double-attack")!;
   const [royalFork, captureRook, secondFork, captureGold] = lesson.steps;
