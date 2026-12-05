@@ -1,8 +1,8 @@
-import { applyAction, black, createGame, libertiesAt, sameChain, score, white, type Color, type Game } from "./rules";
+import { applyAction, black, createGame, libertiesAt, sameChain, score, white, type Color, type Game, type Size } from "./rules";
 import { coordinateOf } from "./review-analysis";
 
-function position(blackPoints: number[], whitePoints: number[], player: Color = black) {
-  const game = createGame(9);
+function position(blackPoints: number[], whitePoints: number[], player: Color = black, size: Size = 9) {
+  const game = createGame(size);
   for (let index = 0; index < Math.max(blackPoints.length, whitePoints.length); index++) {
     for (const point of [blackPoints[index], whitePoints[index]]) {
       const error = applyAction(game, point === undefined ? { type: "pass" } : { type: "play", point });
@@ -59,6 +59,7 @@ export type LessonMove = { type: "play" | "mark"; point: number } | { type: "pas
 
 interface GuidedStep {
   move: LessonMove;
+  alternatives?: readonly number[];
   prompt: string;
   feedback: string;
   expect?: "ko" | "capture" | "review";
@@ -320,8 +321,55 @@ const endgameLessons = [
   },
 ] as const satisfies readonly GuidedLesson[];
 
+const openingCornerPoints = [false, true].flatMap(mirrorX => [false, true].flatMap(mirrorY =>
+  ([[3, 3], [2, 3], [3, 2]] as const).map(([x, y]) =>
+    (mirrorY ? 18 - y : y) * 19 + (mirrorX ? 18 - x : x))));
+
+const openingLessons = [
+  {
+    title: "十九路布局 · 先占空角",
+    explanation: "角有两条棋盘边，边有一条，中腹没有。空盘上，角较容易围出实地。星位（四四）兼顾向两边展开，小目（三四）偏向一边，便于沿该边守角。",
+    setup: () => createGame(19),
+    steps: [
+      {
+        move: { type: "play", point: 60 }, // D16
+        alternatives: openingCornerPoints,
+        prompt: "你执黑。目标是先占一个空角。在任一角选星位或小目。边线算第一线。",
+        feedback: "占到空角了。四个角都可先占。星位和小目都符合这题目标，后续展开方向各有侧重。",
+        retry: "这题先占角。找离相邻两条边分别四线、四线，或三线、四线的交叉点。",
+      },
+    ],
+  },
+  {
+    title: "十九路布局 · 挂角与守角",
+    explanation: "挂角是靠近对手的角，限制对方从容发展。守角是补强己方已占的角。先看全盘，再决定哪边更值得走。",
+    setup: () => position([319], [60], black, 19), // 黑 Q3，白 D16
+    steps: [
+      {
+        move: { type: "play", point: 43 }, // F17
+        alternatives: [97], // C14
+        prompt: "你执黑。目标是主动挂左上白方 D16 的星位。沿上边或左边，找一处三线小飞挂角。",
+        feedback: "黑方在白角外低挂。这个局面里，沿上边和沿左边的小飞低挂都符合目标。",
+        retry: "挂的是白角。以 D16 为起点，朝一条边走一格、沿那条边走两格，落在三线上。",
+      },
+      {
+        move: { type: "play", point: 72 }, // Q16
+        prompt: "点「看下一手」。白方暂不应挂角，先占右上空角。",
+        feedback: "白方占了右上星位。现在仍可按自己的布局计划补强右下。",
+        demonstrate: true,
+      },
+      {
+        move: { type: "play", point: 282 }, // R5
+        prompt: "你执黑。现在要补强自己的右下 Q3 小目。沿右边找小飞守角的位置。",
+        feedback: "R5 与 Q3 形成小飞守角。刚才挂的是对手左上，这一手补的是自己的右下。",
+        retry: "从右下 Q3 向右走一格、向上走两格，这就是小飞。",
+      },
+    ],
+  },
+] as const satisfies readonly GuidedLesson[];
+
 export const lessons = [...pointLessons, koLesson, passLesson, ...tacticalLessons, ...ladderLessons,
-  scoringLesson, ...endgameLessons] as const;
+  scoringLesson, ...endgameLessons, ...openingLessons] as const;
 export type Lesson = typeof lessons[number];
 type PointLesson = typeof pointLessons[number] | typeof tacticalLessons[number];
 
@@ -387,7 +435,8 @@ export function answerLesson(lesson: PointLesson, game: Game, point: number) {
 export function answerGuidedLesson(lesson: GuidedLesson, game: Game, index: number, move: LessonMove) {
   const step = lesson.steps[index]!;
   if (step.move.type !== move.type ||
-      (step.move.type === "play" && move.type === "play" && step.move.point !== move.point)) {
+      (step.move.type === "play" && move.type === "play" && step.move.point !== move.point &&
+        !step.alternatives?.includes(move.point))) {
     return { correct: false, board: game, feedback: step.retry ?? step.prompt };
   }
   const next = structuredClone(game);

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { answerGuidedLesson, answerLesson, lessons } from "../src/variants/go/lessons";
+import { coordinateOf } from "../src/variants/go/review-analysis";
 import { applyAction, black, libertiesAt, restoreGame, sameChain, saveGame, score, white } from "../src/variants/go/rules";
 
 test("nine-line point exercises accept all and only their equivalent legal answers", () => {
@@ -315,5 +316,54 @@ test("the gote boundary gains territory while White can close a different bounda
   assert.deepEqual(score(second.board).owner.slice(78), [white, white, white]);
   assert.deepEqual(second.board.captured, start.captured);
   assert.equal(second.board.turn, black);
+  assert.deepEqual(lesson.setup(), start);
+});
+
+test("19-line opening accepts exactly the four stars and eight small corners", () => {
+  const lesson = lessons[15];
+  const start = lesson.setup();
+  assert.equal(start.size, 19);
+  assert.equal(start.actions.length, 0);
+  const answers = start.board.flatMap((_, point) => {
+    const move = { type: "play", point } as const;
+    const answer = answerGuidedLesson(lesson, start, 0, move);
+    if (!answer.correct) {
+      assert.equal(answer.board, start);
+      return [];
+    }
+    assert.equal(answer.board.board[point], black);
+    assert.equal(answer.board.turn, white);
+    assert.deepEqual(answer.board.actions, [move]);
+    return [coordinateOf(point, start.size)];
+  });
+  assert.deepEqual(answers.sort(), ["C16", "C4", "D16", "D17", "D3", "D4", "Q16", "Q17", "Q3", "Q4", "R16", "R4"]);
+  assert.deepEqual(lesson.setup(), start);
+});
+
+test("both low approaches can be followed by the scripted move and legal corner enclosure", () => {
+  const lesson = lessons[16];
+  const start = lesson.setup();
+  assert.equal(start.size, 19);
+  assert.equal(start.board[319], black);
+  assert.equal(start.board[60], white);
+  assert.equal(start.turn, black);
+  const prematureDefense = answerGuidedLesson(lesson, start, 0, { type: "play", point: 282 });
+  assert.equal(prematureDefense.correct, false);
+  for (const point of [43, 97]) {
+    let game = start;
+    for (const [index, step] of lesson.steps.entries()) {
+      const move = index === 0 ? { type: "play", point } as const : step.move;
+      const played = structuredClone(game);
+      assert.equal(applyAction(played, move), null);
+      const answer = answerGuidedLesson(lesson, game, index, move);
+      assert.ok(answer.correct);
+      assert.deepEqual(answer.board, played);
+      game = answer.board;
+    }
+    assert.equal(game.board[point], black);
+    assert.equal(game.board[72], white);
+    assert.equal(game.board[282], black);
+    assert.equal(game.turn, white);
+  }
   assert.deepEqual(lesson.setup(), start);
 });

@@ -8,7 +8,7 @@ export function mountLessons(root: HTMLElement, leave: () => void): () => void {
   view.className = "go-table go-lessons";
   view.innerHTML = `<header class="go-heading"><h1>围棋入门与局部练习</h1>${button("leave-lessons", "返回围棋桌")}</header>
     <div class="go-layout"><div class="go-board-panel">
-      <div class="go-board-head"><strong>9 路练习棋盘</strong>${button("zoom", "放大棋盘")}</div>
+      <div class="go-board-head"><strong data-go-lesson-size></strong>${button("zoom", "放大棋盘")}</div>
       <p data-go-lesson-prompt></p><div class="go-scroll"><div data-go-lesson-board></div></div>
       <div class="go-actions" data-go-lesson-pass hidden>${button("pass-lesson", "停着", true)}</div>
       <div class="go-actions" data-go-lesson-demo hidden>${button("show-lesson-move", "看下一手", true)}</div>
@@ -39,7 +39,7 @@ export function mountLessons(root: HTMLElement, leave: () => void): () => void {
   const next = get<HTMLButtonElement>('[data-go-cmd="next-lesson"]');
   let lesson: Lesson = lessons[0];
   let game = lesson.setup();
-  let cursor = 40;
+  let cursor = 0;
   let done = false;
   let step = 0;
 
@@ -75,7 +75,8 @@ export function mountLessons(root: HTMLElement, leave: () => void): () => void {
     lesson = lessons[index]!;
     picker.selectedIndex = index;
     game = lesson.setup();
-    cursor = 40;
+    cursor = (game.board.length - 1) / 2;
+    get("[data-go-lesson-size]").textContent = `${game.size} 路练习棋盘`;
     done = false;
     step = 0;
     get("[data-go-lesson-title]").textContent = lesson.title;

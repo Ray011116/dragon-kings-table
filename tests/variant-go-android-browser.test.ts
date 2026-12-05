@@ -317,6 +317,46 @@ void (async () => { try {
   assert(lessonPoint(3).querySelector(".go-c1") && !lessonPoint(77).disabled, "the requested black boundary lets White play elsewhere");
   lessonPoint(77).click();
   assert(lessonFeedback().dataset.solved === "true" && lessonPoint(77).querySelector(".go-c2"), "White collects the other corner");
+
+  const hitLessonPoint = point => {
+    const button = lessonPoint(point);
+    button.scrollIntoView({block:"center", inline:"nearest"});
+    const box = button.getBoundingClientRect();
+    assert(box.width > 0 && box.height > 0, "the lesson point has a visible hit area");
+    const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)?.closest("button");
+    assert(hit === button, "the lesson point can be reached through its visible hit area");
+    hit.click();
+  };
+  for (const width of [320, 360]) {
+    root.style.width = width + "px";
+    chooseLesson(15);
+    const boardScroll = get(".go-lessons .go-scroll");
+    assert(get("[data-go-lesson-size]").textContent === "19 路练习棋盘" && getAllPoints() === 361, "opening uses 19 lines");
+    assert(root.clientWidth === width && root.scrollWidth === width && boardScroll.scrollWidth <= boardScroll.clientWidth,
+      "19-line lesson fits without horizontal scrolling");
+    lessonPoint(180).focus();
+    lessonPoint(180).dispatchEvent(new KeyboardEvent("keydown", {key:"ArrowDown", bubbles:true, cancelable:true}));
+    assert(document.activeElement === lessonPoint(199), "19-line lesson keyboard uses a 19-point row stride");
+    hitLessonPoint(180);
+    assert(lessonFeedback().dataset.solved === "false" && !lessonPoint(180).querySelector(".go-stone"), "the center misses the corner goal");
+    cmd("retry-lesson").click();
+    cmd("zoom").click();
+    assert(boardScroll.scrollWidth > boardScroll.clientWidth && root.scrollWidth === width, "zoom scrolls inside the lesson board only");
+    const corner = width === 320 ? 300 : 319; // Q4 star or Q3 small corner
+    hitLessonPoint(corner);
+    assert(boardScroll.scrollLeft > 0 && lessonFeedback().dataset.solved === "true" && lessonPoint(corner).querySelector(".go-c1"),
+      "the far corner is reachable and accepts its shape");
+    cmd("zoom").click();
+    cmd("next-lesson").click();
+    hitLessonPoint(width === 320 ? 43 : 97);
+    cmd("show-lesson-move").click();
+    assert(lessonPoint(72).querySelector(".go-c2"), "the same legal reply works after either low approach");
+    hitLessonPoint(282);
+    assert(lessonFeedback().dataset.solved === "true" && lessonPoint(282).querySelector(".go-c1"), "the enclosure is reachable at fit width");
+  }
+  root.style.removeProperty("width");
+  chooseLesson(0);
+  assert(get("[data-go-lesson-size]").textContent === "9 路练习棋盘" && getAllPoints() === 81, "switching back restores the 9-line lesson");
   assert(captures.length === beforeLesson, "lessons never dispatch KataGo requests");
   unmount();
 
@@ -353,10 +393,11 @@ void (async () => { try {
     if (size === 13) {
       const savedCpu = localStorage.getItem(goCpuStorageKey);
       cmd("lessons").click();
-      chooseLesson(12);
-      lessonPoint(1).click();
-      cmd("confirm-black-lesson").click();
-      cmd("confirm-white-lesson").click();
+      chooseLesson(16);
+      lessonPoint(43).click();
+      cmd("show-lesson-move").click();
+      lessonPoint(282).click();
+      assert(lessonFeedback().dataset.solved === "true", "the 19-line lesson can finish from a legacy local game");
       cmd("leave-lessons").click();
       assert(!get(".go-lessons") && get(".go-size-13") && localRaw === snapshot && localStorage.getItem(goCpuStorageKey) === savedCpu,
         "finishing the lesson and returning preserves the saved local and CPU games");
@@ -417,7 +458,7 @@ test("Android Go preserves CPU and PV modes, reopens score reports and starts ne
   const files = new Map(built.output.map(file => ["/" + file.fileName, file.type === "chunk" ? file.code : file.source]));
   const css = [...files.keys()].filter(name => name.endsWith(".css")).map(name => `<link rel="stylesheet" href="${name}">`).join("");
   files.set("/", `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">${css}
-    <style>*{box-sizing:border-box}[hidden]{display:none!important}main{width:320px}</style>
+    <style>*{box-sizing:border-box}body{margin:0}[hidden]{display:none!important}main{width:320px}</style>
     <main></main><output></output><script type="module" src="/fixture.js"></script>`);
   const server = createServer((req, res) => {
     const path = req.url ?? "/";

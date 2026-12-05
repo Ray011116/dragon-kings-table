@@ -229,6 +229,25 @@ export async function verifyGoLessons(browser: Browser) {
   assert.equal(await stone(77, 2), 1);
   assert.equal(await solved(true), 1);
 
+  await command(teach, "next-lesson");
+  assert.match(await title() ?? "", /先占空角/);
+  assert.equal(await text("[data-go-lesson-size]"), "19 路练习棋盘");
+  assert.equal(await count(`${teach} .go-size-19 [data-go-point]`), 361);
+  await point(teach, 180);
+  assert.equal(await solved(false), 1);
+  await command(teach, "retry-lesson");
+  await point(teach, 319);
+  assert.equal(await stone(319, 1), 1);
+  assert.equal(await solved(true), 1);
+  await command(teach, "next-lesson");
+  assert.match(await title() ?? "", /挂角与守角/);
+  await point(teach, 97);
+  await command(teach, "show-lesson-move");
+  assert.equal(await stone(72, 2), 1);
+  await point(teach, 282);
+  assert.equal(await stone(282, 1), 1);
+  assert.equal(await solved(true), 1);
+
   await command(teach, "leave-lessons");
   assert.equal(await count(teach), 0);
   assert.equal(await slot(), before);
@@ -258,7 +277,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     await verifyGoLessons(client);
     assert.ok(await client.evaluate("document.documentElement.scrollWidth <= 360"));
     await closeWindow(app);
-    console.log("Native offline Go lessons, including ladder, scoring, sente/gote, retries, and 13-line live/archive isolation passed.");
+    console.log("Native offline Go lessons, including 19-line opening, retries, and 13-line live/archive isolation passed.");
   } finally {
     client?.ws.close();
     if (app.exitCode === null) app.kill();

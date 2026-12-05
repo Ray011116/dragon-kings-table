@@ -235,6 +235,22 @@ pnpm exec tsx tests/variant-go-lessons.ui.ts src-tauri/target/debug/dragon-kings
 
 Windows 上 93 项围棋专项和类型检查通过。320 像素宽的 Chrome 跑完两题，覆盖脱先、过早封边、重试以及白方去另一角收束。最后一条是待集成的 Windows 原生复验命令。本轮未进行原生构建与 Android 验证。
 
+### 十九路布局入门
+
+从「围棋 → 围棋入门与局部练习」选择「十九路布局 · 先占空角」或「十九路布局 · 挂角与守角」。两题用原创十九路棋盘。第一题比较角、边和中腹的围地条件，接受四个星位和八个小目。第二题从黑 Q3、白 D16 开始，接受黑 F17 或 C14 低挂；看白 Q16 占角后，亲手下黑 R5 与 Q3 组成小飞守角。
+
+题目目标限定可接受的落点，所有着手仍经实战规则校验。布局取舍随全盘而变，每题均可重试，练习只在教学界面内存中运行。局部小题仍按各自九路棋盘显示。
+
+```powershell
+$env:GO_ANDROID_BROWSER = 'C:/Program Files/Google/Chrome/Application/chrome.exe'
+$goChecks = Get-ChildItem tests -Filter 'variant-go*.test.ts' | ForEach-Object FullName
+pnpm exec tsx --test --test-concurrency=2 $goChecks
+pnpm exec tsc --noEmit
+pnpm exec tsx tests/variant-go-lessons.ui.ts src-tauri/target/debug/dragon-kings-table.exe
+```
+
+Windows 上 95 项围棋专项和类型检查通过。Chrome 用 320 和 360 像素宽的界面验证棋盘适宽、键盘行步进、放大后棋盘内滚动和远角交叉点的实际命中区。两种挂角都走完，返回时旧十三路同屏和人机续局仍可继续，教学未发引擎请求。最后一条是 Windows 原生集成复验命令，原生与 Android 尚未复验。
+
 ## 围棋人机对弈
 
 新局使用 19 路，继续对弈时恢复当前人机局的原尺寸。执色和难度见下文的[人机开局尺寸与难度](#人机开局尺寸与难度)。Windows 显示「本机 KataGo」，从实际返回且符合本桌规则的候选中落子。缺引擎或搜索失败时显示原因，装好资源或排除错误后可点「重试电脑落子」。Windows 的引擎、DLL 和权重放置方式见上文「安装引擎」。
