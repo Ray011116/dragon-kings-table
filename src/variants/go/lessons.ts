@@ -55,7 +55,7 @@ const pointLessons = [
   },
 ] as const;
 
-export type LessonMove = { type: "play"; point: number } | { type: "pass" };
+export type LessonMove = { type: "play" | "mark"; point: number } | { type: "pass" } | { type: "confirm"; color: Color };
 
 interface GuidedStep {
   move: LessonMove;
@@ -72,6 +72,7 @@ interface GuidedLesson {
   explanation: string;
   setup(): Game;
   steps: readonly GuidedStep[];
+  scoring?: true;
 }
 
 function koPosition() {
@@ -235,7 +236,42 @@ const ladderLessons = [
   },
 ] as const satisfies readonly GuidedLesson[];
 
-export const lessons = [...pointLessons, koLesson, passLesson, ...tacticalLessons, ...ladderLessons] as const;
+const scoringLesson = {
+  title: "终局数子 · 标死子与算贴目",
+  explanation: "本桌用中国数子。先移去标记的死子，再数盘上活子和各自围住的空点，公点均分，提过的棋子不另加分。黑方贴给白方 3¾ 子。",
+  scoring: true,
+  setup() {
+    const game = position([12, 11, 10, 9, 3], [70, 71, 79, 1, 2]);
+    for (let i = 0; i < 2; i++) {
+      const error = applyAction(game, { type: "pass" });
+      if (error) throw new Error(error);
+    }
+    return game;
+  },
+  steps: [
+    {
+      move: { type: "mark", point: 1 },
+      prompt: "黑白已连续停着。左上两颗白子只剩 A9 一口气，黑棋下一手就能提掉。点其中一颗来标记整串死子。",
+      feedback: "整串都已标记。数子时这两颗白子视为空点，左上角的三个空点归黑。",
+      retry: "请点左上 B9 或 C9 的白子。保留包围它们的黑子和右下角白子。",
+      verify: game => game.dead.size === 2 && game.dead.has(1) && game.dead.has(2),
+    },
+    {
+      move: { type: "confirm", color: black },
+      prompt: "检查数子预览，然后代一方确认死子。",
+      feedback: "一方已确认。还要另一方同意才会结算。实战中若改动标记，原有确认会清空。",
+      verify: game => game.phase === "review" && game.confirmed.size === 1,
+    },
+    {
+      move: { type: "confirm", color: white },
+      prompt: "代另一方确认死子，查看正式结果。",
+      feedback: "数子完成。对照表格，看看贴目怎样改变胜负。",
+      verify: game => game.phase === "scored",
+    },
+  ],
+} as const satisfies GuidedLesson;
+
+export const lessons = [...pointLessons, koLesson, passLesson, ...tacticalLessons, ...ladderLessons, scoringLesson] as const;
 export type Lesson = typeof lessons[number];
 type PointLesson = typeof pointLessons[number] | typeof tacticalLessons[number];
 
@@ -312,6 +348,6 @@ export function answerGuidedLesson(lesson: GuidedLesson, game: Game, index: numb
   return {
     correct: expected,
     board: expected && !error ? next : game,
-    feedback: expected ? step.feedback : error ?? step.prompt,
+    feedback: expected ? step.feedback : error ?? step.retry ?? step.prompt,
   };
 }

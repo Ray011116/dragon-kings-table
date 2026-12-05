@@ -1,5 +1,7 @@
-import { boardHtml, button, moveBoardFocus, toggleZoom } from "./board-ui";
+import { boardHtml, button, counts, moveBoardFocus, toggleZoom } from "./board-ui";
 import { answerGuidedLesson, answerLesson, lessons, type Lesson, type LessonMove } from "./lessons";
+import { names } from "./record";
+import { black, komi, score, white } from "./rules";
 
 export function mountLessons(root: HTMLElement, leave: () => void): () => void {
   const view = document.createElement("section");
@@ -10,7 +12,11 @@ export function mountLessons(root: HTMLElement, leave: () => void): () => void {
       <p data-go-lesson-prompt></p><div class="go-scroll"><div data-go-lesson-board></div></div>
       <div class="go-actions" data-go-lesson-pass hidden>${button("pass-lesson", "停着", true)}</div>
       <div class="go-actions" data-go-lesson-demo hidden>${button("show-lesson-move", "看下一手", true)}</div>
+      <div class="go-actions" data-go-lesson-confirm hidden>
+        ${button("confirm-black-lesson", "黑方确认", true)}${button("confirm-white-lesson", "白方确认", true)}
+      </div>
       <p class="go-lesson-feedback" data-go-lesson-feedback role="status"></p>
+      <div data-go-lesson-score></div>
     </div><aside class="go-panel">
       <label class="go-select">选择练习<select data-go-lesson>${lessons.map((lesson, i) =>
         `<option value="${i}">${lesson.title}</option>`).join("")}</select></label>
@@ -24,6 +30,10 @@ export function mountLessons(root: HTMLElement, leave: () => void): () => void {
   const prompt = get("[data-go-lesson-prompt]");
   const pass = get("[data-go-lesson-pass]");
   const demo = get("[data-go-lesson-demo]");
+  const confirmations = get("[data-go-lesson-confirm]");
+  const blackConfirm = get<HTMLButtonElement>('[data-go-cmd="confirm-black-lesson"]');
+  const whiteConfirm = get<HTMLButtonElement>('[data-go-cmd="confirm-white-lesson"]');
+  const scoring = get("[data-go-lesson-score]");
   const showMove = get<HTMLButtonElement>('[data-go-cmd="show-lesson-move"]');
   const retry = get<HTMLButtonElement>('[data-go-cmd="retry-lesson"]');
   const next = get<HTMLButtonElement>('[data-go-cmd="next-lesson"]');
@@ -34,6 +44,7 @@ export function mountLessons(root: HTMLElement, leave: () => void): () => void {
   let step = 0;
 
   const currentStep = () => "steps" in lesson ? lesson.steps[step] : undefined;
+  const boardInteractive = () => !done && demo.hidden && currentStep()?.move.type !== "confirm";
 
   function renderExercise() {
     const focused = board.contains(document.activeElement);
@@ -41,8 +52,22 @@ export function mountLessons(root: HTMLElement, leave: () => void): () => void {
     prompt.textContent = current?.prompt ?? ("prompt" in lesson ? lesson.prompt : "");
     pass.hidden = current?.move.type !== "pass";
     demo.hidden = !(current && "demonstrate" in current && current.demonstrate);
-    const interactive = !done && demo.hidden;
-    board.innerHTML = boardHtml(game, interactive, interactive ? cursor : null);
+    confirmations.hidden = current?.move.type !== "confirm";
+    blackConfirm.disabled = game.confirmed.has(black);
+    whiteConfirm.disabled = game.confirmed.has(white);
+    blackConfirm.textContent = blackConfirm.disabled ? "黑方已确认" : "黑方确认";
+    whiteConfirm.textContent = whiteConfirm.disabled ? "白方已确认" : "白方确认";
+    const result = "scoring" in lesson ? score(game) : undefined;
+    scoring.innerHTML = result ? counts(game, result) : "";
+    if (result && done) {
+      const { stones, territory, neutral, blackTotal, whiteTotal, winner, margin } = result;
+      scoring.insertAdjacentHTML("beforeend", `<p class="go-note">贴前黑方领先。公点均分后，黑方减去 ${komi} 子，白方加上 ${komi} 子。</p>
+        <p class="go-note">黑方 ${stones[black]} + ${territory[black]} + ${neutral / 2} − ${komi} = ${blackTotal} 子<br>
+        白方 ${stones[white]} + ${territory[white]} + ${neutral / 2} + ${komi} = ${whiteTotal} 子</p>
+        <p class="go-note">${names[winner]}超过归本数 ${margin} 子，${names[winner]}胜 ${margin} 子。</p>`);
+    }
+    const interactive = boardInteractive();
+    board.innerHTML = boardHtml(game, interactive, interactive ? cursor : null, result);
     if (focused && interactive) board.querySelector<HTMLButtonElement>(`[data-go-point="${cursor}"]`)?.focus({ preventScroll: true });
   }
 
@@ -80,6 +105,7 @@ export function mountLessons(root: HTMLElement, leave: () => void): () => void {
     else delete notice.dataset.solved;
     renderExercise();
     if (done) (next.disabled ? retry : next).focus({ preventScroll: true });
+    else if (!confirmations.hidden) (blackConfirm.disabled ? whiteConfirm : blackConfirm).focus({ preventScroll: true });
     else if (!demo.hidden) showMove.focus({ preventScroll: true });
     else if (wasDemonstrating) {
       board.querySelector<HTMLButtonElement>(`[data-go-point="${cursor}"]`)?.focus({ preventScroll: true });
@@ -91,15 +117,18 @@ export function mountLessons(root: HTMLElement, leave: () => void): () => void {
   view.addEventListener("click", event => {
     const target = event.target instanceof Element ? event.target.closest<HTMLButtonElement>("button") : null;
     if (!target || target.disabled) return;
-    if (target.dataset.goPoint !== undefined && !done && demo.hidden) {
+    if (target.dataset.goPoint !== undefined && boardInteractive()) {
       cursor = Number(target.dataset.goPoint);
-      attempt({ type: "play", point: cursor });
+      attempt({ type: currentStep()?.move.type === "mark" ? "mark" : "play", point: cursor });
       return;
     }
     switch (target.dataset.goCmd) {
       case "leave-lessons": leave(); break;
       case "zoom": toggleZoom(view, target); break;
       case "pass-lesson": attempt({ type: "pass" }); break;
+      case "confirm-black-lesson": case "confirm-white-lesson":
+        if (!confirmations.hidden) attempt({ type: "confirm", color: target === blackConfirm ? black : white });
+        break;
       case "show-lesson-move": {
         const current = currentStep();
         if (!demo.hidden && current) attempt(current.move);
@@ -111,7 +140,7 @@ export function mountLessons(root: HTMLElement, leave: () => void): () => void {
   }, options);
   picker.addEventListener("change", () => choose(picker.selectedIndex), options);
   board.addEventListener("keydown", event => {
-    if (!done && demo.hidden) cursor = moveBoardFocus(board, event, 9) ?? cursor;
+    if (boardInteractive()) cursor = moveBoardFocus(board, event, game.size) ?? cursor;
   }, options);
   choose(0);
   root.append(view);

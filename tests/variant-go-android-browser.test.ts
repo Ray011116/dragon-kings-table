@@ -259,7 +259,7 @@ void (async () => { try {
     picker.selectedIndex = index;
     picker.dispatchEvent(new Event("change"));
   };
-  const lessonPoint = point => get('[data-go-point="' + point + '"]');
+  const lessonPoint = point => get('.go-lessons [data-go-point="' + point + '"]');
   const lessonFeedback = () => get("[data-go-lesson-feedback]");
   chooseLesson(10);
   lessonPoint(40).click();
@@ -280,6 +280,24 @@ void (async () => { try {
   lessonPoint(69).click();
   assert(lessonFeedback().dataset.solved === "true" && lessonFeedback().textContent.includes("三口气"), "the same path connects to the breaker");
   assert(lessonPoint(39).querySelector(".go-c2") && lessonPoint(70).querySelector(".go-c2"), "the protected chain survives");
+  cmd("next-lesson").click();
+  assert(get("[data-go-lesson-prompt]").textContent.includes("已连续停着"), "scoring starts after two passes");
+  assert(get(".go-count caption").textContent === "数子预览" && get("[data-go-lesson-confirm]").hidden, "review begins with marking");
+  lessonPoint(70).click();
+  assert(lessonFeedback().dataset.solved === "false" && !get(".go-dead"), "a wrong mark leaves the preview unchanged");
+  cmd("retry-lesson").click();
+  lessonPoint(2).click();
+  assert(root.querySelectorAll(".go-dead").length === 2 && !get("[data-go-lesson-confirm]").hidden, "a single click marks both stones");
+  cmd("confirm-white-lesson").click();
+  assert(cmd("confirm-white-lesson").disabled && get(".go-count caption").textContent === "数子预览", "only one side has agreed");
+  cmd("confirm-black-lesson").click();
+  assert(lessonFeedback().dataset.solved === "true" && get(".go-count caption").textContent === "数子结果", "second confirmation reveals the final result");
+  const scoring = get("[data-go-lesson-score]");
+  assert(scoring.textContent.includes("42.25") && scoring.textContent.includes("白方胜 1.75 子"), "result explains komi and the margin");
+  assert(root.clientWidth === 320 && root.scrollWidth === root.clientWidth && scoring.scrollWidth <= scoring.clientWidth,
+    "the scoring table fits a narrow phone width");
+  cmd("retry-lesson").click();
+  assert(!get(".go-dead") && get(".go-count caption").textContent === "数子预览", "retry resets the score and markings");
   assert(captures.length === beforeLesson, "lessons never dispatch KataGo requests");
   unmount();
 
@@ -313,6 +331,17 @@ void (async () => { try {
     const snapshot = localRaw = saveGame(legacy);
     unmount = mount(root, {read:() => localRaw, write:value => { localRaw = value; }});
     assert(getAllPoints() === size * size && localRaw === snapshot, "old local board mounts unchanged");
+    if (size === 13) {
+      const savedCpu = localStorage.getItem(goCpuStorageKey);
+      cmd("lessons").click();
+      chooseLesson(12);
+      lessonPoint(1).click();
+      cmd("confirm-black-lesson").click();
+      cmd("confirm-white-lesson").click();
+      cmd("leave-lessons").click();
+      assert(!get(".go-lessons") && get(".go-size-13") && localRaw === snapshot && localStorage.getItem(goCpuStorageKey) === savedCpu,
+        "finishing the lesson and returning preserves the saved local and CPU games");
+    }
     cmd("new").click();
     assert(get("dialog").textContent.includes("19 路") && !get("dialog select"), "new local confirmation has no size choice");
     cmd("cancel").click();

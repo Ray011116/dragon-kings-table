@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { answerGuidedLesson, answerLesson, lessons } from "../src/variants/go/lessons";
-import { applyAction, black, libertiesAt, sameChain, white } from "../src/variants/go/rules";
+import { applyAction, black, libertiesAt, restoreGame, sameChain, saveGame, score, white } from "../src/variants/go/rules";
 
 test("nine-line point exercises accept all and only their equivalent legal answers", () => {
   const expected = [[49], [50], [31], [0], null, null, [31, 39], [31], [2, 3], [0]];
@@ -216,4 +216,55 @@ test("the same chase reaches a different result only after White connects to the
     assert.equal(applyAction(next, { type: "play", point: liberty }), null);
     assert.equal(libertiesAt(next, 39).size, 2);
   }
+});
+
+test("the original scoring puzzle marks a capturable chain and both confirmations settle the real score", () => {
+  const lesson = lessons[12];
+  const start = lesson.setup();
+  assert.equal(start.phase, "review");
+  assert.deepEqual(start.actions.slice(-2), [{ type: "pass" }, { type: "pass" }]);
+  const trial = structuredClone(start);
+  assert.equal(applyAction(trial, { type: "resume" }), null);
+  assert.equal(trial.turn, black);
+  assert.deepEqual(libertiesAt(trial, 1), new Set([0]));
+  assert.equal(applyAction(trial, { type: "play", point: 0 }), null);
+  assert.equal(trial.captured[black], 2);
+
+  for (const point of [0, 3, 70]) {
+    const wrong = answerGuidedLesson(lesson, start, 0, { type: "mark", point });
+    assert.equal(wrong.correct, false);
+    assert.equal(wrong.board, start);
+  }
+  const unmarked = score(start);
+  assert.equal(unmarked.stones[white], 5);
+  assert.equal(unmarked.territory[black], 0);
+  for (const [point, first, second] of [[1, black, white], [2, white, black]] as const) {
+    const marked = answerGuidedLesson(lesson, start, 0, { type: "mark", point });
+    assert.ok(marked.correct);
+    assert.deepEqual(marked.board.dead, new Set([1, 2]));
+    assert.deepEqual(marked.board.captured, start.captured);
+    assert.deepEqual(marked.board.board, start.board);
+    const preview = score(marked.board);
+    assert.deepEqual(preview.stones, { 1: 5, 2: 3 });
+    assert.deepEqual(preview.territory, { 1: 3, 2: 1 });
+    assert.equal(preview.neutral, 69);
+    assert.deepEqual(preview.owner.slice(0, 3), [black, black, black]);
+
+    const agreed = answerGuidedLesson(lesson, marked.board, 1, { type: "confirm", color: first });
+    assert.ok(agreed.correct);
+    assert.equal(agreed.board.phase, "review");
+    const duplicate = answerGuidedLesson(lesson, agreed.board, 2, { type: "confirm", color: first });
+    assert.equal(duplicate.correct, false);
+    assert.equal(duplicate.board, agreed.board);
+    const settled = answerGuidedLesson(lesson, agreed.board, 2, { type: "confirm", color: second });
+    assert.ok(settled.correct);
+    assert.equal(settled.board.phase, "scored");
+    assert.deepEqual(score(settled.board), preview);
+    assert.equal(preview.blackTotal, 38.75);
+    assert.equal(preview.whiteTotal, 42.25);
+    assert.equal(preview.winner, white);
+    assert.equal(preview.margin, 1.75);
+    assert.deepEqual(restoreGame(saveGame(settled.board)), settled.board);
+  }
+  assert.deepEqual(lesson.setup(), start);
 });

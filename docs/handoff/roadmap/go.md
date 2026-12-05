@@ -199,6 +199,24 @@ pnpm exec tsx tests/variant-go-lessons.ui.ts src-tauri/target/debug/dragon-kings
 
 2026-12-05 集成回归覆盖 Windows 原生窄屏、返回旧 13 路实战与 SQLite 棋谱，以及 Android 竖屏真机的错误重试、角上提子和引征接出三口气。 [Android 真机验收](../android.md#2026-12-05-四引擎真机回归)
 
+### 终局数子
+
+从「围棋 → 围棋入门与局部练习」选择「终局数子 · 标死子与算贴目」。原创九路样例从连续两次停着后的死子确认阶段开始。点 B9 或 C9 的任一白子标记整串，再依次代双方确认，任一方都可以先确认。误选会即时提示，可重试；一次确认后仍显示预览，两方确认后显示正式结果。
+
+样例用实战的 `applyAction`、`score` 与计分表。若恢复对弈，黑方可在 A9 合法提掉左上两颗白子。计分时黑方有 5 活子和 3 围空，白方有 3 活子和 1 围空，69 公点双方各得 34.5 子，提过的棋子不另加分。黑方从本方扣 3¾ 子并给白方加 3¾ 子，贴后分别是 38.75 和 42.25 子。白方超过归本数 40.5，胜 1.75 子。普通 19 路对局与旧小盘续局和棋谱仍使用现有规则，练习本身只存在教学界面内存中。
+
+```powershell
+$env:GO_ANDROID_BROWSER = 'C:/Program Files/Google/Chrome/Application/chrome.exe'
+$goChecks = Get-ChildItem tests -Filter 'variant-go*.test.ts' | ForEach-Object FullName
+pnpm exec tsx --test --test-concurrency=2 $goChecks
+$checks = Get-ChildItem tests -Filter '*.test.ts' | ForEach-Object FullName
+pnpm exec tsx --test --test-concurrency=2 $checks
+pnpm build
+pnpm exec tsx tests/variant-go-lessons.ui.ts src-tauri/target/debug/dragon-kings-table.exe
+```
+
+Windows 上围棋专项 91 项通过，全仓前端测试 401 项通过、3 项跳过，前端构建通过。320 像素宽的 Chrome 验证误标、重试、按任一顺序确认、计分表无横向溢出，以及从练习返回时旧 13 路同屏和人机续局的内容保留。最后一条是待集成的 Windows 原生复验命令，其中还会检查原 SQLite 棋谱内容。Android 模拟器由统筹复验。
+
 ## 围棋人机对弈
 
 新局使用 19 路，继续对弈时恢复当前人机局的原尺寸。执色和难度见下文的[人机开局尺寸与难度](#人机开局尺寸与难度)。Windows 显示「本机 KataGo」，从实际返回且符合本桌规则的候选中落子。缺引擎或搜索失败时显示原因，装好资源或排除错误后可点「重试电脑落子」。Windows 的引擎、DLL 和权重放置方式见上文「安装引擎」。
