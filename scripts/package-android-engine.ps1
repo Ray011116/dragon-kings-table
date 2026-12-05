@@ -9,6 +9,7 @@ param(
     [string]$KataGoEngineSha256,
     [string]$KataGoWeights,
     [string]$KataGoLicense,
+    [string]$NoticesDirectory,
     [switch]$Release
 )
 
@@ -34,6 +35,7 @@ $pikafishProgram = Join-Path $main 'jniLibs\arm64-v8a\libdkt_pikafish.so'
 $pikafishAssets = Join-Path $main 'assets\dkt-pikafish'
 $kataGoProgram = Join-Path $main 'jniLibs\arm64-v8a\libdkt_katago.so'
 $kataGoAssets = Join-Path $main 'assets\dkt-katago'
+$noticesTarget = Join-Path $main 'assets\dkt-engine-notices'
 $weightsTarget = Join-Path $assets 'nn.bin'
 $metadataTarget = Join-Path $assets 'weights.txt'
 $profile = if ($Release) { 'release' } else { 'debug' }
@@ -80,14 +82,31 @@ foreach ($name in @('model.gz.bin', 'weights.txt', 'LICENSE.txt', 'NOTICE.txt'))
 }
 $stockfishArchivePath = if ($StockfishArchive) { (Resolve-Path -LiteralPath $StockfishArchive).Path }
 $pikafishArchivePath = if ($PikafishArchive) { (Resolve-Path -LiteralPath $PikafishArchive).Path }
+$notices = if ($NoticesDirectory) {
+    Get-ChildItem -LiteralPath $NoticesDirectory -File |
+        Where-Object Extension -In @('.txt', '.md') | Sort-Object Name
+}
+if ($NoticesDirectory -and (!$notices -or ($notices | Where-Object Length -LE 0))) {
+    throw 'Expected nonempty .txt or .md files in -NoticesDirectory.'
+}
 $lock = [IO.File]::Open((Join-Path $outputDirectory 'android-engine-package.lock'), 'OpenOrCreate', 'ReadWrite', 'None')
 $staged = @()
+$noticesCreated = $false
 $gradleChanged = $false
 $buildStarted = $false
 Push-Location -LiteralPath $repo
 try {
     foreach ($item in (@($plugin) + $yaneuraOuFiles + $stockfishFiles + $pikafishFiles + $kataGoFiles)) {
         if (Test-Path -LiteralPath $item) { throw "An Android engine file is already staged at $item." }
+    }
+    if ($notices) {
+        $null = New-Item -ItemType Directory -Path $noticesTarget
+        $noticesCreated = $true
+        foreach ($notice in $notices) {
+            $destination = Join-Path $noticesTarget $notice.Name
+            $staged += $destination
+            Copy-Item -LiteralPath $notice.FullName -Destination $destination
+        }
     }
 
     $gradleBytes = [IO.File]::ReadAllBytes($gradlePath)
@@ -174,6 +193,9 @@ try {
         }
         foreach ($item in $staged) {
             if (Test-Path -LiteralPath $item) { Remove-Item -LiteralPath $item }
+        }
+        if ($noticesCreated -and !(Get-ChildItem -LiteralPath $noticesTarget -Force)) {
+            Remove-Item -LiteralPath $noticesTarget
         }
         if (Test-Path -LiteralPath $archiveStage) {
             $resolvedStage = (Resolve-Path -LiteralPath $archiveStage).Path

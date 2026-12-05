@@ -56,7 +56,7 @@ pnpm exec tsx --test --test-concurrency=2 tests/*.test.ts
 
 | 本批资源 | 许可和待确认事项 |
 | --- | --- |
-| YaneuraOu Windows `shogi-engine.exe`、Android ARM64 ELF | 引擎源码按 GPLv3。分发各二进制需提供对应源码、修改与构建资料。Android 使用固定的 V9.00 源码和 NDK 构建脚本。Windows 本机 `V9.00Git 64SSE42 TOURNAMENT` 的精确对应构建来源仍需锁定。 [YaneuraOu 源码及许可](https://github.com/yaneurao/YaneuraOu) |
+| YaneuraOu Windows `shogi-engine.exe`、Android ARM64 ELF | 引擎源码按 GPLv3。确认 Windows 程序与官方 V9.00 NNUE halfKP 256x2_32_32 SSE4.2 字节一致。Android 与固定 V9.00 源码及本地 NDK 构建匹配，已保存构建补丁。 [YaneuraOu 官方发布](https://github.com/yaneurao/YaneuraOu/releases/tag/V9.00) · [1.1.0 发布核对](release-v1.1.0.md) |
 | Suisho5 `eval/nn.bin`／Android `nn.bin` | 两平台使用相同本机文件，SHA-256 为 `768068f0d534a0603a5d38bcd143de6bbca820d5f1c95a14d40863e5b7892d76`。尚缺适用于这个文件的明确再分发授权。 [Suisho5 上游发布入口](https://github.com/yaneurao/YaneuraOu/releases/tag/suisho5) |
 | Stockfish 19 Windows／Android（内置 NNUE） | 已对照固定的官方文件。按 GPLv3 随分发提供许可、完整对应源码和构建资料。 [Stockfish 19](https://github.com/official-stockfish/Stockfish/releases/tag/sf_19) |
 | 皮卡鱼 2026-09-06 Windows／Android、`pikafish.nnue` | 引擎按 GPLv3 或更新版本，分发需提供对应源码。独立权重许可限合法用途，商业使用需授权。公开分享前需核对确切权重的再分发范围及目标用途。 [官方版本](https://github.com/official-pikafish/Pikafish/releases/tag/Pikafish-2026-09-06) · [权重许可](https://github.com/official-pikafish/Networks#nnue-license) |
