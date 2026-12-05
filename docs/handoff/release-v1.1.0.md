@@ -1,6 +1,6 @@
 # 1.1.0 Windows 与 Android 发布核对
 
-现有四引擎候选包供本地测试。核对以实际 APK 条目和 Windows 安装资源的 SHA-256 为准。公开发布仍需确认将棋和中国象棋的两份权重可再分发，并配置 GitHub 发版凭据。
+1.1.0 的 Windows x64 安装器、正式签名 Android ARM64 APK、引擎对应源码和 SHA-256 清单已上传，标签对应提交 `c08eda3`。核对以实际 APK 条目和 Windows 安装资源的 SHA-256 为准。Release 说明保留两份权重的许可核对结果和 Android 16 KiB 页兼容限制。 [GitHub Release v1.1.0](https://github.com/Ray011116/dragon-kings-table/releases/tag/v1.1.0)
 
 ## 引擎、模型和源码
 

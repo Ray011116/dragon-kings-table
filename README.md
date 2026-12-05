@@ -10,6 +10,8 @@ When switching to a Mac, start with the [macOS handoff](docs/handoff/macos.md).
 - **1.0.0** marks the first feature-complete five-table edition, corresponding to the source milestone `f54d1f0`.
 - **1.1.0** adds local-network matches between friends in shogi, Go, chess and xiangqi.
 
+The Windows x64 installer, signed Android ARM64 APK, corresponding engine source and checksums are available in [GitHub Release v1.1.0](https://github.com/Ray011116/dragon-kings-table/releases/tag/v1.1.0).
+
 Open **好友联机** from the selected table. One player creates a room and shares its code. The other enters the code from any of the four tables, and both compare the verification code before starting. Room codes begin with S for shogi, G for Go, C for chess or X for xiangqi. Use the same local network. If room discovery is blocked, enter the host address shown in the lobby alongside the code.
 
 Friendly matches are untimed, reconnect after brief network interruptions, and require both players to agree to an undo. Completed matches go to the local record library for replay and analysis. [LAN design and verification](docs/handoff/roadmap/p2p-multiplayer.md)
