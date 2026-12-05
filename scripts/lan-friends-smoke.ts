@@ -11,6 +11,8 @@ const [executable, adb, serial, pkg] = process.argv.slice(2);
 assert(executable && (!adb || (serial && pkg)), "Pass the Windows EXE and, optionally, ADB, emulator serial and package.");
 const component = "com.ray011116.dragon_kings_table.MainActivity";
 const appUrl = resolve(executable);
+const adbCall = (...args: string[]) => execFileSync(adb!, ["-s", serial!, ...args],
+  { encoding: "utf8", timeout: 10_000, windowsHide: true }).trim();
 
 function browserSide(web: Awaited<ReturnType<typeof connectToApp>>, tap = web.click) {
   return {
@@ -35,10 +37,29 @@ async function windows() {
 }
 
 async function android() {
-  assert.equal(execFileSync(adb!, ["-s", serial!, "shell", "getprop", "ro.kernel.qemu"],
-    { encoding: "utf8", timeout: 5000, windowsHide: true }).trim(), "1", "This run is for the emulator.");
+  assert.equal(adbCall("shell", "getprop", "ro.kernel.qemu"), "1", "This run is for the emulator.");
   const web = await openAndroidTest(adb!, serial!, pkg!, component);
   return { client: browserSide(web, web.tap), close: async () => { web.close(); } };
+}
+
+async function allowNetworkOnEmulator() {
+  const permission = "android.permission.ACCESS_LOCAL_NETWORK";
+  const granted = () => adbCall("shell", "dumpsys", "package", pkg!).includes(permission + ": granted=true");
+  if (granted()) return;
+  await wait(async () => {
+    if (granted()) return true;
+    if (!adbCall("shell", "dumpsys", "window").split("\n").some(line => line.includes("mCurrentFocus") &&
+        line.toLowerCase().includes("permissioncontroller"))) return false;
+    const file = "/data/local/tmp/dkt-lan-permission.xml";
+    adbCall("shell", "uiautomator", "dump", file);
+    const xml = adbCall("shell", "cat", file);
+    const node = xml.match(/<node[^>]*resource-id="[^"]+:id\/permission_allow_button"[^>]*>/)?.[0];
+    const bounds = node?.match(/bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/);
+    if (!bounds) return false;
+    const [, x1, y1, x2, y2] = bounds.map(Number);
+    adbCall("shell", "input", "tap", String(Math.floor((x1! + x2!) / 2)), String(Math.floor((y1! + y2!) / 2)));
+    return granted();
+  }, "Android system local network permission", 15_000);
 }
 
 const action = (side: Client, id: string) => side.tap(`[data-lan="${id}"]`);
@@ -59,7 +80,7 @@ const cases = [
     second: [shogiSquare(3, 3), shogiSquare(3, 4)] },
 ] as const;
 
-for (const sample of cases) {
+for (const sample of cases.filter(entry => !process.env.DKT_LAN_SMOKE_DESK || entry.desk === process.env.DKT_LAN_SMOKE_DESK)) {
   const host = await windows();
   let guest: Awaited<ReturnType<typeof windows>> | undefined;
   try {
@@ -82,6 +103,7 @@ for (const sample of cases) {
     }
     await g.input('[name="lan-code"]', code.replace("-", "").toLowerCase());
     await g.tap(roomForm("join"));
+    if (adb) await allowNetworkOnEmulator();
     await wait(() => g.count(`.shell[data-desk="${sample.desk}"][data-page="lan"]`), "joining switches to the host table");
     await wait(() => g.count('[data-lan="verify"]'), "guest can verify", 25_000);
     await wait(() => h.count('[data-lan="verify"]'), "host can verify", 25_000);
