@@ -125,6 +125,58 @@ test("high Mino develops an existing Mino and blocks the bishop when a knight dr
   assert.equal(goldCapture.hand(BLACK).count("knight"), 1);
 });
 
+test("silver crown advances a real Mino and uses the gold-silver connection in both directions", () => {
+  const lesson = lessons.find(item => item.id === "opening-silver-crown")!;
+  assert.equal(lesson.topic, "castle");
+  assert.equal(lesson.steps.length, 8);
+  const [defend, breakGold, breakSilver] = lesson.steps.slice(5);
+  assert(defend?.mistake && breakGold?.reply && breakSilver);
+  const play = (position: Position, usi: string) => {
+    const move = findLegalMove(position, usi);
+    assert(move, usi);
+    return afterMove(position, move);
+  };
+  const prefix = ["7g7f", "3c3d", "6g6f", "8c8d", "2h6h", "8d8e", "5i4h", "6a5b", "4h3h", "5a4b",
+    "3h2h", "4b3b", "3i3h", "7c7d", "6i5h", "5c5d"];
+  let position = prefix.reduce(play, readPosition(InitialPositionSFEN.STANDARD));
+  for (const step of lesson.steps.slice(0, 5)) {
+    assert.equal(position.sfen, step.initial);
+    position = play(position, step.accepted[0]!);
+    if (step.reply) position = play(position, step.reply);
+  }
+  for (const [file, rank, type] of [[2, 8, "king"], [2, 7, "silver"], [3, 8, "gold"], [4, 7, "gold"]] as const) {
+    const piece = position.board.at(new Square(file, rank));
+    assert.equal(piece?.type, type);
+    assert.equal(piece.color, BLACK);
+  }
+  const exposed = readPosition(defend.initial);
+  const delayed = [defend.mistake.usi, "5i2i+"].reduce(play, exposed);
+  assert(delayed.checked);
+  assert.equal(delayed.hand(WHITE).count("knight"), 1);
+  assert(!findLegalMove(delayed, "2h2i"));
+  const threatRemoved = play(exposed, defend.accepted[0]!);
+  assert.equal(threatRemoved.hand(BLACK).count("rook"), 1);
+  assert.equal(analyzeMate(threatRemoved, WHITE, 1).status, "no-mate");
+
+  const check = play(readPosition(breakGold.initial), breakGold.accepted[0]!);
+  assert(check.checked);
+  assert.equal(check.hand(WHITE).count("gold"), 1);
+  assert.deepEqual([...legalMoves(check)].map(move => move.usi).sort(), ["2g3h", "2h1h"]);
+  const escaped = ["2h1h", "3h2h"].reduce(play, check);
+  assert(escaped.checked);
+  assert(legalMoves(escaped).next().done);
+  const silverRecapture = play(check, breakGold.reply);
+  assert.equal(silverRecapture.sfen, breakSilver.initial);
+  assert.deepEqual(breakSilver.accepted, ["6h3h", "6h3h+"]);
+  for (const usi of breakSilver.accepted) {
+    const result = play(silverRecapture, usi);
+    assert(result.checked);
+    assert.equal(result.hand(WHITE).count("silver"), 1);
+    assert(!findLegalMove(result, "2h3h"));
+    assert.deepEqual([...legalMoves(result)].map(move => move.usi), usi.endsWith("+") ? [] : ["2h2g"]);
+  }
+});
+
 test("Yagura reaches the same gold castle in either quiet order and prepares for an eighth-file attack", () => {
   const lesson = lessons.find(item => item.id === "opening-yagura")!;
   const [gold, shift, enter, prepare, exchange, capture] = lesson.steps;
