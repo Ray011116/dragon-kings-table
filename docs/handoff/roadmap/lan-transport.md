@@ -25,6 +25,6 @@ cargo test --locked --manifest-path src-tauri/Cargo.toml --lib
 cargo test --locked --manifest-path src-tauri/Cargo.toml --lib lan::tests::mdns_pairs_two_instances -- --ignored
 ```
 
-常规测试以独立房主与访客状态走真实 TCP，在同一进程切断并重建中转连接，检查验证码和对手身份、60 KiB 消息、错误房码、握手超时、主动关闭与重开。另有局域网 multicast 条件测试。Android 权限、真机跨设备和 macOS 实机留给平台验收。
+常规测试以独立房主与访客状态走真实 TCP，在同一进程切断并重建中转连接，检查验证码和对手身份、60 KiB 消息、错误房码、握手超时、主动关闭与重开。另有局域网 multicast 条件测试。Android 17 已通过局域网授权及 Windows 与真机双向跨设备验收，macOS 实机留待验证。 [Android 真机验收](../android.md#110-四桌局域网真机验收) · [macOS 验收步骤](../macos.md#局域网联机验收)
 
 Windows x64 Debug 版用两个独立 WebView2 应用进程和用户配置目录实测。在同一台电脑上，分别通过手填回环 IPv4 地址及 mDNS 配对，检查两端验证码、棋桌标识、加密消息和远端断开事件。Android ARM64 在 NDK 30 下通过 Rust 交叉检查。
