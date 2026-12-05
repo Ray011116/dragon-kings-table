@@ -8,7 +8,8 @@ param(
     [string]$KataGoEngine,
     [string]$KataGoEngineSha256,
     [string]$KataGoWeights,
-    [string]$KataGoLicense
+    [string]$KataGoLicense,
+    [switch]$Release
 )
 
 $ErrorActionPreference = 'Stop'
@@ -35,10 +36,12 @@ $kataGoProgram = Join-Path $main 'jniLibs\arm64-v8a\libdkt_katago.so'
 $kataGoAssets = Join-Path $main 'assets\dkt-katago'
 $weightsTarget = Join-Path $assets 'nn.bin'
 $metadataTarget = Join-Path $assets 'weights.txt'
-$generatedApk = Join-Path $android 'build\outputs\apk\universal\debug\app-universal-debug.apk'
+$profile = if ($Release) { 'release' } else { 'debug' }
+$apkName = if ($Release) { 'app-universal-release-unsigned.apk' } else { 'app-universal-debug.apk' }
+$generatedApk = Join-Path $android "build\outputs\apk\universal\$profile\$apkName"
 $outputDirectory = Join-Path $repo 'src-tauri\target\p7'
 $null = New-Item -ItemType Directory -Force -Path $outputDirectory
-$apkBackup = Join-Path $outputDirectory ("normal-debug-" + [guid]::NewGuid() + ".apk")
+$apkBackup = Join-Path $outputDirectory ("normal-$profile-" + [guid]::NewGuid() + ".apk")
 $archiveStage = Join-Path $outputDirectory ("engines-" + [guid]::NewGuid())
 $features = @()
 $names = @()
@@ -134,7 +137,9 @@ try {
         Move-Item -LiteralPath $generatedApk -Destination $apkBackup
     }
     $buildStarted = $true
-    pnpm tauri android build --debug --target aarch64 --apk --features ($features -join ',')
+    $buildArguments = @('tauri', 'android', 'build', '--target', 'aarch64', '--apk', '--features', ($features -join ','))
+    if (!$Release) { $buildArguments += '--debug' }
+    & pnpm @buildArguments
     if ($LASTEXITCODE -ne 0) { throw "Android engine packaging failed with exit code $LASTEXITCODE." }
     if ($withKataGo) {
         Add-Type -AssemblyName System.IO.Compression.FileSystem
@@ -155,7 +160,8 @@ try {
             $zip.Dispose()
         }
     }
-    $output = Join-Path $outputDirectory ("Dragon-Kings-Table_Android_ARM64_" + ($names -join '-') + "-debug.apk")
+    $outputSuffix = if ($Release) { 'release-unsigned' } else { 'debug' }
+    $output = Join-Path $outputDirectory ("Dragon-Kings-Table_Android_ARM64_" + ($names -join '-') + "-$outputSuffix.apk")
     Move-Item -LiteralPath $generatedApk -Destination $output -Force
     Get-Item -LiteralPath $output
 } finally {

@@ -5,6 +5,15 @@ A board game app for shogi, Go, chess, xiangqi and riichi mahjong, with offline 
 See the [platform handoff](docs/handoff/README.md) for the latest verification results and follow-up checks.
 When switching to a Mac, start with the [macOS handoff](docs/handoff/macos.md).
 
+## Versions
+
+- **1.0.0** marks the first feature-complete five-table edition, corresponding to the source milestone `f54d1f0`.
+- **1.1.0** adds local-network matches between friends in shogi, Go, chess and xiangqi.
+
+Open **好友联机** from the selected table. One player creates a room and shares its code. The other enters the code from any of the four tables, and both compare the verification code before starting. Room codes begin with S for shogi, G for Go, C for chess or X for xiangqi. Use the same local network. If room discovery is blocked, enter the host address shown in the lobby alongside the code.
+
+Friendly matches are untimed, reconnect after brief network interruptions, and require both players to agree to an undo. Completed matches go to the local record library for replay and analysis. [LAN design and verification](docs/handoff/roadmap/p2p-multiplayer.md)
+
 ## Five tables
 
 Use the table name in the desktop sidebar or the phone’s top bar to switch games. Each table has its own **Play**, **Practice**, and **Records** sections. Choose Simplified Chinese, Japanese or English and an independent startup table in **Settings**. A fresh install starts at the shogi table in Simplified Chinese. Some game screens still use Simplified Chinese.

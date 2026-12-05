@@ -15,6 +15,8 @@ import {
   type Difficulty, type Game, type GameOptions, type Mode,
 } from "./game";
 import { exportFormats, exportOriginalCsa, exportOriginalKifu, importRecord, type ImportedRecord, type RecordExportFormat } from "./record-io";
+import { isLanDesk } from "./lan/protocol";
+import { LanRoom } from "./lan/room";
 import { confirmHTML, matchHTML, promotionHTML, reviewContinueHTML, reviewPracticeHTML, setupHTML, type Route } from "./match-ui";
 import { animateMove, captureMoveVisual, cpuReplyGap, waitForCpuReply, type MoveVisual } from "./move-animation";
 import { android, desktopReviewAnalysis, mobile, positionReviewAnalysis } from "./platform";
@@ -37,6 +39,7 @@ import { deskPickerHTML, isVariantPage, isVariantPlay, isVariantPractice, overvi
 import { defaultPreferences, deskPlaque, preferencesKey, readPreferences, t, type Preferences } from "./table-preferences";
 
 const root = document.querySelector<HTMLDivElement>("#app")!;
+const lanRoom = new LanRoom();
 const active: Partial<Record<Mode, Game>> = {};
 let route: Route = "home";
 
@@ -210,7 +213,8 @@ function drawAfterChoice() {
 
 
 function shellView(): ShellView {
-  const detail = replay || detailReplay ? "detailReplay" : game || isVariantPlay(route) ? "detailMatch" : undefined;
+  const detail = replay || detailReplay ? "detailReplay" : game || isVariantPlay(route) ? "detailMatch"
+    : route === "lan" ? "lan" : undefined;
   return { desk, route, preferences, detail };
 }
 
@@ -249,6 +253,13 @@ function draw() {
   if (table) return;
   if (root.querySelector(".desk-picker[open]")) {
     deferredDraw = true;
+    return;
+  }
+  if (route === "lan" && isLanDesk(desk)) {
+    renderShell(`<header class="page-heading"><h1>${t(preferences.language, "lan")}</h1></header><div data-lan-room lang="zh-CN"></div>`);
+    lanRoom.mount(root.querySelector<HTMLElement>("[data-lan-room]")!, desk, next => {
+      if (route === "lan" && next !== desk) { desk = next; draw(); }
+    });
     return;
   }
   if (isVariantPage(route) && isTable(desk)) {
@@ -589,10 +600,17 @@ async function loadActive() {
 
 
 async function navigate(target: Route, nextDesk = desk): Promise<boolean> {
+  if (target === "lan" && !isLanDesk(nextDesk)) return false;
+  if (route === "lan" && lanRoom.inRoom) {
+    lanRoom.explainNavigation();
+    return false;
+  }
   if (archiveView.busy || exportBusy || kifuImport.busy || recordEditing || training.savingDaily ||
       root.querySelector("main dialog[open]") || table?.canLeave() === false) return false;
   const token = ++navigationRequest;
   if (!(await pause()) || token !== navigationRequest || pending || training.savingDaily || recordEditing) return false;
+
+  if (route === "lan") lanRoom.unmount();
 
   if (route === "practice") practiceScroll = window.scrollY;
   if (target === "settings" && route !== "settings" && route !== "archive") {

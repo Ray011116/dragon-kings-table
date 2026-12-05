@@ -1,6 +1,7 @@
 {
   "productName": "竜王の卓",
   "build": {
+    "beforeDevCommand": "pnpm android:resources && pnpm dev --port 1420 --strictPort",
     "beforeBuildCommand": "pnpm android:resources && pnpm build"
   }
 }

@@ -12,7 +12,7 @@ import {
 export type VariantPlayRoute = "variant-play" | "variant-cpu";
 export type VariantPracticeRoute = "variant-practice" | "variant-practice-extra" | "variant-rules";
 export type VariantRoute = VariantPlayRoute | VariantPracticeRoute | "variant-records";
-export type Route = "home" | "practice" | "history" | "settings" | "archive" | "daily" | Mode | TrainingRoute | VariantRoute;
+export type Route = "home" | "practice" | "history" | "settings" | "archive" | "daily" | "lan" | Mode | TrainingRoute | VariantRoute;
 export const button = (action: string, label: string, options: { primary?: boolean; disabled?: boolean; pressed?: boolean } = {}) =>
   '<button class="button' + (options.primary ? ' primary' : '') + '" type="button" data-action="' +
   action + '"' + (options.disabled ? ' disabled' : '') +

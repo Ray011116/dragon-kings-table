@@ -1,0 +1,16 @@
+.lan-lobby, .lan-match { display: grid; gap: 18px; align-items: start; }
+.lan-lobby { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.lan-match { grid-template-columns: minmax(0, 650px) minmax(230px, 1fr); }
+.lan-board, .lan-connection { min-width: 0; }
+.lan-connection { max-width: 520px; }
+.lan-code { font-size: clamp(24px, 6vw, 40px); font-variant-numeric: tabular-nums; letter-spacing: .06em; }
+.lan-message:empty { display: none; }
+.lan-lobby input { width: 100%; box-sizing: border-box; }
+.lan-lobby form > button, .lan-connection .actions { margin-top: 14px; }
+.lan-match aside .panel { margin-bottom: 12px; }
+@media (max-width: 900px) {
+  .lan-match { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 560px) {
+  .lan-lobby { grid-template-columns: minmax(0, 1fr); }
+}

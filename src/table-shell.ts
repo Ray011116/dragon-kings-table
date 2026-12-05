@@ -14,9 +14,9 @@ const practiceEntries: Record<DeskId, Entry[]> = {
 };
 
 const playEntries = (desk: DeskId): Entry[] => desk === "shogi"
-  ? [["local", "local", "localDetail"], ["cpu", "cpu", "cpuDetail"]]
+  ? [["local", "local", "localDetail"], ["cpu", "cpu", "cpuDetail"], ["lan", "lan", "lanDetail"]]
   : desk === "mahjong" ? [["variant-play", "cpu", "mahjongDetail"]]
-    : [["variant-play", "local", "localDetail"], ["variant-cpu", "cpu", "variantCpuDetail"]];
+    : [["variant-play", "local", "localDetail"], ["variant-cpu", "cpu", "variantCpuDetail"], ["lan", "lan", "lanDetail"]];
 
 const sectionEntries = (desk: DeskId): Entry[] => [
   ["home", "play"], ["practice", "practice"], [desk === "shogi" ? "history" : "variant-records", "records"],
@@ -32,7 +32,7 @@ export interface ShellView {
   desk: DeskId;
   route: Route;
   preferences: Preferences;
-  detail?: "detailMatch" | "detailReplay";
+  detail?: "detailMatch" | "detailReplay" | "lan";
 }
 
 function section(view: ShellView): MessageKey {

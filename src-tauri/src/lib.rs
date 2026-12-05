@@ -5,6 +5,7 @@ mod chess_review;
 mod daily;
 mod daily_game;
 mod games;
+mod lan_access;
 pub mod p0;
 mod record_file;
 mod table_analysis;
@@ -20,6 +21,8 @@ pub fn run_with_data(ui_check: Option<std::path::PathBuf>, test_data: Option<std
     let hidden = ui_check.is_some();
     let cpu = usi::Cpu::default();
     let builder = tauri::Builder::default();
+    #[cfg(target_os = "android")]
+    let builder = builder.plugin(lan_access::plugin());
     #[cfg(all(target_os = "android", any(feature = "android-usi", feature = "android-stockfish", feature = "android-pikafish", feature = "android-katago")))]
     let builder = builder.plugin(android_engine::plugin());
     builder
@@ -40,6 +43,8 @@ pub fn run_with_data(ui_check: Option<std::path::PathBuf>, test_data: Option<std
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            lan_access::lan_request_access,
+            lan_access::lan_release_access,
             p0::p0_search,
             p0::p0_save,
             p0::p0_read,

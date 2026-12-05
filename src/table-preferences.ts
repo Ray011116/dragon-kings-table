@@ -22,6 +22,8 @@ const messages = {
   pickDesk: ["切换棋桌", "卓を切り替える", "Switch tables"], sections: ["棋桌导航", "卓のナビゲーション", "Table navigation"],
   close: ["关闭", "閉じる", "Close"], unfinished: ["有未完局", "中断した対局あり", "Unfinished game"],
   local: ["同屏对弈", "同じ端末で対局", "Local two-player"], cpu: ["人机对弈", "コンピューター対局", "Play the computer"],
+  lan: ["好友联机", "友だちと対局", "Play a friend"],
+  lanDetail: ["同一局域网内用房间码加入", "同じネットワークでルームコードを入力", "Use a room code on the same network"],
   resume: ["继续对局", "対局を再開", "Continue game"], resumeLocal: ["继续同屏对局", "二人対局を再開", "Continue local game"],
   resumeCpu: ["继续人机对局", "コンピューター対局を再開", "Continue computer game"],
   localDetail: ["两人在同一设备上对弈", "同じ端末で二人対局", "Play together on one device"],
