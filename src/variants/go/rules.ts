@@ -10,7 +10,8 @@ export const other = (color: Color): Color => color === black ? white : black;
 export type Action =
   | { type: "play" | "mark"; point: number }
   | { type: "confirm"; color: Color }
-  | { type: "pass" | "resume" | "resign" };
+  | { type: "resign"; color?: Color }
+  | { type: "pass" | "resume" };
 
 export interface Game {
   size: Size;
@@ -151,7 +152,8 @@ export function applyAction(game: Game, action: Action): string | null {
       game.confirmed.clear();
       break;
     case "resign":
-      if (game.phase !== "play") return "当前不能认输。";
+      if (game.phase !== "play" && !(game.phase === "review" && action.color !== undefined)) return "当前不能认输。";
+      if (action.color !== undefined && action.color !== black && action.color !== white) return "认输方无效。";
       game.phase = "resigned";
       break;
   }
@@ -199,7 +201,10 @@ function decodeAction(value: unknown): Action | null {
       return "point" in value && typeof value.point === "number" ? { type: value.type, point: value.point } : null;
     case "confirm":
       return "color" in value && (value.color === black || value.color === white) ? { type: value.type, color: value.color } : null;
-    case "pass": case "resume": case "resign":
+    case "resign":
+      if (!("color" in value)) return { type: "resign" };
+      return value.color === black || value.color === white ? { type: "resign", color: value.color } : null;
+    case "pass": case "resume":
       return { type: value.type };
     default:
       return null;

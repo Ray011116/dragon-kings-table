@@ -12,6 +12,7 @@ const browser = process.env.GO_ANDROID_BROWSER;
 const fixture = String.raw`
 import { mount, mountCpu, mountReplay, restoreCpuMatch, goCpuStorageKey } from "/src/variants/go/index.ts";
 import { mountLessons } from "/src/variants/go/lesson-ui.ts";
+import { createLanBoard } from "/src/variants/go/lan-board.ts";
 import { applyAction, createGame, restoreGame, saveGame, white } from "/src/variants/go/rules.ts";
 import { newCpuMatch, saveCpuMatch } from "/src/variants/go/cpu.ts";
 const root = document.querySelector("main"), result = document.querySelector("output");
@@ -437,6 +438,60 @@ void (async () => { try {
     assert(captures.at(-1).size === 19 && captures.at(-1).moves.length === 0, "CPU first reply receives an empty 19-line board");
     unmount();
   }
+
+  const lan = createLanBoard();
+  const proposed = [];
+  const renderLan = (side, active) => lan.render(root, side, active, action => proposed.push(action));
+  const lanPoint = point => get('.go-lan [data-go-point="' + point + '"]');
+  renderLan("second", true);
+  assert(lanPoint(360).disabled && !cmd("pass"), "LAN White cannot move on Black's turn");
+  renderLan("first", false);
+  lanPoint(360).click();
+  assert(lanPoint(360).disabled && proposed.length === 0, "paused LAN disables point input");
+  renderLan("first", true);
+  const oldPoint = lanPoint(360);
+  renderLan("first", true);
+  oldPoint.click();
+  assert(proposed.length === 0, "replaced LAN view cannot submit actions");
+  cmd("zoom").click();
+  const lanScroll = get(".go-lan .go-scroll");
+  assert(root.clientWidth === 320 && root.clientWidth === root.scrollWidth && lanScroll.scrollWidth > lanScroll.clientWidth,
+    "LAN zoom scrolls within a narrow layout");
+  lanScroll.scrollLeft = lanScroll.scrollWidth;
+  renderLan("first", true);
+  assert(get(".go-lan .go-scroll").scrollLeft > 0, "LAN rerender preserves zoom and scroll");
+  lanPoint(360).scrollIntoView({block:"center", inline:"nearest"});
+  const hitBox = lanPoint(360).getBoundingClientRect();
+  const clickTarget = document.elementFromPoint(hitBox.x + hitBox.width / 2, hitBox.y + hitBox.height / 2);
+  assert(clickTarget?.closest("button") === lanPoint(360), "the far corner remains touchable at 320 px");
+  clickTarget.click();
+  assert(proposed.join() === "play:360" && !lanPoint(360).querySelector(".go-stone"), "LAN UI emits once and awaits a shared commit");
+  assert(lan.apply("first", proposed.pop()), "the shared caller commits Black's move");
+  renderLan("second", true);
+  cmd("pass").click();
+  assert(proposed.pop() === "pass" && lan.apply("second", "pass") && lan.apply("first", "pass"), "LAN reaches review after two passes");
+  renderLan("second", false);
+  assert(lanPoint(360).disabled && !cmd("confirm") && !cmd("resume"), "paused LAN review is read-only");
+  renderLan("second", true);
+  lanPoint(360).click();
+  assert(proposed.pop() === "mark:360" && lan.apply("second", "mark:360"), "LAN White can mark during review");
+  renderLan("second", true);
+  assert(lanPoint(360).querySelector(".go-dead"), "LAN renders the agreed action");
+  cmd("confirm").click();
+  assert(proposed.pop() === "confirm" && lan.apply("second", "confirm"), "LAN review confirmation comes from the seat");
+  renderLan("first", true);
+  assert(get(".go-lan").textContent.includes("白方已确认"), "both seats can read the shared confirmation");
+  cmd("confirm").click();
+  assert(proposed.pop() === "confirm" && lan.apply("first", "confirm"), "LAN second approval finalizes the count");
+  renderLan("first", true);
+  assert(lanPoint(360).disabled && get(".go-count caption").textContent === "数子结果", "finished LAN renders read-only scoring");
+  root.replaceChildren();
+  lan.reset();
+  await openArchive(lan.snapshot("browser-room", "second"));
+  cmd("next").click();
+  assert(get(".go-status h2").textContent === "白方认输" && get(".go-status p").textContent === "黑方胜（白方认输）",
+    "archive replay shows the off-turn LAN resignation for the right seat");
+  unmount();
 
   result.dataset.result = "pass";
 } catch (error) {

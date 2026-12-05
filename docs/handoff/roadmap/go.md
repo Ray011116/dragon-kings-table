@@ -253,6 +253,21 @@ pnpm exec tsx tests/variant-go-lessons.ui.ts src-tauri/target/debug/dragon-kings
 
 Windows 上 95 项围棋专项和类型检查通过。Chrome 用 320 和 360 像素宽的界面验证棋盘适宽、键盘行步进、放大后棋盘内滚动和远角交叉点的实际命中区。两种挂角都走完，返回时旧十三路同屏和人机续局仍可继续，教学未发引擎请求。最后一条是 Windows 原生集成复验命令，原生与 Android 尚未复验。
 
+## 十九路 LAN 好友对弈棋盘
+
+公共 LAN 界面通过 `src/variants/go/lan-board.ts` 的 `createLanBoard()` 挂载棋盘。`first` 执黑先行，`second` 执白，固定十九路。可用动作是 `play:0` 至 `play:360`、`pass`、`mark:0` 至 `mark:360`、`confirm` 和 `resume`。点号从左上开始逐行排列。落子与停着核对手番。双停后双方都可标记或取消整串死子，改动会清空双方确认，也可恢复对弈。确认动作以发起动作的座位为准。连接、座位认证、提交确认、悔棋、重连与归档由公共宿主负责。
+
+适配器以 `reset()` 和按序 `apply()` 还原已确认动作，沿用情境超级劫、提子、禁自杀及中国数子。棋盘只通过回调提出动作，不写实战存档或直接发送网络请求。计分沿用本桌规则和黑贴 3¾ 子。`snapshot()` 输出原有版本 1 格式。普通认输继续用 `{type:"resign"}`；若由非当前行棋方认输或在死子确认时认输，终局动作附 `color`，新版棋谱列表和逐步复盘据此显示认输方，手数与盘面保持原样。升级前的程序可能忽略该字段，旧程序读取这类新档案时认输方或终局阶段可能有误。
+
+```powershell
+$env:GO_ANDROID_BROWSER = 'C:/Program Files/Google/Chrome/Application/chrome.exe'
+$goChecks = Get-ChildItem tests -Filter 'variant-go*.test.ts' | ForEach-Object FullName
+pnpm exec tsx --test --test-concurrency=2 $goChecks
+pnpm exec tsc --noEmit
+```
+
+Windows 上 99 项围棋专项和类型检查通过。320 像素 Chrome 使用本地回调验证座位禁用、暂停、重渲染、放大后末端落点、死子确认和计分终局。规则专项另外验证非法动作无效、提子、自杀、劫及重放一致性，以及不同座位认输的归档。真实 LAN 双端传输、原生应用和 Android 待公共集成验收。
+
 ## 围棋人机对弈
 
 新局使用 19 路，继续对弈时恢复当前人机局的原尺寸。执色和难度见下文的[人机开局尺寸与难度](#人机开局尺寸与难度)。Windows 显示「本机 KataGo」，从实际返回且符合本桌规则的候选中落子。缺引擎或搜索失败时显示原因，装好资源或排除错误后可点「重试电脑落子」。Windows 的引擎、DLL 和权重放置方式见上文「安装引擎」。

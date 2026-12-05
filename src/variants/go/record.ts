@@ -3,8 +3,16 @@ import { applyAction, black, createGame, other, restoreGame, score, white, type 
 export const names = { [black]: "黑方", [white]: "白方" } as const;
 export const isFinished = (game: Game) => game.phase === "scored" || game.phase === "resigned";
 
+export function resignedBy(game: Game) {
+  const last = game.actions.at(-1);
+  return last?.type === "resign" ? last.color ?? game.turn : game.turn;
+}
+
 export function gameResult(game: Game, counted = game.phase === "scored" ? score(game) : undefined): string {
-  if (game.phase === "resigned") return `${names[other(game.turn)]}胜（${names[game.turn]}认输）`;
+  if (game.phase === "resigned") {
+    const loser = resignedBy(game);
+    return `${names[other(loser)]}胜（${names[loser]}认输）`;
+  }
   if (game.phase === "scored" && counted) return `${names[counted.winner]}胜 ${counted.margin} 子`;
   return game.phase === "review" ? "待确认死子" : "未结束";
 }

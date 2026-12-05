@@ -10,7 +10,7 @@ import {
   applyAction, black, canUndoTurn, createGame, newLiveGameSize, other, restoreGame, saveGame, score, undoLastTurn, white,
   type Action, type Game,
 } from "./rules";
-import { gameResult, isFinished, names, replayRecord } from "./record";
+import { gameResult, isFinished, names, replayRecord, resignedBy } from "./record";
 import { playReplayTrial, replayVariation, startReplayTrial, undoReplayTrial, type ReplayTrial } from "./replay-trial";
 import { comparisonGap, coordinateOf as coord, createReviewAnalysis, recordedMove, reviewBoundary, type MoveComparison } from "./review-analysis";
 import { scanPlan } from "./whole-game";
@@ -95,8 +95,8 @@ export function mount(root: HTMLElement, slot: Slot): () => void {
           `<span class="go-agreed">${names[color]}已确认</span>` :
           button(`agree-${color}`, `${names[color]}确认`, true)).join("") + button("resume", "恢复对弈");
       } else {
-        heading = game.phase === "scored" ? `${names[result!.winner]}胜 ${result!.margin} 子` : `${names[other(game.turn)]}胜`;
-        description = game.phase === "scored" ? "双方已确认死子，数子完毕。" : `${names[game.turn]}认输，对局结束。`;
+        heading = game.phase === "scored" ? `${names[result!.winner]}胜 ${result!.margin} 子` : `${names[other(resignedBy(game))]}胜`;
+        description = game.phase === "scored" ? "双方已确认死子，数子完毕。" : `${names[resignedBy(game)]}认输，对局结束。`;
         actions = "";
       }
       if (canUndoTurn(game)) actions += button("undo", "悔棋一手");
@@ -233,7 +233,7 @@ function eventLabel(game: Game): string {
     case "mark": return `${game.dead.has(action.point) ? "标记" : "取消标记"} ${coord(action.point, game.size)} 的棋串`;
     case "confirm": return `${names[action.color]}确认死子`;
     case "resume": return "恢复对弈";
-    case "resign": return `${names[game.turn]}认输`;
+    case "resign": return `${names[action.color ?? game.turn]}认输`;
   }
 }
 
