@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdtemp } from "node:fs/promises";
+import { createConnection, createServer, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { Square } from "../src/shogi";
@@ -62,6 +63,34 @@ async function allowNetworkOnEmulator() {
   }, "Android system local network permission", 15_000);
 }
 
+async function reconnectProxy(target: string) {
+  const port = Number(target.split(":").at(-1));
+  assert(Number.isInteger(port) && port > 0 && port < 65536);
+  const sockets = new Set<Socket>();
+  let reachable = true;
+  const server = createServer(client => {
+    if (!reachable) { client.destroy(); return; }
+    const host = createConnection({ host: "127.0.0.1", port });
+    sockets.add(client);
+    sockets.add(host);
+    const close = () => { client.destroy(); host.destroy(); sockets.delete(client); sockets.delete(host); };
+    for (const socket of [client, host]) socket.on("close", close).on("error", close);
+    client.pipe(host).pipe(client);
+  });
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", resolve);
+  });
+  const address = server.address();
+  assert(address && typeof address === "object");
+  return {
+    endpoint: `127.0.0.1:${address.port}`,
+    block() { reachable = false; for (const socket of sockets) socket.destroy(); },
+    restore() { reachable = true; },
+    close() { for (const socket of sockets) socket.destroy(); server.close(); },
+  };
+}
+
 const action = (side: Client, id: string) => side.tap(`[data-lan="${id}"]`);
 const board = "[data-lan-board]";
 const roomForm = (kind: string) => `[data-lan-form="${kind}"] [type="submit"]`;
@@ -83,6 +112,7 @@ const cases = [
 for (const sample of cases.filter(entry => !process.env.DKT_LAN_SMOKE_DESK || entry.desk === process.env.DKT_LAN_SMOKE_DESK)) {
   const host = await windows();
   let guest: Awaited<ReturnType<typeof windows>> | undefined;
+  let proxy: Awaited<ReturnType<typeof reconnectProxy>> | undefined;
   try {
     guest = adb ? await android() : await windows();
     const h = host.client, g = guest.client;
@@ -94,12 +124,13 @@ for (const sample of cases.filter(entry => !process.env.DKT_LAN_SMOKE_DESK || en
       const code = await h.text(".lan-connection .lan-code");
       return code?.startsWith(sample.prefix + "-") ? code.trim() : undefined;
     }, sample.desk + " host room code");
-    if (adb) {
+    if (adb || process.env.DKT_LAN_SMOKE_RECONNECT === "1") {
       const address = await wait(() => h.text(".lan-connection code"), "host port for emulator");
       const port = address?.trim().split(":").at(-1);
       assert.match(port ?? "", /^\d+$/);
+      if (!adb) proxy = await reconnectProxy(address);
       await g.tap("[data-lan-form=join] summary");
-      await g.input('[name="lan-address"]', "10.0.2.2:" + port);
+      await g.input('[name="lan-address"]', proxy?.endpoint ?? "10.0.2.2:" + port);
     }
     await g.input('[name="lan-code"]', code.replace("-", "").toLowerCase());
     await g.tap(roomForm("join"));
@@ -126,6 +157,15 @@ for (const sample of cases.filter(entry => !process.env.DKT_LAN_SMOKE_DESK || en
     await revision(g, 4);
     for (const target of sample.second) await g.tap(board + " " + target);
     await revision(h, 5);
+    if (proxy) {
+      proxy.block();
+      await shownText(h, ".lan-match > aside", /等待重连/, "host switches to reconnect state");
+      await shownText(g, ".lan-match > aside", /等待重连/, "guest switches to reconnect state");
+      proxy.restore();
+      await shownText(h, ".lan-match > aside", /已连接/, "host reconnects");
+      await shownText(g, ".lan-match > aside", /已连接/, "guest reconnects");
+      await revision(g, 5);
+    }
     await action(g, "resign");
     await action(g, "confirm-resign");
     await revision(h, 6);
@@ -133,11 +173,12 @@ for (const sample of cases.filter(entry => !process.env.DKT_LAN_SMOKE_DESK || en
     await shownText(g, ".lan-match > aside", /认输.*已保存到棋谱/s, sample.desk + " guest sees result and saved record");
     await action(g, "leave");
     await action(h, "leave");
-    console.log(`PASS ${sample.desk} ${adb ? "Windows to Android emulator" : "Windows to Windows via room discovery"} pairing, two legal moves, undo, resignation and both archives`);
+    console.log(`PASS ${sample.desk} ${adb ? "Windows to Android emulator" : proxy ? "Windows TCP reconnect" : "Windows short-code discovery"}: pairing, two legal moves, undo, resignation and both archives`);
   } catch (error) {
     console.error(sample.desk, "host", await host.client.text("[data-lan-room]"), "guest", await guest?.client.text("[data-lan-room]"));
     throw error;
   } finally {
+    proxy?.close();
     await guest?.close();
     await host.close();
   }
