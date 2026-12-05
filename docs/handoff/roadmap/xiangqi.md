@@ -1,5 +1,19 @@
 # 中国象棋开发交接
 
+## v1.1.0 · 局域网棋盘适配
+
+公共 LAN 对局从 `src/variants/xiangqi/lan-board.ts` 调用 `createLanBoard()`。`first` 执红先走，`second` 执黑并在棋盘下方。两端走同一套桌规。棋盘只提议四字符小写 ICCS 着法，例如 `b2b9`。收到宿主确认后，`apply` 才执行，错误座位、非法着和终局后的动作返回 `false`。暂停和非本方手番禁用棋盘。重连或悔棋恢复时用 `reset()` 从标准开局重放已确认动作，四次重复及单方长将随历史恢复。
+
+`snapshot(id, resigned?)` 生成原有 v1 着法序列并保存 `lanId`，同一对局重复归档可按快照去重，异局即使同谱也保留各自记录。可选的 `resigned` 记录 `red` 或 `black`，认输归档保留最后局面并显示胜方；自然终局优先。旧同屏和人机存档沿用原字段。公共宿主负责连接、确认、重连、悔棋和实际写入棋谱库。跨设备备份的共享校验目前严格匹配字段，集成时需为中国象棋归档记录接受 `version,moves,lanId` 及可选的 `resigned`。这两种结构仅用于归档，不用于本机续局槽。
+
+Windows x64 的象棋专项 33 项通过。304 像素 Chromium 棋盘验证红黑朝向、方向键、暂停、合法落点、确认后落子、重复渲染、认输复盘及双方吃子。标准开局重放同时验证四次重复和单方长将，归档测试覆盖原 v1 快照、两色认输、同局身份及自然终局。TypeScript 静态检查通过。整应用原生构建、双设备联机和实体 Android 待公共线集成验证。
+
+```powershell
+$env:XIANGQI_REPLAY_BROWSER = 'C:/Program Files/Google/Chrome/Application/chrome.exe'
+pnpm exec tsx --test --test-concurrency=2 tests/variant-xiangqi-lan.test.ts tests/variant-xiangqi.test.ts tests/variant-xiangqi-replay.test.ts tests/variant-xiangqi-replay-browser.test.ts
+pnpm exec tsc --noEmit
+```
+
 Android ARM64 提供可选皮卡鱼原生预览和能力查询。普通 APK 仍可使用基础电脑，业务入口待统筹接线。 [构建与 IPC](../android.md#arm64-皮卡鱼原生预览)
 
 基线提交 `158a29d`。阶段 1 已于 2026-12-03 在 Windows x64 实测，待统筹验收。后续顺序和跨玩法接口见[总计划](README.md)。

@@ -10,6 +10,8 @@ import { build } from "vite";
 const browser = process.env.XIANGQI_REPLAY_BROWSER;
 const fixture = String.raw`
 import { describeRecord, hasUnfinishedCpu, importRecord, mount, mountCpu, mountReplay } from "/src/variants/xiangqi/index.ts";
+import { createLanBoard } from "/src/variants/xiangqi/lan-board.ts";
+import { iccsPoint } from "/src/variants/xiangqi/record.ts";
 
 const root = document.querySelector("main");
 const result = document.querySelector("output");
@@ -777,6 +779,85 @@ void (async () => { try {
     eq(comparisons.length, 0, "no engine means no scoring request");
     release();
   }
+
+  const lan = createLanBoard();
+  const actions = [];
+  const onAction = action => actions.push(action);
+  const renderLan = (seat, interactive, callback = onAction) => lan.render(root, seat, interactive, callback);
+  const lanPoint = square => point(iccsPoint(square));
+  const lanStatus = () => get(".xq-lan-board h2").textContent;
+  const firstVisible = () => get(".xq-lan-board .xq-point");
+  renderLan("first", true);
+  const mounted = get(".xq-lan-board");
+  const initial = lan.snapshot("lan-test");
+  eq(lanStatus(), "红方行棋", "red starts the LAN game");
+  eq(firstVisible(), lanPoint("a9"), "red sees black's base at the top");
+  lanPoint("b2").click();
+  eq(lanPoint("b9").classList.contains("xq-target"), true, "LAN marks a legal cannon capture");
+  renderLan("first", true, action => actions.push("new:" + action));
+  eq(get(".xq-lan-board"), mounted, "render reuses the mounted board");
+  eq(get(".xq-lan-board").querySelectorAll(".xq-point").length, 90, "render does not duplicate cells");
+  lanPoint("b9").click();
+  eq(actions.join(" "), "new:b2b9", "coordinate callback fires once and uses the latest host callback");
+  eq(lan.snapshot("lan-test"), initial, "submitting a proposed move leaves the position unchanged");
+  for (const [seat, action] of [["second", "b2b9"], ["first", "b2b8"], ["first", "b2-b9"], ["first", "B2B9"], ["first", "b2b9\n"], ["first", "b0b0"]]) {
+    eq(lan.apply(seat, action), false, "reject " + seat + " " + action);
+    eq(lan.snapshot("lan-test"), initial, "rejected action is atomic");
+  }
+  const hostsBefore = searches.length;
+  eq(lan.apply("first", "b2b9"), true, "accept the confirmed red capture");
+  renderLan("first", true);
+  eq(lanStatus(), "黑方行棋", "accepted capture advances the turn");
+  eq(lanPoint("b9").textContent, "炮", "accepted capture advances the board");
+  eq(lanPoint("b9").disabled, true, "the other seat's turn disables input");
+  renderLan("second", true);
+  eq(firstVisible(), lanPoint("i0"), "black perspective rotates both axes");
+  eq(firstVisible().getAttribute("aria-label").startsWith("左起第1列，上起第1行"), true, "black perspective labels the visible square");
+  lanPoint("a9").focus();
+  lanPoint("a9").dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }));
+  eq(document.activeElement, lanPoint("b9"), "arrow keys follow the rotated board");
+  lanPoint("a9").click();
+  renderLan("second", false);
+  eq(lanPoint("a9").disabled, true, "host can pause the current seat");
+  lanPoint("b9").click();
+  renderLan("second", true);
+  eq(lanPoint("a9").getAttribute("aria-pressed"), "false", "pause clears stale selection");
+  lanPoint("a9").click();
+  lanPoint("b9").click();
+  eq(actions.join(" "), "new:b2b9 a9b9", "black actions keep canonical ICCS");
+  eq(lan.apply("second", "a9b9"), true, "accept the confirmed black capture");
+  const resignedSnapshot = lan.snapshot("lan-test", "first");
+  eq(describeRecord(resignedSnapshot).result, "黑方胜 · 红方认输", "archive records a resigning seat");
+  eq(lan.status().ended, false, "taking a resignation snapshot leaves the adapter unchanged");
+  eq(root.scrollWidth <= root.clientWidth, true, "LAN board fits 304 px");
+  eq(searches.length, hostsBefore, "LAN board does not invoke an engine");
+
+  const quiet = ("a3a4 " + "b9c7 b0c2 c7b9 c2b0 ".repeat(3)).trim().split(" ");
+  const checking = ("a3a4 d9e8 a4a5 e8d7 a0a4 f9e8 a4d4 e8f7 d4d7 a6a5 d7d8 i6i5 " +
+    "d8e8 e9d9 e8d8 d9e9 ".repeat(3)).trim().split(" ");
+  for (const [moves, ending, rejected] of [[quiet, "和棋 · 四次重复", "a6a5"], [checking, "黑方胜 · 单方长将", "d8e8"]]) {
+    let expected;
+    for (let pass = 0; pass < 2; pass++) {
+      lan.reset();
+      eq(lan.snapshot("lan-test"), initial, "reset restores the standard opening");
+      moves.forEach((action, index) => eq(lan.apply(index % 2 ? "second" : "first", action), true, "replay " + action));
+      eq(lan.status().text, ending, "apply retains the repetition verdict");
+      eq(lan.status().ended, true, "terminal verdict freezes the LAN match");
+      const snapshot = lan.snapshot("lan-test");
+      eq(describeRecord(snapshot).result, ending, "terminal verdict restores in the library");
+      if (expected) eq(snapshot, expected, "reset and replay reproduce the snapshot byte for byte");
+      expected = snapshot;
+      eq(lan.apply(moves.length % 2 ? "second" : "first", rejected), false, "reject a move after terminal");
+    }
+    renderLan(moves.length % 2 ? "second" : "first", true);
+    eq(get(".xq-lan-board").querySelectorAll(".xq-point:disabled").length, 90, "terminal board disables every point");
+  }
+  const closeLanReplay = mountReplay(root, resignedSnapshot);
+  eq(status(), "红方行棋", "resignation archive can be replayed from the opening");
+  seek("last").click();
+  eq(status(), "黑方胜 · 红方认输", "resignation shows at the last frame");
+  eq(get("[data-xq-branch]").disabled, true, "a resigned archive's last frame is terminal");
+  closeLanReplay();
 
   result.dataset.result = "pass";
 } catch (error) {

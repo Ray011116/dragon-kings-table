@@ -4,7 +4,7 @@ export interface Piece { side: Side; kind: Kind }
 export interface Position { board: (Piece | null)[]; turn: Side }
 export type Move = readonly [from: number, to: number];
 export type Result =
-  | { reason: "mate" | "stalemate" | "perpetual"; winner: Side }
+  | { reason: "mate" | "stalemate" | "perpetual" | "resignation"; winner: Side }
   | { reason: "repetition"; winner: null };
 
 export const nameOf: Record<Side, Record<Kind, string>> = {
@@ -135,14 +135,14 @@ export class XiangqiGame {
   private readonly seen = new Map<string, { first: number; count: number }>();
   result: Result | null;
   private readonly start: Position;
-  constructor(public position = opening()) {
+  constructor(public position = opening(), private readonly lanId?: string) {
     this.start = position;
     this.result = boardResult(position);
     this.seen.set(positionKey(position), { first: 0, count: 1 });
   }
 
   fork(): XiangqiGame {
-    const copy = new XiangqiGame(this.start);
+    const copy = new XiangqiGame(this.start, this.lanId);
     copy.position = this.position;
     copy.result = this.result;
     for (const ply of this.history) copy.history.push(ply);
@@ -153,7 +153,7 @@ export class XiangqiGame {
 
   withoutLastMove(): XiangqiGame | null {
     if (!this.history.length) return null;
-    const previous = new XiangqiGame(this.start);
+    const previous = new XiangqiGame(this.start, this.lanId);
     // Replay the retained plies to rebuild the first occurrence and check history.
     for (const { move } of this.history.slice(0, -1)) previous.play(...move);
     return previous;
@@ -181,19 +181,26 @@ export class XiangqiGame {
     return true;
   }
 
-  serialize(): string {
-    return JSON.stringify({ version: 1, moves: this.history.map(ply => ply.move) });
+  serialize(lan?: { id: string; resigned?: Side }): string {
+    const resigned = this.result?.reason === "resignation" ? opposing(this.result.winner) :
+      this.result === null ? lan?.resigned : undefined;
+    return JSON.stringify({ version: 1, moves: this.history.map(ply => ply.move), lanId: lan?.id ?? this.lanId, resigned });
   }
 }
 
-// The move list is the sole persisted authority. Replay also rebuilds repetition evidence.
+// Replay rebuilds natural results and repetition evidence before checking an optional resignation.
 export function restore(raw: string): XiangqiGame | null {
   try {
     const data = JSON.parse(raw);
     if (data?.version !== 1 || !Array.isArray(data.moves)) return null;
-    const game = new XiangqiGame();
+    if (data.lanId !== undefined && typeof data.lanId !== "string") return null;
+    const game = new XiangqiGame(undefined, data.lanId);
     for (const move of data.moves) {
       if (!Array.isArray(move) || move.length !== 2 || !game.play(move[0], move[1])) return null;
+    }
+    if (data.resigned !== undefined) {
+      if (game.result || (data.resigned !== "red" && data.resigned !== "black")) return null;
+      game.result = { reason: "resignation", winner: opposing(data.resigned) };
     }
     return game;
   } catch {

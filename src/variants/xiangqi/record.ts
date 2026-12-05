@@ -1,4 +1,4 @@
-import { XiangqiGame, afterLegalMove, opening, restore, type Move, type Result, type Side } from "./rules";
+import { XiangqiGame, afterLegalMove, opening, opposing, restore, type Move, type Result, type Side } from "./rules";
 
 export const importLabel = "ICCS 坐标步";
 export const sideText = (side: Side) => side === "red" ? "红方" : "黑方";
@@ -9,6 +9,7 @@ export function resultText(result: Result | null): string {
     case "mate": return sideText(result.winner) + "胜 · 将死";
     case "stalemate": return sideText(result.winner) + "胜 · 困毙";
     case "perpetual": return sideText(result.winner) + "胜 · 单方长将";
+    case "resignation": return sideText(result.winner) + "胜 · " + sideText(opposing(result.winner)) + "认输";
     default: return "未结束";
   }
 }

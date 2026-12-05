@@ -47,6 +47,8 @@
   justify-self: center; padding: 4px 5px; border: 1px solid #876344; border-radius: 7px;
   background: #392a1e; box-shadow: 0 8px 24px #130b063d;
 }
+.xq-table.xq-lan-board .xq-frame { margin-inline: auto; }
+.xq-table.xq-lan-board .xq-point:disabled { cursor: default; }
 .xq-table .xq-files { display: grid; grid-template-columns: repeat(9, 1fr); text-align: center; color: #e0bd8d; font: 12px/1.55 var(--xq-serif); }
 .xq-table .xq-board {
   position: relative; aspect-ratio: 9 / 10; container-type: inline-size; isolation: isolate;
