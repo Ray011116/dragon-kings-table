@@ -1,5 +1,11 @@
 # Android 验证交接
 
+## 1.1.0 四引擎 Release 安装验证
+
+正常应用 ID `com.ray011116.dragon_kings_table`，版本号 1.1.0，版本代码 1001000，启动器名称「竜王の卓」。用 `scripts/package-android-engine.ps1 -Release` 同包构建 YaneuraOu、KataGo、Stockfish 和皮卡鱼。签名和 16 KiB 包内对齐静态检查通过。
+
+测试签名制品位于 `src-tauri/target/p7/Dragon-Kings-Table_1.1.0_Android_ARM64_four-engines-release-test-signed.apk`，SHA-256 为 `9e64812cc2b48b7615ea1c9e579b90c2a80a59d14e2502f67d05019005ba4a97`。Android 17 x86_64 模拟器以 ARM64 转译安装新版 Release，覆盖同签名的 1.1.0 Debug，保留默认围棋桌和局域网授权，并实际创建与关闭了围棋房间。Windows 与 Android 模拟器的四桌对弈回归使用标准 Debug 包。实体设备之间的 mDNS 短码发现、四个原生引擎和实体 16 KiB 页环境待相应设备验收。 [四桌联机测试](roadmap/p2p-multiplayer.md#验收记录)
+
 ## 2026-12-05 首版收尾模拟器回归
 
 Android 17 x86_64 模拟器以 ARM64 转译运行 `7120c08` 的标准隔离 Debug 包，应用 ID 为 `com.ray011116.dragon_kings_table.rollingqa`。断网验证将棋关键手手动和人机复练、报告与正谱保留、银冠拆围，以及围棋终局数子。国际象棋、中国象棋和日麻的离线练习同时回归。实体手机与 macOS 本轮留待统一验收。
