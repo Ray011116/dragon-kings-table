@@ -1,10 +1,28 @@
 # Android 验证交接
 
+## 1.1.0 四桌局域网真机验收
+
+2026-12-05，以荣耀 PNM-AN10（Android 17、API 37、ARM64、4 KiB 页）和 Windows 11 的 1.1.0 已安装版在同一 Wi-Fi 实测。手机通过系统弹窗允许局域网访问。将棋、围棋、国际象棋和中国象棋均分别由电脑、手机建房，另一端只输短码发现房间，双方确认连接验证码后开局。
+
+每桌两个方向均实际落子、同意悔棋并重下该手。用 USB 控制手机关闭 Wi-Fi，确认两端显示等待，再恢复 Wi-Fi。双方回到同一局和同一手数，可以继续落子；认输后两端都能打开本机棋谱。结束后确认手机 Wi-Fi 已恢复。
+
+真机使用 `a1fb348` 的隔离标准 Debug 包，应用 ID `com.ray011116.dragon_kings_table.lanphoneqa`，保留了正常应用和已有棋谱。APK 位于 `src-tauri/target/p7/Dragon-Kings-Table_1.1.0_Android_ARM64_lanphoneqa-a1fb348-debug.apk`，SHA-256 为 `8f3c8e5f3b0930b5b8207f1cbb2c4c779a52bcf1dc5880b77ccac5735d2ec33d`。本轮验证同一 Wi-Fi 下的短时断开与恢复。手机热点和更换网络地址的场景留待另测。
+
+复验时准备已安装的 Windows EXE 路径 `$exe`、ADB 路径 `$adb` 和 USB 真机序列号 `$serial`。脚本会短暂断开并恢复所选手机的 Wi-Fi。
+
+```powershell
+$env:DKT_LAN_SMOKE_PHYSICAL = '1'
+$env:DKT_LAN_SMOKE_ANDROID_HOST = '0'
+pnpm exec tsx scripts/lan-friends-smoke.ts $exe $adb $serial com.ray011116.dragon_kings_table.lanphoneqa
+$env:DKT_LAN_SMOKE_ANDROID_HOST = '1'
+pnpm exec tsx scripts/lan-friends-smoke.ts $exe $adb $serial com.ray011116.dragon_kings_table.lanphoneqa
+```
+
 ## 1.1.0 四引擎 Release 安装验证
 
 正常应用 ID `com.ray011116.dragon_kings_table`，版本号 1.1.0，版本代码 1001000，启动器名称「竜王の卓」。用 `scripts/package-android-engine.ps1 -Release` 同包构建 YaneuraOu、KataGo、Stockfish 和皮卡鱼。签名和 16 KiB 包内对齐静态检查通过。
 
-测试签名制品位于 `src-tauri/target/p7/Dragon-Kings-Table_1.1.0_Android_ARM64_four-engines-release-test-signed.apk`，SHA-256 为 `9e64812cc2b48b7615ea1c9e579b90c2a80a59d14e2502f67d05019005ba4a97`。Android 17 x86_64 模拟器以 ARM64 转译安装新版 Release，覆盖同签名的 1.1.0 Debug，保留默认围棋桌和局域网授权，并实际创建与关闭了围棋房间。Windows 与 Android 模拟器的四桌对弈回归使用标准 Debug 包。实体设备之间的 mDNS 短码发现、四个原生引擎和实体 16 KiB 页环境待相应设备验收。 [四桌联机测试](roadmap/p2p-multiplayer.md#验收记录)
+测试签名制品位于 `src-tauri/target/p7/Dragon-Kings-Table_1.1.0_Android_ARM64_four-engines-release-test-signed.apk`，SHA-256 为 `9e64812cc2b48b7615ea1c9e579b90c2a80a59d14e2502f67d05019005ba4a97`。Android 17 x86_64 模拟器以 ARM64 转译安装新版 Release，覆盖同签名的 1.1.0 Debug，保留默认围棋桌和局域网授权，并实际创建与关闭了围棋房间。Windows 与 Android 模拟器的四桌对弈回归使用标准 Debug 包。此 Release 包的真机覆盖升级和实体 16 KiB 页验收待执行。 [四桌联机测试](roadmap/p2p-multiplayer.md#验收记录)
 
 ## 2026-12-05 首版收尾模拟器回归
 

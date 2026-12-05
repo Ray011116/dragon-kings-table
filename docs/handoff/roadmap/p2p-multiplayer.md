@@ -18,7 +18,8 @@
 ## 验收记录
 
 - Windows 11 x64 的两个独立 WebView2 原生进程用 mDNS 短码发现逐桌连接。四桌均完成真实走棋、双方确认悔棋、认输及双方本机归档。国际象棋另通过本机 TCP 中转断开现有连接后重连，核对局面和进度保留并继续结算。
-- Windows 与 Android 17 x86_64 模拟器用 ARM64 标准 APK 逐桌验证。系统实际弹出局域网权限，授权后用模拟器通往所在电脑的私网地址进行直连。四桌均通过本机归档。实体手机的同网 mDNS 和热点发现留待验收。
+- Windows 与 Android 17 x86_64 模拟器用 ARM64 标准 APK 逐桌验证。系统实际弹出局域网权限，授权后用模拟器通往所在电脑的私网地址进行直连。四桌均通过本机归档。
+- Windows 已安装版与 Android 17 真机用同一 Wi-Fi 实测。四桌由两端分别建房，短码发现、确认验证码、走棋、同意悔棋和认输归档均通过。手机 Wi-Fi 恢复后，两端自动回到断网前的进度并继续落子。热点场景留待另验。 [Android 真机验收](../android.md#110-四桌局域网真机验收)
 - 复验使用 `pnpm exec tsx scripts/lan-friends-smoke.ts <Windows EXE>`。跨模拟器加上 ADB 路径、模拟器序列号和已安装的标准包应用 ID。Windows 断线专项设置 `DKT_LAN_SMOKE_DESK=chess` 和 `DKT_LAN_SMOKE_RECONNECT=1` 后运行同一脚本。 [Rust 传输与复验](lan-transport.md)
 
 ## 异地对战
