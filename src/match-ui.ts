@@ -27,13 +27,16 @@ export function movePanelHTML(title: string, body: string, expanded: boolean): s
     <div id="move-panel-content" class="move-panel-content"${expanded ? " data-expanded" : ""}>${body}</div></section>`;
 }
 
+function difficultyOptionsHTML(): string {
+  return `<option value="easy">${levels.easy}</option><option value="normal" selected>${levels.normal}</option>
+    <option value="hard">${levels.hard}</option>`;
+}
+
 function gameOptionsHTML(mode: Mode, human: Color = BLACK): string {
   return `${mode === "cpu" ? `<label class="field">执棋<select name="human">
       <option value="${BLACK}"${human === BLACK ? " selected" : ""}>先手</option>
       <option value="${WHITE}"${human === WHITE ? " selected" : ""}>后手</option></select></label>
-      <label class="field">CPU 难度<select name="level">
-      <option value="easy">${levels.easy}</option><option value="normal" selected>${levels.normal}</option>
-      <option value="hard">${levels.hard}</option></select></label>` : ""}
+      <label class="field">CPU 难度<select name="level">${difficultyOptionsHTML()}</select></label>` : ""}
     <label class="field">计时<select name="timed">
     <option value="no">不限时</option><option value="yes">每方 10 分钟＋30 秒读秒</option></select></label>`;
 }
@@ -59,6 +62,25 @@ export function reviewContinueHTML(turn: Color, hasActive: boolean): string {
   return title + `<p>${sideName(turn)}待走。续弈保留此前着法，计时重新开始。悔棋最远退到续弈起点。</p>
     <form id="review-continue-form">${gameOptionsHTML("cpu", turn)}
     <div class="actions">${cancel}<button class="button primary" type="submit">开始对局</button></div></form>`;
+}
+
+export function reviewPracticeHTML(ply: number, canStartBefore: boolean, canStartAfter: boolean, hasActiveCpu: boolean): string {
+  return `<h2 id="choice-title">复练第 ${ply} 手</h2>
+    <form id="review-practice-form" data-ply="${ply}">
+      <label class="field">起点<select name="start">
+        <option value="before"${canStartBefore ? "" : " disabled"}>落子前 · 找更好的走法</option>
+        <option value="after"${canStartAfter ? "" : " disabled"}>落子后 · 练防守或兑现优势</option>
+      </select></label>
+      <label class="field">对弈方式<select name="opponent">
+        <option value="manual">双方手动试走</option>
+        <option value="black"${hasActiveCpu ? " disabled" : ""}>我执先手，CPU 执后手</option>
+        <option value="white"${hasActiveCpu ? " disabled" : ""}>我执后手，CPU 执先手</option>
+      </select></label>
+      ${hasActiveCpu ? "<p>已有一局未完的人机对弈。结束该局后可选 CPU。</p>" :
+        `<label class="field" data-practice-difficulty hidden>CPU 难度<select name="level">${difficultyOptionsHTML()}</select></label>`}
+      <div class="actions">${button("cancel-choice", "取消")}
+        <button class="button primary" type="submit">开始复练</button></div>
+    </form>`;
 }
 
 interface MatchView {

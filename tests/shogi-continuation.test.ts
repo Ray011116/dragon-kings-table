@@ -45,6 +45,10 @@ test("continuation from a timed main line preserves fourfold repetition and star
   assert.equal(play(play(legacy, repetitions[10]!), repetitions[11]!).result, undefined);
   assert.equal(createContinuationGame(options, final.initial, final.moves), undefined);
   assert.equal(new Replay(final, true).canContinue, false);
+  const completedReplay = new Replay(final, true);
+  assert.equal(completedReplay.canContinueFromOriginal(repetitions.length), false);
+  assert.equal(completedReplay.startVariationFromOriginal(repetitions.length), false);
+  assert.equal(completedReplay.canContinueFromOriginal(repetitions.length - 1), true);
   assert.equal(createContinuationGame(options, final.initial, [{ usi: "5a5b" }]), undefined);
 
   const backup = (saved: Game) => JSON.stringify({ format: "dragon-kings-table.archive", version: 1, games: [saved], progress: [] });
@@ -54,6 +58,26 @@ test("continuation from a timed main line preserves fourfold repetition and star
   for (const restored of [importKifu(exportOriginalKifu(new Replay(final))), importCsa(exportOriginalCsa(new Replay(final)))]) {
     assert.deepEqual(restored.moves.map(ply => ply.usi), repetitions);
   }
+});
+
+test("key move practice branches from the main line and keeps the browsing cursor and existing trials", () => {
+  let source = createGame({ ...options, mode: "local" });
+  for (const usi of ["7g7f", "3c3d", "2g2f"]) source = play(source, usi);
+  const replay = new Replay(endGame(source, { winner: WHITE, reason: "resign" }, 0), true);
+  replay.startVariation();
+  const earlier = replay.variationId;
+  assert(replay.play("8c8d"));
+  assert(replay.startVariationFromOriginal(1));
+  assert.deepEqual(replay.movesThroughCurrent.map(move => move.usi), ["7g7f"]);
+  assert(replay.play("8c8d"));
+  const practice = replay.variationId;
+  replay.selectLine();
+  assert.equal(replay.index, 3);
+  replay.selectLine(practice);
+  assert.deepEqual(replay.movesThroughCurrent.map(move => move.usi), ["7g7f", "8c8d"]);
+  replay.selectLine(earlier);
+  assert.equal(replay.index, 4);
+  assert.equal(replay.record.moves[1]?.usi, "3c3d");
 });
 
 test("a trial branch carries earlier checks into the continuous-check loss", () => {

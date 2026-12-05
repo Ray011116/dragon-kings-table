@@ -51,7 +51,7 @@ function scoreChart(rows: readonly ReviewGameRow[], total: number, current: numb
   }).join("");
 }
 
-export function replayGameHTML(view: ReviewGameAnalysis, replay: Replay, canContinue: boolean) {
+export function replayGameHTML(view: ReviewGameAnalysis, replay: Replay, canPractice: boolean) {
   const { rows, status, total } = view;
   if (!total) return "";
   const jump = (kind: "jump" | "turning", ply: number, label: string) =>
@@ -60,8 +60,8 @@ export function replayGameHTML(view: ReviewGameAnalysis, replay: Replay, canCont
   const points = reviewTurningPoints(rows);
   const turning = points.length ? `<h3>关键手</h3><ul class="review-game-keys">
     ${points.map(({ ply }) => `<li>${jump("turning", ply, `第 ${ply} 手`)}
-      <button type="button" class="button" data-action="review-game-continue" data-ply="${ply}"
-        aria-label="从第 ${ply} 手前续弈"${canContinue ? "" : " disabled"}>续弈</button></li>`).join("")}</ul>` : "";
+      <button type="button" class="button" data-action="review-game-practice" data-ply="${ply}"
+        aria-label="复练第 ${ply} 手"${canPractice ? "" : " disabled"}>复练</button></li>`).join("")}</ul>` : "";
   const messages = {
     idle: `正谱共 ${total} 手`, running: `正在分析第 ${Math.min(rows.length + 1, total)} 手`,
     paused: "已暂停，可从当前进度继续", failed: "当前手分析失败，可从此处重试", complete: "正谱分析完成",

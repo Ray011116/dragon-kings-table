@@ -173,7 +173,8 @@ export function reviewHTML(replay: Replay, selected: Source | undefined, moves: 
         ${go(first, "首手", index === first, "review-first")}${go(index - 1, "上一步", index === first, "review-prev")}
         ${go(index + 1, "下一步", index === last, "review-next")}${go(last, "末手", index === last, "review-last")}</div>
       <div class="actions">${!trying ? button("review-try", "从此处试走", { primary: true, disabled: !canTry }) : ""}
-        ${trying ? button("review-undo", "撤回试走一手", { disabled: !replay.canUndoVariationMove }) : ""}
+        ${trying ? button("review-undo", "撤回试走一手", { disabled: !replay.canUndoVariationMove }) +
+          button("review-show-original", "返回正谱") : ""}
         ${button("review-continue", "从此局面续弈", { disabled: !canContinue || !replay.canContinue })}
         ${button("review-flip", "翻转棋盘")}${analysis ? button("review-analyze", analysis.enabled ? "停止分析" : "分析当前局面",
           { disabled: gameAnalysis?.status === "running" || (!canTry && !analysis.enabled), pressed: analysis.enabled }) : ""}</div>

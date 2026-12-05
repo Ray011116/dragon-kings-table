@@ -142,16 +142,35 @@ try {
     await click("review-last");
     await click("review-game-turning");
     assert.equal(await currentPly(), 0);
-    await c.click(button("review-game-continue") + '[data-ply="2"]');
+    await click("review-last");
+    const practice = () => c.click(button("review-game-practice") + '[data-ply="2"]');
+    await practice();
+    await click("cancel-choice");
+    assert.equal(await currentPly(), 2);
+    await practice();
+    await c.click('#review-practice-form [type="submit"]');
     assert.equal(await currentPly(), 1);
-    await c.evaluate('document.querySelector("#review-continue-form").requestSubmit()');
+    assert.equal(await c.count(".trial-note"), 1);
+    await click("review-show-original");
+    assert.equal(await currentPly(), 2);
+    await practice();
+    await c.evaluate(`(() => {
+      const form = document.querySelector("#review-practice-form");
+      form.elements.start.value = "after";
+      form.elements.opponent.value = "black";
+      form.requestSubmit();
+    })()`);
     const continued = await wait(async () => (await invoke<string[]>("active_games", {}))
       .map(raw => JSON.parse(raw)).find(game => game.mode === "cpu"), "CPU continuation");
-    assert.equal(continued.continuationStart, 1);
-    assert.deepEqual(continued.moves.map((move: { usi: string }) => move.usi), ["7g7f"]);
+    assert.equal(continued.continuationStart, 2);
+    assert.equal(continued.human, BLACK);
+    assert.deepEqual(continued.moves.map((move: { usi: string }) => move.usi), ["7g7f", "3c3d"]);
     await click("return-to-replay");
     await status("complete");
-    assert.equal(await currentPly(), 1);
+    assert.equal(await currentPly(), 2);
+    await practice();
+    assert.equal(await c.count('#review-practice-form [name="opponent"] option:disabled'), 2);
+    await click("cancel-choice");
   }
 
   await closeWindow(app);

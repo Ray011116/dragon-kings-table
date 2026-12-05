@@ -96,6 +96,18 @@ export class Replay {
     return !matchResult(this.record.initial, this.movesThroughCurrent, this.current.position);
   }
 
+  canContinueFromOriginal(index: number): boolean {
+    const frame = this.original[index];
+    return Boolean(frame && !matchResult(this.record.initial, this.record.moves.slice(0, index), frame.position));
+  }
+
+  startVariationFromOriginal(index: number): boolean {
+    if (!this.canContinueFromOriginal(index)) return false;
+    this.selectLine();
+    this.fork(index, [this.original[index]!], index);
+    return true;
+  }
+
   seek(index: number) {
     if (!Number.isInteger(index)) return;
     const next = Math.max(this.first, Math.min(this.last, index));

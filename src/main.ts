@@ -15,7 +15,7 @@ import {
   type Difficulty, type Game, type GameOptions, type Mode,
 } from "./game";
 import { exportFormats, exportOriginalCsa, exportOriginalKifu, importRecord, type ImportedRecord, type RecordExportFormat } from "./record-io";
-import { confirmHTML, matchHTML, promotionHTML, reviewContinueHTML, setupHTML, type Route } from "./match-ui";
+import { confirmHTML, matchHTML, promotionHTML, reviewContinueHTML, reviewPracticeHTML, setupHTML, type Route } from "./match-ui";
 import { animateMove, captureMoveVisual, cpuReplyGap, waitForCpuReply, type MoveVisual } from "./move-animation";
 import { android, desktopReviewAnalysis, mobile, positionReviewAnalysis } from "./platform";
 import { Replay } from "./replay";
@@ -327,7 +327,7 @@ function draw() {
     if (focusAction?.startsWith("review-")) {
       Array.from(root.querySelectorAll<HTMLButtonElement>("button[data-action]")).find(button =>
         !button.disabled && button.dataset.action === focusAction &&
-        (!["review-seek", "review-game-jump", "review-game-turning", "review-game-continue"].includes(focusAction) || button.dataset.ply === focus?.ply) &&
+        (!["review-seek", "review-game-jump", "review-game-turning", "review-game-practice"].includes(focusAction) || button.dataset.ply === focus?.ply) &&
         (focusAction !== "review-line" || button.dataset.variation === focus?.variation),
       )?.focus({ preventScroll: true });
     }
@@ -1141,10 +1141,10 @@ function confirmFinish(action: string) {
   }
 }
 
-function begin(options: GameOptions, swapFrom?: Game, source?: Replay) {
+function begin(options: GameOptions, swapFrom?: Game, source?: Pick<Game, "initial" | "moves">) {
   if (loading || loadError || pending || active[options.mode]) return;
   const next = source
-    ? createContinuationGame(options, source.record.initial, source.movesThroughCurrent)
+    ? createContinuationGame(options, source.initial, source.moves)
     : swapFrom?.continuationStart
       ? createContinuationGame(options, swapFrom.initial, swapFrom.moves.slice(0, swapFrom.continuationStart))
       : createGame(options, swapFrom?.initial);
@@ -1167,6 +1167,29 @@ root.addEventListener("submit", event => {
     void openImportedRecord(kifuImport.draft);
     return;
   }
+  if (event.target.id === "review-practice-form") {
+    const ply = Number(event.target.dataset.ply);
+    const data = new FormData(event.target);
+    const start = data.get("start");
+    const opponent = data.get("opponent");
+    const index = start === "before" ? ply - 1 : ply;
+    if (!replay || !canContinueReplay() || reviewGame?.rows[ply - 1]?.ply !== ply ||
+        (start !== "before" && start !== "after") || !replay.canContinueFromOriginal(index)) return;
+    if (opponent === "manual") {
+      if (!replay.startVariationFromOriginal(index)) return;
+      dismissChoice();
+      clearSelection();
+      draw();
+      return;
+    }
+    if (active.cpu || (opponent !== "black" && opponent !== "white")) return;
+    const level = data.get("level");
+    resetReviewAnalysis();
+    begin({ mode: "cpu", human: opponent === "white" ? WHITE : BLACK, timed: false,
+      level: level === "easy" || level === "hard" ? level : "normal" },
+    undefined, { initial: replay.record.initial, moves: replay.record.moves.slice(0, index) });
+    return;
+  }
   const fromReplay = event.target.id === "review-continue-form";
   if (fromReplay && (!replay?.canContinue || !canContinueReplay() || active.cpu)) return;
   if (!fromReplay && (event.target.id !== "new-game" || !isMode(route))) return;
@@ -1181,7 +1204,9 @@ root.addEventListener("submit", event => {
     mode, human: data.get("human") === WHITE ? WHITE : BLACK,
     level: level === "easy" || level === "hard" ? level : "normal", timed: data.get("timed") === "yes",
   };
-  begin(options, undefined, fromReplay ? replay : undefined);
+  begin(options, undefined, fromReplay && replay
+    ? { initial: replay.record.initial, moves: replay.movesThroughCurrent }
+    : undefined);
 });
 
 root.addEventListener("input", event => {
@@ -1190,6 +1215,12 @@ root.addEventListener("input", event => {
 
 
 root.addEventListener("change", event => {
+  if (event.target instanceof HTMLSelectElement && event.target.name === "opponent" &&
+      event.target.form?.id === "review-practice-form") {
+    const difficulty = event.target.form.querySelector<HTMLElement>("[data-practice-difficulty]");
+    if (difficulty) difficulty.hidden = event.target.value === "manual";
+    return;
+  }
   if (event.target instanceof HTMLSelectElement && route === "settings" && event.target.hasAttribute("data-preference")) {
     const { name, value } = event.target;
     if (name === "language" && (value === "zh-CN" || value === "ja" || value === "en")) {
@@ -1380,14 +1411,22 @@ root.addEventListener("click", event => {
         root.querySelector<HTMLButtonElement>('[data-action="review-game-start"]')?.focus({ preventScroll: true });
       }
       break;
+    case "review-game-practice": {
+      const ply = Number(button.dataset.ply);
+      if (!replay || !canContinueReplay() || reviewGame?.rows[ply - 1]?.ply !== ply) break;
+      const before = replay.canContinueFromOriginal(ply - 1);
+      const after = replay.canContinueFromOriginal(ply);
+      if (!before && !after) break;
+      if (reviewGame.pause()) draw();
+      showChoice(reviewPracticeHTML(ply, before, after, Boolean(active.cpu)));
+      break;
+    }
     case "review-game-turning":
-    case "review-game-continue":
     case "review-game-jump": {
       const ply = Number(button.dataset.ply);
       if (replay && reviewGame?.rows[ply - 1]?.ply === ply) {
         replay.selectLine();
         seekReplay(ply - 1);
-        if (action === "review-game-continue") openReplayContinue();
       }
       break;
     }
@@ -1428,6 +1467,11 @@ root.addEventListener("click", event => {
       break;
     case "review-try":
       replay?.startVariation();
+      clearSelection();
+      draw();
+      break;
+    case "review-show-original":
+      replay?.selectLine();
       clearSelection();
       draw();
       break;
