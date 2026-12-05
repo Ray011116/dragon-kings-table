@@ -5,6 +5,7 @@ mod chess_review;
 mod daily;
 mod daily_game;
 mod games;
+mod lan;
 mod lan_access;
 pub mod p0;
 mod record_file;
@@ -33,6 +34,7 @@ pub fn run_with_data(ui_check: Option<std::path::PathBuf>, test_data: Option<std
         .manage(p0::UiCheck(ui_check))
         .manage(games::TestData(test_data))
         .manage(cpu.clone())
+        .manage(lan::Lan::default())
         .setup(move |app| {
             if hidden {
                 use tauri::Manager;
@@ -69,6 +71,9 @@ pub fn run_with_data(ui_check: Option<std::path::PathBuf>, test_data: Option<std
             archive::export_archive,
             archive::preview_archive,
             archive::import_archive,
+            lan::lan_start,
+            lan::lan_send,
+            lan::lan_stop,
             chess_review::chess_stockfish_available,
             chess_review::chess_review_search,
             table_analysis::go_katago_available,

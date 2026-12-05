@@ -23,6 +23,11 @@ reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-
 rusqlite = { version = "0.43", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+if-addrs = "0.15"
+mdns-sd = "0.22.1"
+rand = "0.10"
+snow = { version = "0.10.3", default-features = false, features = ["std", "use-blake2", "use-chacha20poly1305", "use-curve25519", "use-getrandom"] }
+tokio = { version = "1", features = ["net", "io-util", "sync", "time", "macros", "rt-multi-thread"] }
 tauri-plugin-clipboard-manager = "2.5.0"
 tauri-plugin-dialog = "2.9.0"
 tauri-plugin-fs = "2.8.0"
