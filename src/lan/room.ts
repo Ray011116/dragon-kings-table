@@ -93,6 +93,12 @@ export class LanRoom {
     this.show("请先离开当前房间，再切换到其他页面。");
   }
 
+  back(): boolean {
+    if (!this.inRoom || this.saved === "writing") return this.inRoom;
+    this.handle(this.confirm ? "cancel-confirm" : "leave");
+    return true;
+  }
+
   unmount() {
     this.root = undefined;
     this.changeDesk = undefined;

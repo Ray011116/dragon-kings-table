@@ -724,6 +724,7 @@ function goBack(): boolean {
     return true;
   }
   if (table?.back()) return true;
+  if (route === "lan" && lanRoom.back()) return true;
   if (replay?.variationId !== undefined) {
     root.querySelector<HTMLButtonElement>('[data-action="review-line"][data-variation=""]')?.click();
     return true;
