@@ -1,6 +1,6 @@
 use tauri::AppHandle;
 
-#[cfg(mobile)]
+#[cfg(target_os = "android")]
 mod mobile {
     use tauri::{plugin::{Builder, PluginHandle, TauriPlugin}, AppHandle, Manager, Runtime};
 

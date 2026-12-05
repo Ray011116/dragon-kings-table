@@ -107,8 +107,8 @@ for (const sample of cases) {
     await action(g, "resign");
     await action(g, "confirm-resign");
     await revision(h, 6);
-    await shownText(h, ".lan-match aside", /认输.*已保存到棋谱/s, sample.desk + " host sees result and saved record");
-    await shownText(g, ".lan-match aside", /认输.*已保存到棋谱/s, sample.desk + " guest sees result and saved record");
+    await shownText(h, ".lan-match > aside", /认输.*已保存到棋谱/s, sample.desk + " host sees result and saved record");
+    await shownText(g, ".lan-match > aside", /认输.*已保存到棋谱/s, sample.desk + " guest sees result and saved record");
     await action(g, "leave");
     await action(h, "leave");
     console.log(`PASS ${sample.desk} ${adb ? "Windows to Android emulator" : "Windows to Windows via room discovery"} pairing, two legal moves, undo, resignation and both archives`);

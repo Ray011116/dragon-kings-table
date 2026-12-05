@@ -405,7 +405,7 @@ export class LanRoom {
     }
     matchView.dataset.side = perspective;
     matchView.dataset.revision = String(match.revision);
-    matchView.querySelector("aside")!.innerHTML = `
+    matchView.querySelector(":scope > aside")!.innerHTML = `
       <p>你执${seats[perspective]} · ${this.live ? "已连接" : this.peerLeft ? "对方已离开" : "等待重连"}</p>
       <h2>${escapeHTML(title)}</h2>${feedback}${prompt}
       <div class="actions">${ended ? "" : undo + button("resign", "认输", !interactive)}
