@@ -155,6 +155,20 @@ async function verifyOfflinePractice() {
     await expectText(feedback, /三口气/);
   });
 
+  await check("Go endgame scoring marks a group and applies komi after both confirmations", async () => {
+    await tap('[data-go-cmd="next-lesson"]');
+    await tap('[data-go-lesson-board] [data-go-point="70"]');
+    assert.equal(await count("[data-go-lesson-board] .go-dead"), 0);
+    await tap('[data-go-cmd="retry-lesson"]');
+    await tap('[data-go-lesson-board] [data-go-point="1"]');
+    assert.equal(await count("[data-go-lesson-board] .go-dead"), 2);
+    await tap('[data-go-cmd="confirm-white-lesson"]');
+    await expectText(".go-count caption", /数子预览/);
+    await tap('[data-go-cmd="confirm-black-lesson"]');
+    await expectText(".go-count caption", /数子结果/);
+    await expectText("[data-go-lesson-score]", /白方胜 1\.75 子/);
+  });
+
   await check("Chess rules and tactics, hint, answer, retry and promotion", async () => {
     for (const [route, content] of [["variant-rules",chessRules], ["variant-practice",exercises]] as const) {
       await open("chess", route);

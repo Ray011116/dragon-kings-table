@@ -1,5 +1,11 @@
 # Android 验证交接
 
+## 2026-12-05 首版收尾模拟器回归
+
+Android 17 x86_64 模拟器以 ARM64 转译运行 `7120c08` 的标准隔离 Debug 包，应用 ID 为 `com.ray011116.dragon_kings_table.rollingqa`。断网验证将棋关键手手动和人机复练、报告与正谱保留、银冠拆围，以及围棋终局数子。国际象棋、中国象棋和日麻的离线练习同时回归。实体手机与 macOS 本轮留待统一验收。
+
+APK 位于 `src-tauri/target/p7/Dragon-Kings-Table_Android_ARM64_rollingqa-7120c08-debug.apk`，SHA-256 为 `47805fdb6620ce1b2052e0e986e2c4b0d2a440b01c6e96bc47b80b471a1407cb`。用 `scripts/shogi-game-analysis-android-smoke.ts` 和 `scripts/android-practice-smoke.ts` 复验。
+
 ## 2026-12-05 四引擎真机回归
 
 荣耀 PNM-AN10，Android 17、ARM64、4 KiB 页，原生 WebView 竖屏视口为 360 × 806。使用提交 `241e3f3` 构建独立 Debug 包 `com.ray011116.dragon_kings_table.dec05qa`，应用名为「竜王の卓」。签名已核对。正常安装的应用 ID 和存档均未写入。

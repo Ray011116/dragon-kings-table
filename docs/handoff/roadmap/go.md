@@ -205,6 +205,8 @@ pnpm exec tsx tests/variant-go-lessons.ui.ts src-tauri/target/debug/dragon-kings
 
 样例用实战的 `applyAction`、`score` 与计分表。若恢复对弈，黑方可在 A9 合法提掉左上两颗白子。计分时黑方有 5 活子和 3 围空，白方有 3 活子和 1 围空，69 公点双方各得 34.5 子，提过的棋子不另加分。黑方从本方扣 3¾ 子并给白方加 3¾ 子，贴后分别是 38.75 和 42.25 子。白方超过归本数 40.5，胜 1.75 子。普通 19 路对局与旧小盘续局和棋谱仍使用现有规则，练习本身只存在教学界面内存中。
 
+2026-12-05，Windows WebView2 和 Android 模拟器均断网通过标记整串、误标重试、双方确认和白胜 1.75 子。两个平台在回归中分别用黑方、白方先确认。Windows 另核对旧 13 路续局和同桌 SQLite 棋谱保留。
+
 ```powershell
 $env:GO_ANDROID_BROWSER = 'C:/Program Files/Google/Chrome/Application/chrome.exe'
 $goChecks = Get-ChildItem tests -Filter 'variant-go*.test.ts' | ForEach-Object FullName
