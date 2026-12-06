@@ -8,9 +8,10 @@ When switching to a Mac, start with the [macOS handoff](docs/handoff/macos.md).
 ## Versions
 
 - **1.0.0** marks the first feature-complete five-table edition, corresponding to the source milestone `f54d1f0`.
+- **1.1.1** restores Shogi daily puzzles and the public game draw after the source site moved.
 - **1.1.0** adds local-network matches between friends in shogi, Go, chess and xiangqi.
 
-The Windows x64 installer, signed Android ARM64 APK, corresponding engine source and checksums are available in [GitHub Release v1.1.0](https://github.com/Ray011116/dragon-kings-table/releases/tag/v1.1.0).
+The Windows x64 installer, signed Android ARM64 APK, corresponding engine source and checksums are available in [GitHub Release v1.1.1](https://github.com/Ray011116/dragon-kings-table/releases/tag/v1.1.1).
 
 Open **好友联机** from the selected table. One player creates a room and shares its code. The other enters the code from any of the four tables, and both compare the verification code before starting. Room codes begin with S for shogi, G for Go, C for chess or X for xiangqi. Use the same local network. If room discovery is blocked, enter the host address shown in the lobby alongside the code.
 
@@ -30,7 +31,7 @@ Use the table name in the desktop sidebar or the phone’s top bar to switch gam
 
 Shogi, Go, chess and xiangqi offer single-move undo in local and CPU play. If undo returns to the computer's turn, resume explicitly. Each of the four tables offers CPU difficulty settings.
 
-Shogi's **今日一局** draws from ShogiGame's public directory when you click, with one successful draw per device per local day. The previous selection stays visible until the next successful draw. Open the game on ShogiGame to export its KIF or CSA file for local replay. [Public game directory](https://shogigame.org/collections)
+Shogi's **今日一局** draws from ShogiGame's public directory when you click, with one successful draw per device per local day. The previous selection stays visible until the next successful draw. Open the game on ShogiGame to export its KIF or CSA file for local replay. [Public game directory](https://shogi.numberplace20.com/collections)
 
 Use **保存本局棋谱** for an in-progress snapshot and **本桌棋谱** to replay local records. Completed games are archived automatically. The library accepts PGN or FEN for chess, a documented SGF mainline subset for Go, and ICCS moves with optional turn numbers and line comments for xiangqi. Saved chess and xiangqi games can be exported as PGN and ICCS files. Riichi replays show the human player's information at each decision. Shogi, Go, chess and xiangqi let you choose either side against a computer from a replay position. In Go, you can also choose a side after previewing a KataGo variation. [Library and review handoff](docs/handoff/roadmap/library-and-review.md)
 
@@ -56,7 +57,7 @@ An in-place upgrade on an ARM64 Android phone preserved existing history, cached
 
 Shogi practice includes 30 original tsume puzzles, five CPU endgame positions, four interactive rules lessons, and fifteen lessons on tactics, castles, openings, and middlegame decisions. The lesson list groups topics and resumes the last unfinished lesson on the device. Tsume practice verifies forced mates, offers hints and a move-by-move answer, and accepts valid alternative solutions. The app saves completion locally and upgrades existing match archives in place. [Shogi curriculum](docs/handoff/roadmap/shogi-curriculum.md)
 
-**每日诘将棋** reads the seven daily puzzles published by shogigame.org, one for each odd mate length from one to thirteen plies. The date follows Japan Time. Downloaded puzzles are grouped newest first and remain playable offline. Missing puzzles can be retried when the network returns. Puzzle data and progress travel with the local backup. [Source](https://shogigame.org/puzzles/daily) · [License notice for previously saved Tanuki puzzles](src/licenses/tanuki-tsume-shogi.txt)
+**每日诘将棋** loads the mate lengths in the day's published set from shogi.numberplace20.com. The date follows Japan Time. Downloaded puzzles are grouped newest first and remain playable offline. Missing puzzles can be retried when the network returns. Puzzle data and progress travel with the local backup. [Source](https://shogi.numberplace20.com/puzzles/daily) · [License notice for previously saved Tanuki puzzles](src/licenses/tanuki-tsume-shogi.txt)
 
 Export an individual game from replay as a UTF-8 `.kifu` file. The export contains the original moves and recorded times. Use **本机档案** on the table screen to export a JSON backup of completed games, unfinished games with their clocks, and practice progress. When opening a backup, review the proposed changes before merging. Existing local records take precedence when the backup has a conflicting game ID or the matching resume slot is already in use. The import skips records already on the device. [KIF format](https://kakinoki.o.oo7.jp/kif_format.html)
 

@@ -1,5 +1,5 @@
 import { boardHTML, escapeHTML, type Source } from "./board-ui";
-import { dailyPuzzleLabels, isPublishedDaily, type DailyChallenge } from "./daily";
+import { dailyPuzzleLabel, isPublishedDaily, type DailyChallenge } from "./daily";
 import { mistakeId } from "./tsume-mistakes";
 import { levels } from "./game";
 import tanukiLicense from "./licenses/tanuki-tsume-shogi.txt?raw";
@@ -13,8 +13,8 @@ import type { Training } from "./training";
 function externalDailySource(challenge: DailyChallenge): string {
   if (isPublishedDaily(challenge)) {
     const id = challenge.puzzle.id.slice("shogigame-".length);
-    const href = "https://shogigame.org/puzzles/" + id + "?d=" + encodeURIComponent(challenge.date);
-    return `<p class="daily-source">题源 <a href="${href}" target="_blank" rel="noopener noreferrer">shogigame.org</a></p>`;
+    const href = "https://shogi.numberplace20.com/puzzles/" + id + "?d=" + encodeURIComponent(challenge.date);
+    return `<p class="daily-source">题源 <a href="${href}" target="_blank" rel="noopener noreferrer">shogi.numberplace20.com</a></p>`;
   }
   if (!/^tanuki-3-\d+$/.test(challenge.puzzle.id)) return "";
   return `<details class="daily-source">
@@ -42,7 +42,7 @@ export function dailyHTML(date: string, challenges: DailyChallenge[] | undefined
       const action = solved ? "已完成 · 查看" : moves.length ? "继续解题" : "开始解题";
       return `<button type="button" class="card training-card" data-action="daily-start" data-date="${label}"
         data-id="${escapeHTML(puzzle.id)}" data-plies="${puzzle.plies}">
-        <strong>${dailyPuzzleLabels[puzzle.plies]}</strong><span>${isPublishedDaily(challenge) ? "" : "此前保存 · "}${action}</span></button>`;
+        <strong>${dailyPuzzleLabel(puzzle.plies)}</strong><span>${isPublishedDaily(challenge) ? "" : "此前保存 · "}${action}</span></button>`;
     }).join("");
     return `<section><h2 class="section-title">${day === date ? "今天 · " : ""}<time datetime="${label}">${label}</time>
       <span>${items.filter(item => item.solved).length} / ${items.length} 已完成</span></h2>
@@ -68,7 +68,7 @@ function listHTML(training: Training, route: TrainingRoute): string {
         return `<h2 class="section-title">${mastered ? "已掌握" : "待复练"} <span>${items.length}</span></h2>` +
           (items.length ? `<div class="cards">${items.map(item => `<button type="button" class="card training-card"
             data-action="mistake-open" data-id="${escapeHTML(mistakeId(item))}">
-            <strong>${escapeHTML(item.puzzle.title)}</strong><span>${dailyPuzzleLabels[item.puzzle.plies]}
+            <strong>${escapeHTML(item.puzzle.title)}</strong><span>${dailyPuzzleLabel(item.puzzle.plies)}
             · ${item.date ? escapeHTML(item.date) + " 每日诘将棋" : "内置题库"}</span></button>`).join("")}</div>`
             : `<p>${mastered ? "独立解出的错题会显示在这里。" : "当前没有待复练的题。答错或查看解答后会自动收录。"}</p>`);
       };
@@ -79,7 +79,7 @@ function listHTML(training: Training, route: TrainingRoute): string {
       '<p class="training-intro">你执先。进攻的每一步都要王手，手数包括守方的应手。其余可用的棋子归守方。</p>' +
       ([1, 3, 5] as const).map(plies => {
         const category = puzzles.filter(item => item.plies === plies);
-        return `<h2 class="section-title">${dailyPuzzleLabels[plies]} <span>${category.filter(item =>
+        return `<h2 class="section-title">${dailyPuzzleLabel(plies)} <span>${category.filter(item =>
           training.completed(item)).length} / ${category.length}</span></h2>
           <div class="cards">${category.map(item => card(training, item, "")).join("")}</div>`;
       }).join("");
@@ -121,7 +121,7 @@ export function trainingHTML(training: Training, route: TrainingRoute | "daily",
   if (current.kind === "tsume") {
     const { answer, attempt } = current;
     instruction = answer ? "解答 · 第 " + answer.index + " / " + (answer.frames.length - 1) + " 手" :
-      dailyPuzzleLabels[current.content.plies] + (attempt ? " · 试走至第 " + current.used + " 手" :
+      dailyPuzzleLabel(current.content.plies) + (attempt ? " · 试走至第 " + current.used + " 手" :
         " · 已走 " + current.used + " / " + current.content.plies + " 手");
     showTargets = training.guide;
     if (showTargets) displayedMoves = targets.filter(move => afterMove(frame.position, move).checked);

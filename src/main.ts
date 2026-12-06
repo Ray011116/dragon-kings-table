@@ -5,7 +5,7 @@ import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { validateArchive, type ArchivePreview } from "./archive-data";
 import { openArchiveFile, openRecordFile, saveArchiveFile, saveRecordFile } from "./archive-files";
 import { archiveHTML, fileNoticeHTML, type ArchiveView, type FileNotice } from "./archive-ui";
-import { dailyPlies, isPublishedDaily, publishedDate, type DailyChallenge } from "./daily";
+import { isPublishedDaily, publishedDate, type DailyChallenge } from "./daily";
 import { fetchDailyChallenges } from "./online-daily";
 import { DailyPublicDraw, type PublicGame } from "./daily-public-game";
 import { clockText, escapeHTML, type Source } from "./board-ui";
@@ -104,6 +104,7 @@ const dailyPublicGame = new DailyPublicDraw({
 let dailyPublicDay = "";
 let dailyPublicRollover: number | undefined;
 const training = new Training(root, draw, () => ++request);
+let completeDailyDate: string | undefined;
 let dailyView: { date: string; controller: AbortController; challenges?: DailyChallenge[]; error: string } | undefined;
 
 const isMode = (value: Route): value is Mode => value === "local" || value === "cpu";
@@ -766,21 +767,24 @@ async function loadDaily(date = publishedDate()) {
     if (dailyView !== view) return;
     view.challenges = saved;
     const today = saved.filter(challenge => challenge.date === date && isPublishedDaily(challenge));
-    const missing = dailyPlies.filter(plies => !today.some(challenge => challenge.puzzle.plies === plies));
-    if (missing.length) {
-      const candidates = navigator.onLine
-        ? await fetchDailyChallenges(date, missing, controller.signal).catch(() => [])
-        : [];
+    if (completeDailyDate !== date) {
+      if (!navigator.onLine) throw new Error("当前离线，请联网后重试。");
+      const { challenges: candidates, incomplete } = await fetchDailyChallenges(
+        date, today.map(challenge => challenge.puzzle.plies), controller.signal,
+      );
       if (dailyView !== view) return;
       if (candidates.length) {
         view.challenges = await invoke<DailyChallenge[]>("fill_daily_challenges", { date, candidates });
       }
-      if (candidates.length < missing.length) {
-        view.error = "获取今日题失败，请检查网络后重试。";
-      }
+      if (dailyView !== view) return;
+      if (incomplete) view.error = "今日题有部分暂未取得，可稍后重试。";
+      else completeDailyDate = date;
     }
   } catch (error) {
-    view.error = "无法读取每日题。 " + String(error);
+    if (controller.signal.aborted) return;
+    const reason = error instanceof Error ? error.message : String(error);
+    view.error = reason === "rate-limited" ? "来源暂时限制访问，请稍后重试。" :
+      (view.challenges ? "获取今日题失败。 " : "无法读取每日题。 ") + reason;
   }
   if (dailyView === view) draw();
 }

@@ -187,6 +187,6 @@ test("the panel displays the last source and disables another successful draw", 
   const html = dailyPublicGameHTML(draw);
   assert.match(html, /data-action="daily-public-draw"[^>]* disabled>今日已抽取/);
   assert.match(html, /data-action="daily-public-open"/);
-  assert.match(html, /shogigame\.org · 棋谱 #501/);
+  assert.match(html, /shogi\.numberplace20\.com · 棋谱 #501/);
   assert.match(html, /KIF 或 CSA/);
 });

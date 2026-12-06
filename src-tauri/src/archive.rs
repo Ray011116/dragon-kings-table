@@ -11,6 +11,7 @@ const DAILY_VERSION: u32 = 2;
 const PUBLISHED_DAILY_VERSION: u32 = 3;
 const FULL_DAILY_SET_VERSION: u32 = 4;
 const FAVORITES_VERSION: u32 = 5;
+const VARIABLE_DAILY_LENGTH_VERSION: u32 = 6;
 const MAX_BYTES: usize = 32 * 1024 * 1024;
 
 fn needs_full_daily_set_format(challenge: &Challenge) -> bool {
@@ -88,7 +89,7 @@ fn game_fields(game: &Value) -> Result<(&str, &str, i64, bool), String> {
 fn parse_archive(text: &str) -> Result<Archive, String> {
     if text.len() > MAX_BYTES { return Err("档案超过 32 MiB".into()); }
     let archive: Archive = serde_json::from_str(text).map_err(|_| "文件不是有效的竜王の卓档案")?;
-    if archive.format != FORMAT || !(BASE_VERSION..=FAVORITES_VERSION).contains(&archive.version)
+    if archive.format != FORMAT || !(BASE_VERSION..=VARIABLE_DAILY_LENGTH_VERSION).contains(&archive.version)
         || (archive.version == BASE_VERSION && !archive.daily.is_empty())
         || (archive.version < FAVORITES_VERSION && !archive.favorites.is_empty()) {
         return Err("不支持此档案格式或版本".into());
@@ -119,6 +120,7 @@ fn parse_archive(text: &str) -> Result<Archive, String> {
         let plies = challenge.puzzle.plies;
         if (legacy && (plies > 5 || challenge.published())) ||
             (archive.version < FULL_DAILY_SET_VERSION && needs_full_daily_set_format(challenge)) ||
+            (archive.version < VARIABLE_DAILY_LENGTH_VERSION && plies > 13) ||
             !daily_keys.insert((&challenge.date, if legacy { 0 } else { plies }, challenge.published())) {
             return Err("档案内每日题手数无效或重复".into());
         }
@@ -149,7 +151,9 @@ fn export(conn: &mut Connection) -> Result<String, String> {
     };
     let daily = daily::list(&tx)?;
     let mut dates = HashSet::new();
-    let version = if !favorites.is_empty() {
+    let version = if daily.iter().any(|item| item.puzzle.plies > 13) {
+        VARIABLE_DAILY_LENGTH_VERSION
+    } else if !favorites.is_empty() {
         FAVORITES_VERSION
     } else if daily.iter().any(needs_full_daily_set_format) {
         FULL_DAILY_SET_VERSION

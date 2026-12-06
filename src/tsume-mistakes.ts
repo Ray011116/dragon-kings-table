@@ -1,4 +1,4 @@
-import { dailyPlies, dailyPosition, validateDailySolution } from "./daily";
+import { validDailyPlies, dailyPosition, validateDailySolution } from "./daily";
 import { puzzles, type Tsume } from "./training-content";
 
 export const mistakeStorageKey = "dkt.shogi.tsume-mistakes.v1";
@@ -29,7 +29,7 @@ export function readMistakes(raw: string | null): Mistake[] {
     }
     const { date, puzzle, solution, mastered } = entry;
     if (typeof date !== "string" || typeof puzzle.initial !== "string" ||
-        typeof puzzle.title !== "string" || typeof puzzle.theme !== "string" || !dailyPlies.includes(puzzle.plies) ||
+        typeof puzzle.title !== "string" || typeof puzzle.theme !== "string" || !validDailyPlies(puzzle.plies) ||
         (solution !== undefined && (!Array.isArray(solution) || !solution.every(move => typeof move === "string")))) continue;
     const source = { puzzle, date, solution, moves: [], solved: false };
     try {

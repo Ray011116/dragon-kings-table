@@ -1,5 +1,5 @@
 use crate::{
-    daily::{fetch_source_page, valid_date},
+    daily::{fetch_source_page, valid_date, SOURCE},
     games::{db_error, open, path},
 };
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
@@ -96,7 +96,7 @@ pub(crate) async fn save_daily_public_game(app: AppHandle, game: PublicGame) -> 
 pub(crate) fn open_daily_public_game(app: AppHandle, id: String) -> Result<(), String> {
     if !valid_id(&id) { return Err("公开棋谱编号无效。".into()); }
     app.opener()
-        .open_url(format!("https://shogigame.org/kifu/{id}"), None::<&str>)
+        .open_url(format!("{SOURCE}/kifu/{id}"), None::<&str>)
         .map_err(|_| "无法打开系统浏览器，请稍后重试。".to_string())
 }
 

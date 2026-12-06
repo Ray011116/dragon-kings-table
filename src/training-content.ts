@@ -19,7 +19,7 @@ export interface Content {
 
 export interface Tsume extends Content {
   initial: string;
-  plies: 1 | 3 | 5 | 7 | 9 | 11 | 13;
+  plies: number;
   theme: string;
 }
 

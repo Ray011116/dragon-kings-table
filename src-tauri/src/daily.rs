@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use std::{collections::HashSet, sync::OnceLock, time::Duration};
 use tauri::AppHandle;
 
-const SOURCE: &str = "https://shogigame.org";
+pub(crate) const SOURCE: &str = "https://shogi.numberplace20.com";
 const MAX_PAGE_BYTES: usize = 512 * 1024;
 static SHOGIGAME_HTTP: OnceLock<Result<reqwest::Client, reqwest::Error>> = OnceLock::new();
 
@@ -65,7 +65,8 @@ pub(crate) fn validate(challenge: &Challenge) -> Result<(), String> {
     let puzzle = &challenge.puzzle;
     if !valid_date(&challenge.date) || !valid_practice(&puzzle.id, puzzle.version)
         || puzzle.title.trim().is_empty() || puzzle.title.len() > 256 || puzzle.theme.len() > 1024
-        || puzzle.initial.is_empty() || puzzle.initial.len() > 512 || !matches!(puzzle.plies, 1 | 3 | 5 | 7 | 9 | 11 | 13)
+        || puzzle.initial.is_empty() || puzzle.initial.len() > 512 || puzzle.plies % 2 == 0
+        || (!challenge.published() && puzzle.plies > 13)
         || challenge.moves.len() > usize::from(puzzle.plies) || !challenge.moves.iter().all(|usi| valid_move(usi))
         || (!challenge.solved && challenge.moves.len() % 2 != 0)
         || challenge.published() != challenge.solution.is_some()
@@ -172,16 +173,19 @@ pub(crate) async fn fetch_source_page(path: &str, limit: usize, label: &str) -> 
     let client = SHOGIGAME_HTTP.get_or_init(|| reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
         .retry(reqwest::retry::never())
-        .timeout(Duration::from_secs(8))
+        .timeout(Duration::from_secs(20))
         .user_agent(concat!("Dragon-Kings-Table/", env!("CARGO_PKG_VERSION")))
         .build()).as_ref().map_err(|error| error.to_string())?;
-    let mut response = client.get(format!("{SOURCE}{path}")).send().await.map_err(|_| "无法连接 shogigame.org，请检查网络后重试。".to_string())?;
+    let mut response = client.get(format!("{SOURCE}{path}")).send().await.map_err(|_| "无法连接 shogi.numberplace20.com，请检查网络后重试。".to_string())?;
     if response.status() == reqwest::StatusCode::TOO_MANY_REQUESTS { return Err("rate-limited".into()); }
+    if response.status().is_redirection() {
+        return Err(format!("{label}来源地址已变更（HTTP {}）。", response.status().as_u16()));
+    }
     if !response.status().is_success() {
         return Err(format!("{label}来源返回 HTTP {}。", response.status().as_u16()));
     }
     let mut body = Vec::new();
-    while let Some(chunk) = response.chunk().await.map_err(|_| "读取 shogigame.org 失败，请检查网络后重试。".to_string())? {
+    while let Some(chunk) = response.chunk().await.map_err(|_| "读取 shogi.numberplace20.com 失败，请检查网络后重试。".to_string())? {
         if body.len() + chunk.len() > limit { return Err(format!("{label}页面超出大小限制。")); }
         body.extend_from_slice(&chunk);
     }

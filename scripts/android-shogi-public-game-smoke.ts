@@ -27,7 +27,7 @@ if (process.argv.includes("--verify-link")) {
     const previous = await saved(app);
     assert(previous, "Draw a game before testing the source link.");
     await app.tap(source);
-    const url = "https://shogigame.org/kifu/" + previous.id;
+    const url = "https://shogi.numberplace20.com/kifu/" + previous.id;
     await wait(() => app.adb("shell", "dumpsys", "activity", "activities").includes(url),
       "system browser receives the drawn game's URL");
     console.log("PASS Android opens the saved game in the system browser");

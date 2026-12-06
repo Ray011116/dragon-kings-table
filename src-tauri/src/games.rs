@@ -7,7 +7,7 @@ use tauri::{AppHandle, Manager};
 #[derive(Default)]
 pub struct TestData(pub Option<PathBuf>);
 
-const SCHEMA_VERSION: i64 = 6;
+const SCHEMA_VERSION: i64 = 7;
 
 pub(crate) fn path(app: &AppHandle) -> Result<PathBuf, String> {
     let test_data = app.state::<TestData>();
@@ -88,8 +88,23 @@ pub(crate) fn open(path: &Path) -> Result<Connection, String> {
             ").map_err(db_error)?;
         }
     }
-    tx.execute_batch("ALTER TABLE shogi_game ADD COLUMN favorite INTEGER NOT NULL DEFAULT 0
-        CHECK (favorite IN (0, 1) AND (favorite = 0 OR finished = 1));").map_err(db_error)?;
+    if version < 6 {
+        tx.execute_batch("ALTER TABLE shogi_game ADD COLUMN favorite INTEGER NOT NULL DEFAULT 0
+            CHECK (favorite IN (0, 1) AND (favorite = 0 OR finished = 1));").map_err(db_error)?;
+    }
+    tx.execute_batch("
+        ALTER TABLE daily_challenge RENAME TO daily_challenge_previous;
+        CREATE TABLE daily_challenge (
+            date TEXT NOT NULL,
+            plies INTEGER NOT NULL CHECK (plies BETWEEN 1 AND 255 AND plies % 2 = 1),
+            published INTEGER NOT NULL CHECK (published IN (0, 1)),
+            snapshot TEXT NOT NULL,
+            PRIMARY KEY (date, plies, published)
+        );
+        INSERT INTO daily_challenge (date, plies, published, snapshot)
+            SELECT date, plies, published, snapshot FROM daily_challenge_previous;
+        DROP TABLE daily_challenge_previous;
+    ").map_err(db_error)?;
     tx.pragma_update(None, "user_version", SCHEMA_VERSION).map_err(db_error)?;
     tx.commit().map_err(db_error)?;
     Ok(conn)

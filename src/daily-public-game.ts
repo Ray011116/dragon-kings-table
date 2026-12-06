@@ -10,7 +10,7 @@ const pageSize = 24;
 const maxDirectoryPages = 4;
 const maxGamesPerCollection = 512 * pageSize;
 const directoryTtl = 6 * 60 * 60 * 1000;
-const sourceChanged = "暂时无法识别 shogigame.org 的公开棋谱目录，请稍后重试。";
+const sourceChanged = "暂时无法识别 shogi.numberplace20.com 的公开棋谱目录，请稍后重试。";
 
 const fail = (): never => { throw new Error(sourceChanged); };
 const collectionPath = /^\/collections\/([a-z0-9-]{1,96})$/;

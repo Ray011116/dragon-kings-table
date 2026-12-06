@@ -3,7 +3,8 @@ import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { validateArchive } from "../src/archive-data";
-import { dailyPlies, dailyPosition, type DailyChallenge } from "../src/daily";
+import { dailyPosition, type DailyChallenge } from "../src/daily";
+import { readDailyLinks } from "../src/online-daily";
 import { findLegalMove } from "../src/game";
 import { closeWindow, connectToApp, openPort, spawnPreview, wait } from "./windows-app-test";
 
@@ -12,17 +13,23 @@ const data = await mkdtemp(join(tmpdir(), "dkt-online-daily-"));
 const port = await openPort();
 let app = spawnPreview(executable, data, port);
 let client: Awaited<ReturnType<typeof connectToApp>>;
-const firstDay = "2026-12-02";
-const nextDay = "2026-12-03";
-const followingDay = "2026-12-04";
+const firstDay = "2026-12-05";
+const nextDay = "2026-12-06";
+const followingDay = "2026-12-07";
 const action = (name: string) => client.click(`[data-action="${name}"]`);
 const dates = () => client.evaluate<string[]>('Array.from(document.querySelectorAll("main h2 time"), date => date.dateTime)');
 const cards = (day: string) => `[data-action="daily-start"][data-date="${day}"]`;
 const games = () => client.evaluate<DailyChallenge[]>('window.__TAURI_INTERNALS__.invoke("list_daily_challenges")');
-const verifySet = (day: string) => wait(async () => {
-  const actual = await client.evaluate<number[]>(`Array.from(document.querySelectorAll(${JSON.stringify(cards(day))}), x => Number(x.dataset.plies))`);
-  return actual.length === dailyPlies.length && actual;
-}, `seven puzzles on ${day}`, 20_000);
+const verifySet = async (day: string, excluded: number[] = []) => {
+  const page = await client.evaluate<string>(`window.__TAURI_INTERNALS__.invoke("fetch_daily_page", {date: ${JSON.stringify(day)}})`);
+  const expected = [...readDailyLinks(page, day).keys()].filter(plies => !excluded.includes(plies)).sort((a, b) => a - b);
+  assert(expected.length > 0);
+  await wait(async () => {
+    const actual = await client.evaluate<number[]>(`Array.from(document.querySelectorAll(${JSON.stringify(cards(day))}), x => Number(x.dataset.plies))`);
+    return JSON.stringify(actual) === JSON.stringify(expected);
+  }, `published set on ${day}`, 50_000);
+  return expected;
+};
 
 async function network(offline: boolean) {
   await client.call("Network.emulateNetworkConditions", {
@@ -63,9 +70,10 @@ try {
 
   await network(false);
   await action("daily-load");
-  assert.deepEqual(await verifySet(firstDay), [...dailyPlies]);
+  // The historical 9-ply line leaves legal refutations under our shogi rules.
+  const firstSet = await verifySet(firstDay, [9]);
   const initial = await games();
-  assert.equal(initial.length, dailyPlies.length);
+  assert.equal(initial.length, firstSet.length);
   assert(initial.every(challenge => challenge.puzzle.id.startsWith("shogigame-")));
   const one = initial.find(challenge => challenge.puzzle.plies === 1)!;
   await client.click(cards(firstDay) + '[data-plies="1"]');
@@ -75,17 +83,18 @@ try {
 
   await client.evaluate("window.testDay += 86400000");
   await action("training-back");
-  assert.deepEqual(await verifySet(nextDay), [...dailyPlies]);
+  const nextSet = await verifySet(nextDay);
+  assert(nextSet.includes(15));
   assert.deepEqual(await dates(), [nextDay, firstDay]);
   const records = await games();
-  assert.equal(records.length, 2 * dailyPlies.length);
-  assert.equal(new Set(records.map(challenge => challenge.puzzle.id)).size, records.length);
+  assert.equal(records.length, firstSet.length + nextSet.length);
+  assert.equal(new Set(records.map(challenge => [challenge.date, challenge.puzzle.id].join("/"))).size, records.length);
 
-  await client.click(cards(nextDay) + '[data-plies="13"]');
-  await wait(async () => (await client.text(".daily-source a")) === "shogigame.org", "source attribution");
-  const thirteen = () => games().then(items => items.find(item => item.date === nextDay && item.puzzle.plies === 13)!);
-  await playSource(await thirteen());
-  await wait(async () => (await thirteen()).moves.length === 2, "thirteen-ply progress");
+  await client.click(cards(nextDay) + '[data-plies="15"]');
+  await wait(async () => (await client.text(".daily-source a")) === "shogi.numberplace20.com", "source attribution");
+  const fifteen = () => games().then(items => items.find(item => item.date === nextDay && item.puzzle.plies === 15)!);
+  await playSource(await fifteen());
+  await wait(async () => (await fifteen()).moves.length === 2, "fifteen-ply progress");
   await client.evaluate("window.testDay += 86400000");
   assert.equal(await client.text("main time"), nextDay);
   client.ws.close();
@@ -97,18 +106,18 @@ try {
   await wait(() => client.count('[data-action="daily-load"]'), "retry for the next uncached date");
   assert.equal(await client.count(cards(followingDay)), 0);
   assert.deepEqual(await dates(), [nextDay, firstDay]);
-  await client.click(cards(nextDay) + '[data-plies="13"]');
-  await wait(async () => (await client.text(".training-detail h2"))?.includes("已走 2 / 13"), "offline continuation");
-  for (let count = 2; count < 13;) {
-    await playSource(await thirteen());
-    count = Math.min(count + 2, 13);
+  await client.click(cards(nextDay) + '[data-plies="15"]');
+  await wait(async () => (await client.text(".training-detail h2"))?.includes("已走 2 / 15"), "offline continuation");
+  for (let count = 2; count < 15;) {
+    await playSource(await fifteen());
+    count = Math.min(count + 2, 15);
     const expected = count;
-    await wait(async () => (await thirteen()).moves.length === expected, `saved ${expected} plies`);
+    await wait(async () => (await fifteen()).moves.length === expected, `saved ${expected} plies`);
   }
-  assert((await thirteen()).solved);
+  assert((await fifteen()).solved);
   const backup = await client.evaluate<string>('window.__TAURI_INTERNALS__.invoke("export_archive")');
   validateArchive(backup);
-  assert.equal(JSON.parse(backup).version, 4);
+  assert.equal(JSON.parse(backup).version, 6);
   client.ws.close();
   await closeWindow(app);
 
@@ -118,11 +127,11 @@ try {
   const archive = await client.evaluate<{ daily: number }>(`window.__TAURI_INTERNALS__.invoke("preview_archive", {data: ${JSON.stringify(backup)}})`);
   assert.equal(archive.daily, records.length);
   await client.evaluate(`window.__TAURI_INTERNALS__.invoke("import_archive", ${JSON.stringify({ data: backup, preview: archive })})`);
-  assert((await thirteen()).solved);
+  assert((await fifteen()).solved);
   client.ws.close();
   await closeWindow(app);
-  console.log(JSON.stringify({ liveSource: true, sevenOnEachDay: true, newestFirst: true,
-    coldOfflineRetry: true, cachedOffline: true, onePlySolved: true, thirteenPlySolved: true, restoredBackupVersion: 4 }));
+  console.log(JSON.stringify({ liveSource: true, sourceSetOnEachDay: true, newestFirst: true,
+    coldOfflineRetry: true, cachedOffline: true, onePlySolved: true, fifteenPlySolved: true, restoredBackupVersion: 6 }));
 } finally {
   client?.ws.close();
   if (app.exitCode === null) app.kill();

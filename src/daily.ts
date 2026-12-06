@@ -10,11 +10,15 @@ export interface DailyChallenge {
   solution?: string[];
 }
 
-export const dailyPlies = [1, 3, 5, 7, 9, 11, 13] as const;
-export type DailyPlies = typeof dailyPlies[number];
-export const dailyPuzzleLabels = {
+export const maxDailyPlies = 255;
+export function validDailyPlies(plies: unknown): plies is number {
+  return typeof plies === "number" && Number.isInteger(plies) && plies > 0 && plies <= maxDailyPlies && plies % 2 === 1;
+}
+
+const dailyPuzzleLabels: Partial<Record<number, string>> = {
   1: "一手诘", 3: "三手诘", 5: "五手诘", 7: "七手诘", 9: "九手诘", 11: "十一手诘", 13: "十三手诘",
-} satisfies Record<DailyPlies, string>;
+};
+export const dailyPuzzleLabel = (plies: number) => dailyPuzzleLabels[plies] ?? `${plies} 手诘`;
 const dateFormat = new Intl.DateTimeFormat("sv-SE", {
   timeZone: "Asia/Tokyo", year: "numeric", month: "2-digit", day: "2-digit",
 });
